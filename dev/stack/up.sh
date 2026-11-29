@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the local stack (real sources + reader-hub) and writes run/env. See README.md.
 set -euo pipefail
+umask 077 # run/ holds throwaway credentials
 
 READECK_VERSION=0.23.6
 # From codeberg.org/readeck/readeck/releases/download/0.23.6/readeck-0.23.6-linux-amd64.sha256
@@ -35,6 +36,7 @@ on_error() {
 	"$here/down.sh"
 }
 trap on_error ERR
+trap 'on_error; exit 1' INT TERM
 
 # --- Test articles, served locally for the sources to fetch.
 articles_port=$(free_port)
@@ -46,7 +48,7 @@ stack wait-url "$ARTICLES_URL/"
 # --- Readeck: one user, an API token, the articles as bookmarks.
 readeck=$cache/readeck-$READECK_VERSION
 if [[ ! -x $readeck ]]; then
-	curl -fsSL -o "$readeck.part" \
+	curl -fsSL --max-time 300 -o "$readeck.part" \
 		"https://codeberg.org/readeck/readeck/releases/download/$READECK_VERSION/readeck-$READECK_VERSION-linux-amd64"
 	echo "$READECK_SHA256  $readeck.part" | sha256sum -c --quiet
 	chmod +x "$readeck.part"
@@ -104,7 +106,7 @@ if [[ $count != "${#articles[@]}" ]]; then
 	false
 fi
 
-trap - ERR
+trap - ERR INT TERM
 echo "Stack up; environment in $env"
 echo
 echo "# Settings.toml"
