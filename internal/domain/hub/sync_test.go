@@ -162,7 +162,8 @@ func TestSync_OtherUsersDocumentIgnored(t *testing.T) {
 	store, svc := syncFixture(t)
 	before := stateOf(t, store, "alice", "d1")
 
-	m := doSync(t, svc, "bob", "bob-kobo", setPosition(t, "u1", "d1", 0.7, 0, ""))
+	doSync(t, svc, "bob", "bob-kobo", setPosition(t, "u1", "d1", 0.7, 0, ""))
+	m := doSync(t, svc, "bob", "bob-kobo", setPosition(t, "u1", "d1", 0.7, 0, "")) // resend
 
 	if after := stateOf(t, store, "alice", "d1"); after != before {
 		t.Fatalf("alice's state changed: %+v", after)

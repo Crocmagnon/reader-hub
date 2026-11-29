@@ -188,7 +188,12 @@ func (f *fakeStore) UpdateApplied(_ context.Context, device reading.DeviceID, id
 	return f.data.applied[appliedKey{device, id}], nil
 }
 
+// MarkUpdateApplied is stricter than the port: a duplicate mark fails, so tests
+// prove SyncService never marks twice.
 func (f *fakeStore) MarkUpdateApplied(_ context.Context, device reading.DeviceID, id reading.UpdateID) error {
+	if f.data.applied[appliedKey{device, id}] {
+		return fmt.Errorf("update %s of device %s already marked applied", id, device)
+	}
 	f.data.applied[appliedKey{device, id}] = true
 	return nil
 }

@@ -91,6 +91,9 @@ func applyUpdate(ctx context.Context, tx Store, user reading.UserID, device read
 		return nil, err
 	}
 	if !found { // unknown, or another user's: ignored, but never retried
+		if done {
+			return nil, nil
+		}
 		return nil, tx.MarkUpdateApplied(ctx, device, du.ID)
 	}
 	tokens, err := tx.Tokens(ctx, user, doc.ID)

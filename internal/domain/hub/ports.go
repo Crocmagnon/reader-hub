@@ -40,6 +40,7 @@ type Store interface {
 	PutTokens(ctx context.Context, user reading.UserID, doc reading.DocumentID, t reading.Tokens) error
 
 	UpdateApplied(ctx context.Context, device reading.DeviceID, id reading.UpdateID) (bool, error)
+	// MarkUpdateApplied is idempotent: marking an applied update again is not an error.
 	MarkUpdateApplied(ctx context.Context, device reading.DeviceID, id reading.UpdateID) error
 
 	// Echo returns ErrNotFound if the document has no echo.
