@@ -9,9 +9,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test ./...
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: prek run --all-files
+
+  # Fails when a Go dependency bump leaves the flake's vendorHash stale.
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - run: nix build

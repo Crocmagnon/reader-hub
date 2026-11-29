@@ -1,0 +1,396 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
+)
+
+// testTranslator follows Readeck's main rules on "a=<0|1>;p=<0-100>" raws:
+// archiving is read, unarchiving is unread, progress only moves forward.
+type testTranslator struct{}
+
+func encode(archived bool, progress int) upstream.Raw {
+	a := 0
+	if archived {
+		a = 1
+	}
+	return upstream.Raw(fmt.Sprintf("a=%d;p=%d", a, progress))
+}
+
+func decode(r upstream.Raw) (archived bool, progress int) {
+	var a int
+	_, _ = fmt.Sscanf(string(r), "a=%d;p=%d", &a, &progress)
+	return a == 1, progress
+}
+
+func (testTranslator) Gestures(prev, cur upstream.Raw) []upstream.Gesture {
+	pa, pp := decode(prev)
+	ca, cp := decode(cur)
+	switch {
+	case !pa && ca:
+		return []upstream.Gesture{{Kind: upstream.Read}}
+	case pa && !ca:
+		return []upstream.Gesture{{Kind: upstream.Unread}}
+	case cp > pp:
+		return []upstream.Gesture{{Kind: upstream.Progress, Fraction: float64(cp) / 100}}
+	}
+	return nil
+}
+
+func (testTranslator) Target(status reading.Status, fraction float64) upstream.Raw {
+	switch status {
+	case reading.Read:
+		return encode(true, 100)
+	case reading.Reading:
+		return encode(false, min(max(int(fraction*100), 1), 99))
+	}
+	return encode(false, 0)
+}
+
+type bookmark struct {
+	archived  bool
+	progress  int
+	notLoaded bool
+}
+
+type push struct {
+	id                string
+	confirmed, target upstream.Raw
+}
+
+// fakeSource is an in-memory Readeck-like source with its own clock.
+type fakeSource struct {
+	testTranslator
+	clock     time.Time
+	bookmarks map[string]bookmark
+	log       []Change
+	sinces    []time.Time
+	pushes    []push
+	failItem  map[string]int // remaining failures per ID
+	failPush  int
+}
+
+func newFakeSource() *fakeSource {
+	return &fakeSource{clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		bookmarks: map[string]bookmark{}, failItem: map[string]int{}}
+}
+
+// set stores a bookmark and logs its change.
+func (s *fakeSource) set(id string, b bookmark) {
+	s.clock = s.clock.Add(time.Minute)
+	s.bookmarks[id] = b
+	s.log = append(s.log, Change{ID: id, Time: s.clock})
+}
+
+func (s *fakeSource) remove(id string) {
+	s.clock = s.clock.Add(time.Minute)
+	delete(s.bookmarks, id)
+	s.log = append(s.log, Change{ID: id, Time: s.clock, Deleted: true})
+}
+
+func (s *fakeSource) Name() string { return "src" }
+
+// Changes returns the latest change of each record, like Readeck.
+func (s *fakeSource) Changes(_ context.Context, since time.Time) ([]Change, error) {
+	s.sinces = append(s.sinces, since)
+	var out []Change
+	for _, c := range s.log {
+		if !c.Time.Before(since) {
+			out = slices.DeleteFunc(out, func(o Change) bool { return o.ID == c.ID })
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeSource) Item(_ context.Context, id string) (Item, error) {
+	if s.failItem[id] > 0 {
+		s.failItem[id]--
+		return Item{}, errors.New("item unavailable")
+	}
+	b, ok := s.bookmarks[id]
+	if !ok {
+		return Item{}, ErrNotFound
+	}
+	return Item{ID: id, Title: "T " + id, Readable: !b.notLoaded, Raw: encode(b.archived, b.progress)}, nil
+}
+
+func (s *fakeSource) File(_ context.Context, id string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("epub " + id)), nil
+}
+
+func (s *fakeSource) Push(_ context.Context, id string, confirmed, target upstream.Raw) error {
+	if s.failPush > 0 {
+		s.failPush--
+		return errors.New("push failed")
+	}
+	s.pushes = append(s.pushes, push{id, confirmed, target})
+	a, p := decode(target)
+	s.set(id, bookmark{archived: a, progress: p})
+	return nil
+}
+
+func pollerFixture() (*fakeStore, *fakeSource, *Poller) {
+	store := newFakeStore()
+	return store, newFakeSource(), NewPoller(store.pollerTx(), fakeFiles{})
+}
+
+func cycle(t *testing.T, p *Poller, src *fakeSource) {
+	t.Helper()
+	must(t, p.Cycle(t.Context(), "alice", src))
+}
+
+func docID(id string) reading.DocumentID { return reading.DocumentIDFor("alice", "src", id) }
+
+func echoOf(t *testing.T, store *fakeStore, id string) upstream.Echo {
+	t.Helper()
+	e, err := store.Echo(t.Context(), "alice", docID(id))
+	must(t, err)
+	return e
+}
+
+func TestPoller_FirstSightPushesNothing(t *testing.T) {
+	store, src, p := pollerFixture()
+	for i := range 300 {
+		src.set(fmt.Sprint(i), bookmark{archived: true, progress: 100})
+	}
+	cycle(t, p, src)
+	docs, err := store.Documents(t.Context(), "alice")
+	must(t, err)
+	if len(docs) != 300 {
+		t.Fatalf("%d documents", len(docs))
+	}
+	for _, d := range docs {
+		if s := stateOf(t, store, "alice", d.ID); s.Status() != reading.Read {
+			t.Fatalf("%s: %v", d.UpstreamID, s.Status())
+		}
+		if d.Source != "src" || d.File == "" || d.Title != "T "+d.UpstreamID {
+			t.Fatalf("%+v", d)
+		}
+	}
+	if len(src.pushes) != 0 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_SkipsNotLoadedOrNoArticle(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{notLoaded: true})
+	cycle(t, p, src)
+	if _, found, _ := store.Document(t.Context(), "alice", docID("1")); found {
+		t.Fatal("unreadable bookmark stored")
+	}
+}
+
+func TestPoller_DeleteMarksDeleted(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	must(t, store.QueueOutbound(t.Context(), "alice", docID("1")))
+	src.remove("1")
+	cycle(t, p, src)
+	d, _, _ := store.Document(t.Context(), "alice", docID("1"))
+	if !d.Deleted || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("%+v, pending %v", d, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_ArchiveInReadeckMarksRead(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{progress: 30})
+	cycle(t, p, src)
+	src.set("1", bookmark{archived: true, progress: 30})
+	cycle(t, p, src)
+	if s := stateOf(t, store, "alice", docID("1")); s.Status() != reading.Read {
+		t.Fatal(s.Status())
+	}
+	// The normalisation push sets read_progress 100.
+	if len(src.pushes) != 1 || src.pushes[0].target != encode(true, 100) {
+		t.Fatalf("%+v", src.pushes)
+	}
+}
+
+// deviceReads applies a device's reading position to d and queues it, like SyncService.
+func deviceReads(t *testing.T, store *fakeStore, d reading.DocumentID, f float64) {
+	t.Helper()
+	s := stateOf(t, store, "alice", d)
+	p, err := reading.NewPosition(1, s.Position().File(), 0, f, false)
+	must(t, err)
+	s, _, o := reading.Apply(s, nil, reading.Update{ID: "u", Writer: reading.Writer{Kind: reading.Device, ID: "kobo"},
+		Cycle: reading.CycleRef{Number: s.Cycle()}, Kind: reading.SetPosition, Position: p, BaseRev: s.PositionRev()})
+	if o != reading.Applied {
+		t.Fatal(o)
+	}
+	must(t, store.PutState(t.Context(), "alice", d, s))
+	must(t, store.QueueOutbound(t.Context(), "alice", d))
+}
+
+func TestPoller_PollsBeforePush(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("1"), 0.5)
+	src.set("1", bookmark{archived: true, progress: 100})
+	cycle(t, p, src)
+	if s := stateOf(t, store, "alice", docID("1")); s.Status() != reading.Read {
+		t.Fatal(s.Status())
+	}
+	if len(src.pushes) != 0 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_PushFailureRetries(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("1"), 0.5)
+	src.failPush = 1
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("no error")
+	}
+	if e := echoOf(t, store, "1"); e.Pending == nil || *e.Pending != encode(false, 50) {
+		t.Fatalf("%+v", e)
+	}
+	if len(pending(t, store, "alice")) != 1 {
+		t.Fatal("entry not kept")
+	}
+	cycle(t, p, src)
+	if e := echoOf(t, store, "1"); e.Pending != nil || e.Confirmed != encode(false, 50) {
+		t.Fatalf("%+v", e)
+	}
+	if len(pending(t, store, "alice")) != 0 || len(src.pushes) != 1 {
+		t.Fatalf("pending %v, pushes %v", pending(t, store, "alice"), src.pushes)
+	}
+	if src.pushes[0].confirmed != encode(false, 0) {
+		t.Fatalf("%+v", src.pushes[0])
+	}
+}
+
+func TestPoller_CursorUsesReadeckTime(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	src.set("2", bookmark{})
+	cycle(t, p, src)
+	cur, _, err := store.Cursor(t.Context(), "alice", "src")
+	must(t, err)
+	if !cur.Equal(src.clock) {
+		t.Fatalf("cursor %v, want %v", cur, src.clock)
+	}
+	cycle(t, p, src)
+	if !src.sinces[0].IsZero() || !src.sinces[1].Equal(src.clock.Add(-5*time.Second)) {
+		t.Fatalf("sinces %v", src.sinces)
+	}
+}
+
+func cursorOf(t *testing.T, store *fakeStore) (time.Time, []string) {
+	t.Helper()
+	cur, retry, err := store.Cursor(t.Context(), "alice", "src")
+	must(t, err)
+	return cur, retry
+}
+
+func TestPoller_FailedItemRetriedByID(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	src.set("2", bookmark{archived: true})
+	src.failItem["1"] = 2
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("no error")
+	}
+	if cur, retry := cursorOf(t, store); !cur.Equal(src.clock) || !slices.Equal(retry, []string{"1"}) {
+		t.Fatalf("cursor %v, retry %v", cur, retry)
+	}
+	if _, found, _ := store.Document(t.Context(), "alice", docID("2")); !found {
+		t.Fatal("the other change was not processed")
+	}
+	// Out of the window from now on: retried by ID, still failing.
+	src.clock = src.clock.Add(time.Hour)
+	src.set("3", bookmark{})
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("no error")
+	}
+	if _, retry := cursorOf(t, store); !slices.Equal(retry, []string{"1"}) {
+		t.Fatalf("retry %v", retry)
+	}
+	cycle(t, p, src)
+	if _, found, _ := store.Document(t.Context(), "alice", docID("1")); !found {
+		t.Fatal("retried change not processed")
+	}
+	if cur, retry := cursorOf(t, store); !cur.Equal(src.clock) || len(retry) != 0 {
+		t.Fatalf("cursor %v, retry %v", cur, retry)
+	}
+}
+
+func TestPoller_RetryNotFoundMeansDeleted(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	must(t, store.QueueOutbound(t.Context(), "alice", docID("1")))
+	src.set("1", bookmark{progress: 10})
+	src.clock = src.clock.Add(time.Hour) // "1" leaves the next window
+	src.set("2", bookmark{})
+	src.failItem["1"] = 1
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("no error")
+	}
+	// Gone from the source, with no deletion logged.
+	delete(src.bookmarks, "1")
+	cycle(t, p, src)
+	d, _, _ := store.Document(t.Context(), "alice", docID("1"))
+	if _, retry := cursorOf(t, store); !d.Deleted || len(retry) != 0 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("%+v, retry %v, pending %v", d, retry, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_DeletedDocumentNotPushed(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("1"), 0.5)
+	src.remove("1")
+	cycle(t, p, src)
+	if len(src.pushes) != 0 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_UnarchiveNormalises(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{archived: true, progress: 100})
+	cycle(t, p, src)
+	src.set("1", bookmark{progress: 100})
+	cycle(t, p, src)
+	if s := stateOf(t, store, "alice", docID("1")); s.Status() != reading.Unread || s.Cycle() != 2 {
+		t.Fatalf("%v cycle %d", s.Status(), s.Cycle())
+	}
+	want := []push{{"1", encode(false, 100), encode(false, 0)}}
+	if !slices.Equal(src.pushes, want) {
+		t.Fatalf("%+v", src.pushes)
+	}
+}
+
+func TestPoller_EchoStable(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("1"), 0.5)
+	cycle(t, p, src) // pushes; the source logs a newer change with the pushed values
+	before := stateOf(t, store, "alice", docID("1"))
+	cycle(t, p, src)
+	if s := stateOf(t, store, "alice", docID("1")); s != before {
+		t.Fatalf("%+v != %+v", s, before)
+	}
+	if len(src.pushes) != 1 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
+	}
+}
