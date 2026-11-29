@@ -52,11 +52,11 @@ func TestFurther(t *testing.T) {
 }
 
 func TestDocumentIDFor_Deterministic(t *testing.T) {
-	a := DocumentIDFor("u1", "readeck", "42")
-	if a != DocumentIDFor("u1", "readeck", "42") {
+	a := DocumentIDFor("u1", "src", "42")
+	if a != DocumentIDFor("u1", "src", "42") {
 		t.Error("same inputs gave different IDs")
 	}
-	if a == DocumentIDFor("u2", "readeck", "42") {
+	if a == DocumentIDFor("u2", "src", "42") {
 		t.Error("different user gave same ID")
 	}
 	if len(a) != 32 {

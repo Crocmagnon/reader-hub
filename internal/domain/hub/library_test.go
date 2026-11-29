@@ -11,7 +11,7 @@ import (
 var day0 = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 func doc(id reading.DocumentID, title string, addedDay int, labels ...string) Document {
-	return Document{ID: id, User: "alice", Source: "readeck", Title: title, Labels: labels,
+	return Document{ID: id, User: "alice", Source: "src", Title: title, Labels: labels,
 		AddedAt: day0.AddDate(0, 0, addedDay), File: reading.FileVersion("f-" + id)}
 }
 
@@ -38,7 +38,7 @@ func TestMembers_NotReadIncludesReading(t *testing.T) {
 		"b": statusState(t, reading.Reading),
 		"c": statusState(t, reading.Read),
 	}
-	lib := Library{ID: "l", Sources: []string{"readeck"}, Status: NotRead, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{ID: "l", Sources: []string{"src"}, Status: NotRead, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, states), "a", "b")
 
 	lib.Status = Any
@@ -47,7 +47,7 @@ func TestMembers_NotReadIncludesReading(t *testing.T) {
 
 func TestMembers_LabelsAnyOf(t *testing.T) {
 	docs := []Document{doc("a", "A", 0, "go"), doc("b", "B", 1, "rust", "tech"), doc("c", "C", 2, "cooking"), doc("d", "D", 3)}
-	lib := Library{ID: "l", Sources: []string{"readeck"}, Labels: []string{"go", "tech"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{ID: "l", Sources: []string{"src"}, Labels: []string{"go", "tech"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a", "b")
 
 	lib.Labels = nil
@@ -65,7 +65,7 @@ func TestMembers_SortByTitleThenAdded(t *testing.T) {
 		doc("w", "Gamma", 0),
 		doc("v", "alpha", 1), // same title and date as x: ID breaks the tie
 	}
-	lib := Library{ID: "l", Sources: []string{"readeck"}, Sort: []SortKey{{Field: SortTitle}}}
+	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortTitle}}}
 	wantMembers(t, Members(lib, docs, nil), "v", "x", "y", "z", "w")
 
 	lib.Sort = []SortKey{{Field: SortTitle, Desc: true}}
@@ -79,6 +79,6 @@ func TestMembers_ExcludesDeleted(t *testing.T) {
 	gone := doc("b", "B", 1)
 	gone.Deleted = true
 	docs := []Document{doc("a", "A", 0), gone}
-	lib := Library{ID: "l", Sources: []string{"readeck"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a")
 }
