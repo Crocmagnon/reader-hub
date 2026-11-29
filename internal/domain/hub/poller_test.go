@@ -70,6 +70,7 @@ type push struct {
 // fakeSource is an in-memory Readeck-like source with its own clock.
 type fakeSource struct {
 	testTranslator
+	name      string
 	clock     time.Time
 	bookmarks map[string]bookmark
 	log       []Change
@@ -80,7 +81,7 @@ type fakeSource struct {
 }
 
 func newFakeSource() *fakeSource {
-	return &fakeSource{clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	return &fakeSource{name: "src", clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 		bookmarks: map[string]bookmark{}, failItem: map[string]int{}}
 }
 
@@ -97,7 +98,7 @@ func (s *fakeSource) remove(id string) {
 	s.log = append(s.log, Change{ID: id, Time: s.clock, Deleted: true})
 }
 
-func (s *fakeSource) Name() string { return "src" }
+func (s *fakeSource) Name() string { return s.name }
 
 // Changes returns the latest change of each record, like Readeck.
 func (s *fakeSource) Changes(_ context.Context, since time.Time) ([]Change, error) {
@@ -268,6 +269,32 @@ func TestPoller_PollsBeforePush(t *testing.T) {
 	}
 	if len(src.pushes) != 0 || len(pending(t, store, "alice")) != 0 {
 		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_PushSkipsOtherSources(t *testing.T) {
+	store, src, p := pollerFixture()
+	other := newFakeSource()
+	other.name = "other"
+	src.set("1", bookmark{})
+	other.set("1", bookmark{})
+	cycle(t, p, src)
+	cycle(t, p, other)
+	srcDoc, otherDoc := docID("1"), reading.DocumentIDFor("alice", "other", "1")
+	deviceReads(t, store, srcDoc, 0.5)
+	deviceReads(t, store, otherDoc, 0.5)
+
+	cycle(t, p, src)
+	if len(src.pushes) != 1 || len(other.pushes) != 0 {
+		t.Fatalf("src %v, other %v", src.pushes, other.pushes)
+	}
+	if got := pending(t, store, "alice"); len(got) != 1 || got[0].Doc != otherDoc {
+		t.Fatalf("pending %v", got)
+	}
+
+	cycle(t, p, other)
+	if len(src.pushes) != 1 || len(other.pushes) != 1 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("src %v, other %v", src.pushes, other.pushes)
 	}
 }
 

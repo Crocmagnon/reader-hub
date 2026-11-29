@@ -117,7 +117,7 @@ type Item struct {
 type Source interface {
 	upstream.Translator
 	Name() string // stored as Document.Source
-	// Changes lists the records changed since a time, inclusive; zero means all.
+	// Changes lists the records changed since a time, inclusive; zero means the first import: every record the source mirrors.
 	Changes(ctx context.Context, since time.Time) ([]Change, error)
 	// Item returns ErrNotFound if the record does not exist.
 	Item(ctx context.Context, id string) (Item, error)

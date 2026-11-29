@@ -242,6 +242,9 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		if err != nil {
 			return err
 		}
+		if found && d.Source != src.Name() {
+			return nil // another source's cycle pushes it
+		}
 		if !found || d.Deleted {
 			return tx.DropOutbound(ctx, user, e.Doc)
 		}
