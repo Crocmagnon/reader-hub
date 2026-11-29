@@ -19,7 +19,7 @@ func syncFixture(t *testing.T) (*fakeStore, *SyncService) {
 	ctx := t.Context()
 	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib}))
 	addDoc(t, store, doc("d1", "First", 0))
-	return store, NewSyncService(store, fakeFiles{})
+	return store, NewSyncService(store.tx(), fakeFiles{})
 }
 
 func addDoc(t *testing.T, store *fakeStore, d Document) {
@@ -186,7 +186,7 @@ func TestSync_FileOnlyForOwner(t *testing.T) {
 	d := doc("d1", "First", 0)
 	d.File = v
 	addDoc(t, store, d)
-	svc := NewSyncService(store, files)
+	svc := NewSyncService(store.tx(), files)
 
 	f, err := svc.File(t.Context(), "alice", v)
 	must(t, err)
