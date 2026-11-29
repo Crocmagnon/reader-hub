@@ -18,14 +18,15 @@ import (
 )
 
 var (
-	_ hub.Users     = (*Store)(nil)
-	_ hub.Documents = (*Store)(nil)
-	_ hub.States    = (*Store)(nil)
-	_ hub.Devices   = (*Store)(nil)
-	_ hub.Echoes    = (*Store)(nil)
-	_ hub.Outbox    = (*Store)(nil)
-	_ hub.Cursors   = (*Store)(nil)
-	_ hub.SyncStore = (*Store)(nil)
+	_ hub.Users       = (*Store)(nil)
+	_ hub.Documents   = (*Store)(nil)
+	_ hub.States      = (*Store)(nil)
+	_ hub.Devices     = (*Store)(nil)
+	_ hub.Echoes      = (*Store)(nil)
+	_ hub.Outbox      = (*Store)(nil)
+	_ hub.Cursors     = (*Store)(nil)
+	_ hub.SyncStore   = (*Store)(nil)
+	_ hub.ManageStore = (*Store)(nil)
 )
 
 func open(t *testing.T, path string) *Store {
@@ -81,7 +82,7 @@ func TestStore_Pragmas(t *testing.T) {
 		}
 	}
 	var v int
-	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 2 {
+	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 3 {
 		t.Fatalf("schema_version = %d, %v", v, err)
 	}
 }
@@ -195,7 +196,7 @@ func TestStore_RoundTrip(t *testing.T) {
 		t.Fatalf("libraries: got %+v, want %+v", got, libs)
 	}
 
-	if err := s.PutDevice(ctx, "a", "dev1", "Kobo", "kobo", "hash1"); err != nil {
+	if err := s.PutDevice(ctx, "a", "dev1", "Kobo", hub.Kobo, "hash1", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if u, d, err := s.DeviceUser(ctx, "hash1"); err != nil || u != "a" || d != "dev1" {
@@ -422,14 +423,17 @@ func TestStore_MigratesV1(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 2 and does nothing
+	for range 2 { // the second open finds version 3 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 2 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 3 {
 			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		if !get(s.LibrariesSeeded(t.Context(), "a")).must(t) {
+			t.Fatal("existing user not marked seeded")
 		}
 		want := []hub.Library{{ID: "l", Name: "L", Sources: []string{"readeck"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
 		if got := get(s.Libraries(t.Context(), "a")).must(t); !reflect.DeepEqual(got, want) {
@@ -499,5 +503,184 @@ func TestStore_FileInUse(t *testing.T) {
 	}
 	if get(s.FileInUse(ctx, "f2")).must(t) {
 		t.Fatal("unknown file in use")
+	}
+}
+
+// TestStore_MigratesV2 starts from srv-1's exact state: the v1 baseline, then migration v2.
+func TestStore_MigratesV2(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{schema, migrations[0], `UPDATE schema_version SET version = 2`,
+		`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO libraries (user_id, id, position, name, sources, labels, status, sort, max_count)
+		VALUES ('a', 'flux', 0, 'Flux', '["miniflux"]', '[]', 1, '[]', 50);
+		INSERT INTO devices (id, user_id, name, client_type, token_hash) VALUES ('dev1', 'a', 'Kobo', 'kobo', 'hash1');
+		INSERT INTO applied_updates (device_id, update_id) VALUES ('dev1', 'u1')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 3 {
+			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
+		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
+			t.Fatalf("libraries: got %+v, want %+v", got, wantLibs)
+		}
+		wantDevs := []hub.DeviceInfo{{ID: "dev1", Name: "Kobo", Client: hub.Kobo}}
+		if got := get(s.UserDevices(ctx, "a")).must(t); !reflect.DeepEqual(got, wantDevs) {
+			t.Fatalf("devices: got %+v, want %+v", got, wantDevs)
+		}
+		if u, d, err := s.DeviceUser(ctx, "hash1"); err != nil || u != "a" || d != "dev1" {
+			t.Fatalf("device user: %s %s %v", u, d, err)
+		}
+		if !get(s.UpdateApplied(ctx, "dev1", "u1")).must(t) {
+			t.Fatal("applied update lost")
+		}
+		if !get(s.LibrariesSeeded(ctx, "a")).must(t) {
+			t.Fatal("existing user not marked seeded")
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStore_Seeded(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	if get(s.LibrariesSeeded(ctx, "a")).must(t) {
+		t.Fatal("new user already seeded")
+	}
+	if err := s.MarkLibrariesSeeded(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if !get(s.LibrariesSeeded(ctx, "a")).must(t) {
+		t.Fatal("user not seeded after marking")
+	}
+	if get(s.LibrariesSeeded(ctx, "b")).must(t) {
+		t.Fatal("marking a seeded b")
+	}
+}
+
+func TestStore_Sessions(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	exp := time.Unix(1_800_000_000, 0)
+	if err := s.PutSession(ctx, "live", "a", exp); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSession(ctx, "old", "b", exp.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := s.SessionUser(ctx, "live", exp.Add(-time.Second)); err != nil || u != "a" {
+		t.Fatalf("before expiry: %q %v", u, err)
+	}
+	if _, err := s.SessionUser(ctx, "live", exp); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("at expiry: %v", err)
+	}
+	if _, err := s.SessionUser(ctx, "nope", exp.Add(-time.Hour*2)); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+	if err := s.DeleteExpiredSessions(ctx, exp.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SessionUser(ctx, "old", exp.Add(-2*time.Hour)); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("expired session kept: %v", err)
+	}
+	if u, err := s.SessionUser(ctx, "live", exp.Add(-time.Second)); err != nil || u != "a" {
+		t.Fatalf("live session deleted: %q %v", u, err)
+	}
+	if err := s.DeleteSession(ctx, "unknown"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSession(ctx, "live"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SessionUser(ctx, "live", exp.Add(-time.Second)); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("deleted session: %v", err)
+	}
+}
+
+func TestStore_DevicesScoped(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	t1, t2 := time.Unix(1_700_000_000, 0), time.Unix(1_700_000_100, 0)
+	for _, d := range []struct {
+		user  reading.UserID
+		id    reading.DeviceID
+		added time.Time
+	}{{"a", "a2", t2}, {"a", "a1", t1}, {"b", "b1", t1}} {
+		if err := s.PutDevice(ctx, d.user, d.id, "N"+string(d.id), hub.CrossPoint, "h-"+string(d.id), d.added); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.MarkUpdateApplied(ctx, "b1", "u1"); err != nil {
+		t.Fatal(err)
+	}
+	want := []hub.DeviceInfo{
+		{ID: "a1", Name: "Na1", Client: hub.CrossPoint, Added: t1},
+		{ID: "a2", Name: "Na2", Client: hub.CrossPoint, Added: t2},
+	}
+	if got := get(s.UserDevices(ctx, "a")).must(t); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a's devices: got %+v, want %+v", got, want)
+	}
+
+	if err := s.DeleteDevice(ctx, "a", "b1"); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("a deletes b's device: %v", err)
+	}
+	if err := s.DeleteDevice(ctx, "a", "missing"); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("missing device: %v", err)
+	}
+	if len(get(s.UserDevices(ctx, "b")).must(t)) != 1 {
+		t.Fatal("b's device deleted by a")
+	}
+	if err := s.DeleteDevice(ctx, "b", "b1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(get(s.UserDevices(ctx, "b")).must(t)) != 0 {
+		t.Fatal("b's device kept")
+	}
+	if get(s.UpdateApplied(ctx, "b1", "u1")).must(t) {
+		t.Fatal("applied updates of the deleted device kept")
+	}
+
+	seen := time.Unix(1_700_000_500, 0)
+	if err := s.TouchDevice(ctx, "a1", seen); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TouchDevice(ctx, "unknown", seen); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(s.UserDevices(ctx, "a")).must(t)[0]; !got.LastSync.Equal(seen) {
+		t.Fatalf("last sync = %v, want %v", got.LastSync, seen)
+	}
+
+	if err := s.PutDevice(ctx, "a", "a1", "Renamed", hub.Kobo, "h-new", t2); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(s.UserDevices(ctx, "a")).must(t)[0]; got.ID != "a1" || !got.Added.Equal(t1) || got.Name != "Renamed" {
+		t.Fatalf("after second put: %+v, want a1 added at %v", got, t1)
+	}
+	if err := s.PutDevice(ctx, "a", "a0", "Old", hub.Kobo, "h-a0", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	devs := get(s.UserDevices(ctx, "a")).must(t)
+	if devs[0].ID != "a0" || !devs[0].Added.IsZero() {
+		t.Fatalf("zero added: %+v", devs)
 	}
 }

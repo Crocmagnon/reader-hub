@@ -25,6 +25,7 @@ type fakeStore struct {
 
 type fakeData struct {
 	users     map[reading.UserID]string
+	seeded    map[reading.UserID]bool
 	libraries map[reading.UserID][]Library
 	docs      map[reading.DocumentID]Document
 	states    map[reading.DocumentID]reading.State
@@ -53,9 +54,11 @@ type cursorKey struct {
 }
 
 type fakeDevice struct {
-	user             reading.UserID
-	id               reading.DeviceID
-	name, clientType string
+	user            reading.UserID
+	id              reading.DeviceID
+	name            string
+	client          ClientType
+	added, lastSync time.Time
 }
 
 var _ SyncStore = (*fakeStore)(nil)
@@ -63,6 +66,7 @@ var _ SyncStore = (*fakeStore)(nil)
 func newFakeStore() *fakeStore {
 	return &fakeStore{mu: &sync.Mutex{}, data: &fakeData{
 		users:     map[reading.UserID]string{},
+		seeded:    map[reading.UserID]bool{},
 		libraries: map[reading.UserID][]Library{},
 		docs:      map[reading.DocumentID]Document{},
 		states:    map[reading.DocumentID]reading.State{},
@@ -79,6 +83,7 @@ func newFakeStore() *fakeStore {
 func (d *fakeData) clone() *fakeData {
 	c := *d
 	c.users = maps.Clone(d.users)
+	c.seeded = maps.Clone(d.seeded)
 	c.libraries = maps.Clone(d.libraries)
 	c.docs = maps.Clone(d.docs)
 	c.states = maps.Clone(d.states)
@@ -132,6 +137,15 @@ func (f *fakeStore) Libraries(_ context.Context, user reading.UserID) ([]Library
 
 func (f *fakeStore) PutLibraries(_ context.Context, user reading.UserID, libs []Library) error {
 	f.data.libraries[user] = slices.Clone(libs)
+	return nil
+}
+
+func (f *fakeStore) LibrariesSeeded(_ context.Context, user reading.UserID) (bool, error) {
+	return f.data.seeded[user], nil
+}
+
+func (f *fakeStore) MarkLibrariesSeeded(_ context.Context, user reading.UserID) error {
+	f.data.seeded[user] = true
 	return nil
 }
 
@@ -270,8 +284,61 @@ func (f *fakeStore) DeviceUser(_ context.Context, tokenHash string) (reading.Use
 	return d.user, d.id, nil
 }
 
-func (f *fakeStore) PutDevice(_ context.Context, user reading.UserID, device reading.DeviceID, name, clientType, tokenHash string) error {
-	f.data.devices[tokenHash] = fakeDevice{user: user, id: device, name: name, clientType: clientType}
+func (f *fakeStore) PutDevice(_ context.Context, user reading.UserID, device reading.DeviceID, name string, client ClientType, tokenHash string, added time.Time) error {
+	d := fakeDevice{user: user, id: device, name: name, client: client, added: added}
+	if hash, old, ok := f.device(device); ok {
+		if old.user != user {
+			return fmt.Errorf("device %s belongs to another user", device)
+		}
+		d.added, d.lastSync = old.added, old.lastSync
+		delete(f.data.devices, hash)
+	}
+	f.data.devices[tokenHash] = d
+	return nil
+}
+
+// device finds a device by ID, and its token hash.
+func (f *fakeStore) device(id reading.DeviceID) (string, fakeDevice, bool) {
+	for hash, d := range f.data.devices {
+		if d.id == id {
+			return hash, d, true
+		}
+	}
+	return "", fakeDevice{}, false
+}
+
+func (f *fakeStore) UserDevices(_ context.Context, user reading.UserID) ([]DeviceInfo, error) {
+	var out []DeviceInfo
+	for _, d := range f.data.devices {
+		if d.user == user {
+			out = append(out, DeviceInfo{ID: d.id, Name: d.name, Client: d.client, Added: d.added, LastSync: d.lastSync})
+		}
+	}
+	slices.SortFunc(out, func(a, b DeviceInfo) int {
+		return cmp.Or(a.Added.Compare(b.Added), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+func (f *fakeStore) DeleteDevice(_ context.Context, user reading.UserID, device reading.DeviceID) error {
+	hash, d, ok := f.device(device)
+	if !ok || d.user != user {
+		return fmt.Errorf("device %s of user %s: %w", device, user, ErrNotFound)
+	}
+	delete(f.data.devices, hash)
+	for k := range f.data.applied {
+		if k.device == device {
+			delete(f.data.applied, k)
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) TouchDevice(_ context.Context, device reading.DeviceID, t time.Time) error {
+	if hash, d, ok := f.device(device); ok {
+		d.lastSync = t
+		f.data.devices[hash] = d
+	}
 	return nil
 }
 
