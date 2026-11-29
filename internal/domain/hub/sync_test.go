@@ -1,0 +1,214 @@
+package hub
+
+import (
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+var srcLib = Library{ID: "src", Name: "Src", Sources: []string{"src"}, Status: NotRead,
+	Sort: []SortKey{{Field: SortAdded, Desc: true}}}
+
+// syncFixture holds a store with alice's library and one document, "d1", in its initial state.
+func syncFixture(t *testing.T) (*fakeStore, *SyncService) {
+	t.Helper()
+	store := newFakeStore()
+	ctx := t.Context()
+	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib}))
+	addDoc(t, store, doc("d1", "First", 0))
+	return store, NewSyncService(store.tx(), fakeFiles{})
+}
+
+func addDoc(t *testing.T, store *fakeStore, d Document) {
+	t.Helper()
+	must(t, store.PutDocument(t.Context(), d))
+	must(t, store.PutState(t.Context(), d.User, d.ID, reading.NewState(d.File)))
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pos(t *testing.T, f float64) reading.Position {
+	t.Helper()
+	p, err := reading.NewPosition(1, "f-d1", 0, f, false)
+	must(t, err)
+	return p
+}
+
+func setPosition(t *testing.T, id reading.UpdateID, d reading.DocumentID, f float64, base int64, prev reading.UpdateID) DeviceUpdate {
+	t.Helper()
+	return DeviceUpdate{ID: id, DocumentID: d, Cycle: reading.CycleRef{Number: 1}, Kind: reading.SetPosition,
+		Position: pos(t, f), BaseRev: base, PrevWriteID: prev}
+}
+
+func doSync(t *testing.T, svc *SyncService, user reading.UserID, device reading.DeviceID, updates ...DeviceUpdate) Manifest {
+	t.Helper()
+	m, err := svc.Sync(t.Context(), user, device, SyncRequest{Updates: updates})
+	must(t, err)
+	return m
+}
+
+func stateOf(t *testing.T, store *fakeStore, user reading.UserID, d reading.DocumentID) reading.State {
+	t.Helper()
+	s, err := store.State(t.Context(), user, d)
+	must(t, err)
+	return s
+}
+
+func pending(t *testing.T, store *fakeStore, user reading.UserID) []OutboundEntry {
+	t.Helper()
+	out, err := store.PendingOutbound(t.Context(), user)
+	must(t, err)
+	return out
+}
+
+func TestSync_AppliesInOrderAndBuildsManifest(t *testing.T) {
+	store, svc := syncFixture(t)
+	addDoc(t, store, doc("d2", "Second", 1))
+
+	m := doSync(t, svc, "alice", "kobo",
+		setPosition(t, "u1", "d1", 0.5, 0, ""),
+		DeviceUpdate{ID: "u2", DocumentID: "d1", Cycle: reading.CycleRef{Number: 1}, Kind: reading.MarkRead},
+	)
+
+	s := stateOf(t, store, "alice", "d1")
+	if s.Status() != reading.Read || s.Position().Fraction() != 0.5 {
+		t.Fatalf("state = %v at %v, want read at 0.5", s.Status(), s.Position().Fraction())
+	}
+	if want := (reading.Writer{Kind: reading.Device, ID: "kobo"}); s.PositionWriter() != want {
+		t.Fatalf("writer = %v, want %v", s.PositionWriter(), want)
+	}
+	if !m.Complete || m.Count != len(m.Documents) {
+		t.Fatalf("complete = %v, count = %d, documents = %d", m.Complete, m.Count, len(m.Documents))
+	}
+	if len(m.Libraries) != 1 || m.Libraries[0].ID != "src" {
+		t.Fatalf("libraries = %v", m.Libraries)
+	}
+	// d1 is read and the library holds not-read documents only.
+	if len(m.Documents) != 1 || m.Documents[0].Doc.ID != "d2" || m.Documents[0].Ranks["src"] != 0 {
+		t.Fatalf("documents = %+v, want d2 alone at rank 0", m.Documents)
+	}
+	if m.Documents[0].State.Status() != reading.Unread {
+		t.Fatalf("d2 state = %v", m.Documents[0].State.Status())
+	}
+}
+
+func TestSync_ResendAfterLostAnswer(t *testing.T) {
+	store, svc := syncFixture(t)
+	// The device read to 0.3, then went back to 0.2: replaying u1 alone would move it forward again.
+	queue := []DeviceUpdate{
+		setPosition(t, "u1", "d1", 0.3, 0, ""),
+		setPosition(t, "u2", "d1", 0.2, 0, "u1"),
+	}
+
+	doSync(t, svc, "alice", "kobo", queue...)
+	first := stateOf(t, store, "alice", "d1")
+	doSync(t, svc, "alice", "kobo", queue...) // the answer was lost: same queue again
+	if again := stateOf(t, store, "alice", "d1"); again != first {
+		t.Fatalf("resend changed the state: %+v, then %+v", first, again)
+	}
+
+	// The device never learned rev 2, but continues its own write: moving back is accepted.
+	doSync(t, svc, "alice", "kobo", setPosition(t, "u3", "d1", 0.1, 0, "u2"))
+	s := stateOf(t, store, "alice", "d1")
+	if s.Position().Fraction() != 0.1 || s.PositionRev() != 3 || s.PositionWriteID() != "u3" {
+		t.Fatalf("position = %v rev %d write %q, want 0.1 rev 3 write u3",
+			s.Position().Fraction(), s.PositionRev(), s.PositionWriteID())
+	}
+}
+
+func TestSync_UpdateForDeletedDocument(t *testing.T) {
+	store, svc := syncFixture(t)
+	gone := doc("d1", "First", 0)
+	gone.Deleted = true
+	must(t, store.PutDocument(t.Context(), gone))
+
+	m := doSync(t, svc, "alice", "kobo", setPosition(t, "u1", "d1", 0.4, 0, ""))
+
+	if f := stateOf(t, store, "alice", "d1").Position().Fraction(); f != 0.4 {
+		t.Fatalf("position = %v, want 0.4", f)
+	}
+	if len(m.Documents) != 0 || m.Count != 0 || !m.Complete {
+		t.Fatalf("manifest = %+v, want complete and empty", m)
+	}
+}
+
+func TestSync_QueuesOutbound(t *testing.T) {
+	store, svc := syncFixture(t)
+	gone := doc("d2", "Gone", 1)
+	gone.Deleted = true
+	addDoc(t, store, gone)
+
+	doSync(t, svc, "alice", "kobo",
+		setPosition(t, "u1", "d1", 0.3, 0, ""),
+		setPosition(t, "u2", "d1", 0.4, 1, "u1"),
+		setPosition(t, "u3", "d2", 0.5, 0, ""),
+	)
+
+	out := pending(t, store, "alice")
+	if len(out) != 1 || out[0].Doc != "d1" {
+		t.Fatalf("outbound = %v, want d1 once", out)
+	}
+}
+
+func TestSync_OtherUsersDocumentIgnored(t *testing.T) {
+	store, svc := syncFixture(t)
+	before := stateOf(t, store, "alice", "d1")
+
+	doSync(t, svc, "bob", "bob-kobo", setPosition(t, "u1", "d1", 0.7, 0, ""))
+	m := doSync(t, svc, "bob", "bob-kobo", setPosition(t, "u1", "d1", 0.7, 0, "")) // resend
+
+	if after := stateOf(t, store, "alice", "d1"); after != before {
+		t.Fatalf("alice's state changed: %+v", after)
+	}
+	applied, err := store.UpdateApplied(t.Context(), "bob-kobo", "u1")
+	must(t, err)
+	if !applied {
+		t.Fatal("update not marked applied")
+	}
+	if len(pending(t, store, "alice")) != 0 || len(m.Documents) != 0 {
+		t.Fatalf("bob's sync leaked alice's document: manifest %+v", m)
+	}
+}
+
+func TestSync_FileOnlyForOwner(t *testing.T) {
+	store := newFakeStore()
+	files := fakeFiles{}
+	v, _, err := files.Put(strings.NewReader("epub"))
+	must(t, err)
+	d := doc("d1", "First", 0)
+	d.File = v
+	addDoc(t, store, d)
+	svc := NewSyncService(store.tx(), files)
+
+	f, err := svc.File(t.Context(), "alice", v)
+	must(t, err)
+	b, err := io.ReadAll(f)
+	must(t, err)
+	must(t, f.Close())
+	if string(b) != "epub" {
+		t.Fatalf("file = %q", b)
+	}
+
+	if _, err := svc.File(t.Context(), "bob", v); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bob's File error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSync_TokensReturned(t *testing.T) {
+	_, svc := syncFixture(t)
+
+	m := doSync(t, svc, "alice", "kobo", DeviceUpdate{ID: "u1", DocumentID: "d1",
+		Cycle: reading.CycleRef{Number: 1}, Kind: reading.MarkUnread, NewCycleToken: "T"})
+
+	if len(m.Tokens) != 1 || m.Tokens["T"] != 2 {
+		t.Fatalf("tokens = %v, want T: 2", m.Tokens)
+	}
+}
