@@ -121,16 +121,21 @@ func (e *env) pollFails() {
 	}
 }
 
-// wantPatches checks every PATCH the fake Readeck accepted so far.
-func (e *env) wantPatches(want ...map[string]any) {
-	e.t.Helper()
-	got := e.rd.patchLog()
+// wantBodies checks the request bodies a fake upstream logged so far.
+func wantBodies(t *testing.T, kind string, got, want []map[string]any) {
+	t.Helper()
 	if len(want) == 0 && len(got) == 0 {
 		return
 	}
 	if !reflect.DeepEqual(got, want) {
-		e.t.Fatalf("PATCH bodies = %v, want %v", got, want)
+		t.Fatalf("%s bodies = %v, want %v", kind, got, want)
 	}
+}
+
+// wantPatches checks every PATCH the fake Readeck accepted so far.
+func (e *env) wantPatches(want ...map[string]any) {
+	e.t.Helper()
+	wantBodies(e.t, "PATCH", e.rd.patchLog(), want)
 }
 
 func docID(source, upstreamID string) string {
@@ -681,13 +686,7 @@ func TestE2E_FirstImportOfManyBookmarks(t *testing.T) {
 // wantPuts checks every PUT /v1/entries the fake Miniflux received so far.
 func (e *env) wantPuts(want ...map[string]any) {
 	e.t.Helper()
-	got := e.mf.putLog()
-	if len(want) == 0 && len(got) == 0 {
-		return
-	}
-	if !reflect.DeepEqual(got, want) {
-		e.t.Fatalf("PUT bodies = %v, want %v", got, want)
-	}
+	wantBodies(e.t, "PUT", e.mf.putLog(), want)
 }
 
 func put(entry int64, status string) map[string]any {

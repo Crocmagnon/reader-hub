@@ -44,7 +44,7 @@ func TestClient_ChangesFirstImportUnreadOnly(t *testing.T) {
 		if r.Header.Get("X-Auth-Token") != "tok" {
 			t.Errorf("headers %v", r.Header)
 		}
-		writeEntries(w, []entry{{ID: 1, Status: "unread", ChangedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}})
+		writeEntries(w, []entry{{ID: 1, Status: "unread"}})
 	})
 	got, err := c.Changes(t.Context(), time.Time{})
 	if err != nil || len(got) != 1 || got[0].ID != "1" || got[0].Deleted {
@@ -56,9 +56,9 @@ func TestClient_ChangesSincePaginates(t *testing.T) {
 	setPageSize(t, 2)
 	at := func(s int) time.Time { return time.Date(2026, 11, 30, 10, 0, s, 0, time.UTC) }
 	all := []entry{
-		{ID: 3, ChangedAt: at(10)}, {ID: 7, ChangedAt: at(12)},
-		{ID: 8, ChangedAt: at(11)}, {ID: 12, ChangedAt: at(20)},
-		{ID: 15, ChangedAt: at(40)}, // changed during the listing
+		{ID: 3}, {ID: 7},
+		{ID: 8}, {ID: 12},
+		{ID: 15}, // changed during the listing
 	}
 	var afters []string
 	c := fake(t, func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +91,17 @@ func TestClient_ChangesSincePaginates(t *testing.T) {
 	}
 }
 
+// A server ignoring after_entry_id must make Changes fail, not loop.
+func TestClient_ChangesNoProgress(t *testing.T) {
+	setPageSize(t, 2)
+	c := fake(t, func(w http.ResponseWriter, _ *http.Request) {
+		writeEntries(w, []entry{{ID: 1}, {ID: 2}})
+	})
+	if got, err := c.Changes(t.Context(), time.Time{}); err == nil {
+		t.Errorf("got %+v, want an error", got)
+	}
+}
+
 func TestClient_ChangesNeedsDate(t *testing.T) {
 	for _, date := range []string{"", "yesterday"} {
 		c := fake(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -108,7 +119,7 @@ func TestClient_ChangesKeysetNoSkip(t *testing.T) {
 	bulk := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 	var all []entry
 	for id := int64(1); id <= 7; id++ {
-		all = append(all, entry{ID: id * 10, Status: "read", ChangedAt: bulk})
+		all = append(all, entry{ID: id * 10, Status: "read"})
 	}
 	c := fake(t, func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.ParseInt(r.URL.Query().Get("after_entry_id"), 10, 64)

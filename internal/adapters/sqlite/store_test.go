@@ -455,6 +455,20 @@ func TestStore_RefusesNewerSchema(t *testing.T) {
 	}
 }
 
+func TestStore_RefusesInvalidSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s := open(t, path)
+	if _, err := s.db.Exec("UPDATE schema_version SET version = 0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "is invalid") {
+		t.Fatalf("err = %v, want an invalid schema error", err)
+	}
+}
+
 func TestStore_LibraryMaxRoundTrip(t *testing.T) {
 	s := newStore(t)
 	libs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Max: 50}}

@@ -77,6 +77,19 @@ func TestXHTML_DropsEmbedsAndScripts(t *testing.T) {
 	}
 }
 
+func TestXHTML_DropsDocumentTags(t *testing.T) {
+	out, _ := toXHTML(`<html><head><title>T</title></head><body><p>x</p><frameset><frame src="f">fb</frame></frameset></body></html>`, keepImg)
+	parseStrict(t, out)
+	for _, bad := range []string{"<html", "<head", "<body", "<title", "<frame", "fb", ">T<"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output keeps %q: %s", bad, out)
+		}
+	}
+	if !strings.Contains(out, "<p>x</p>") {
+		t.Errorf("text lost: %s", out)
+	}
+}
+
 func TestXHTML_RefusedImageKeepsAlt(t *testing.T) {
 	out, _ := toXHTML(`<p>a<img src="x" alt="the alt">b</p>`, func(string) (string, bool) { return "", false })
 	text := parseStrict(t, out)
