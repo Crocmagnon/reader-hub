@@ -30,7 +30,7 @@ for pid in "${mine[@]}"; do
 done
 # A container left behind by a docker run client that died without stopping it (killed above).
 if command -v docker >/dev/null; then
-	docker ps -aq --filter "label=stack=$here/" | xargs -r docker rm -f >/dev/null
+	{ docker ps -aq --filter "label=stack=$here/" || true; } | xargs -r docker rm -f >/dev/null
 fi
 rm -rf "$run"
 echo "Stack down"
