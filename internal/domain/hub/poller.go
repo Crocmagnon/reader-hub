@@ -199,18 +199,15 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err != nil {
 		return err
 	}
-	e, updates := upstream.Inbound(e, raw, s, d.File, src, src.Name())
+	e, u, ok := upstream.Inbound(e, raw, s, d.File, src, src.Name())
 	if err := tx.PutEcho(ctx, user, d.ID, e); err != nil {
 		return err
 	}
-	applied, status := false, false
-	for _, u := range updates {
-		var o reading.Outcome
-		s, tokens, o = reading.Apply(s, tokens, u)
-		applied = applied || o == reading.Applied
-		status = status || (o == reading.Applied && u.Kind != reading.SetPosition)
+	if !ok {
+		return nil
 	}
-	if !applied {
+	s, tokens, o := reading.Apply(s, tokens, u)
+	if o != reading.Applied {
 		return nil
 	}
 	if err := tx.PutState(ctx, user, d.ID, s); err != nil {
@@ -219,7 +216,7 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err := tx.PutTokens(ctx, user, d.ID, tokens); err != nil {
 		return err
 	}
-	if d.Deleted || !status {
+	if d.Deleted || u.Kind == reading.SetPosition {
 		return nil // a source never needs its own progress echoed back
 	}
 	// The source may need normalising: after an unarchive, Readeck must drop its 100 %.

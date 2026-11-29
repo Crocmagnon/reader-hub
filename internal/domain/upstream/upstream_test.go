@@ -8,24 +8,25 @@ import (
 
 const f = reading.FileVersion("f")
 
-// fakeTranslator returns fixed gestures and target, and records the raws it was asked about.
+// fakeTranslator returns a fixed gesture (none if its Kind is zero) and target,
+// and records the raws it was asked about.
 type fakeTranslator struct {
-	gestures  []Gesture
+	gesture   Gesture
 	target    Raw
 	prev, cur Raw
 	calls     int
 }
 
-func (t *fakeTranslator) Gestures(prev, cur Raw) []Gesture {
+func (t *fakeTranslator) Gesture(prev, cur Raw) (Gesture, bool) {
 	t.prev, t.cur = prev, cur
 	t.calls++
-	return t.gestures
+	return t.gesture, t.gesture.Kind != 0
 }
 
 func (t *fakeTranslator) Target(reading.Status, float64) Raw { return t.target }
 
 func TestFirstSight(t *testing.T) {
-	tr := &fakeTranslator{gestures: []Gesture{{Kind: Read}}}
+	tr := &fakeTranslator{gesture: Gesture{Kind: Read}}
 	s, e := FirstSight("r", f, tr, "src")
 	if s.Status() != reading.Read || e.Confirmed != "r" || e.Pending != nil {
 		t.Fatalf("read: %v %+v", s.Status(), e)
@@ -33,7 +34,7 @@ func TestFirstSight(t *testing.T) {
 	if tr.prev != "" || tr.cur != "r" {
 		t.Fatalf("first sight must ask with an empty prev: %q %q", tr.prev, tr.cur)
 	}
-	s, _ = FirstSight("r", f, &fakeTranslator{gestures: []Gesture{{Kind: Progress, Fraction: 0.45}}}, "src")
+	s, _ = FirstSight("r", f, &fakeTranslator{gesture: Gesture{Kind: Progress, Fraction: 0.45}}, "src")
 	if s.Status() != reading.Reading || s.Position().Fraction() != 0.45 || !s.Position().Approximate() ||
 		s.Position().Spine() != 0 || s.PositionWriter() != (reading.Writer{Kind: reading.Source, ID: "src"}) {
 		t.Fatalf("reading: %v %+v", s.Status(), s.Position())
@@ -45,24 +46,24 @@ func TestFirstSight(t *testing.T) {
 }
 
 func TestFirstSight_PushesNothing(t *testing.T) {
-	s, e := FirstSight("r", f, &fakeTranslator{gestures: []Gesture{{Kind: Read}}}, "src")
+	s, e := FirstSight("r", f, &fakeTranslator{gesture: Gesture{Kind: Read}}, "src")
 	if _, e2, needed := Outbound(e, s, &fakeTranslator{target: "r"}); needed || e2.Pending != nil {
 		t.Fatalf("%+v", e2)
 	}
 }
 
 func TestInbound_SourceUpdateShape(t *testing.T) {
-	s, e := FirstSight("old", f, &fakeTranslator{gestures: []Gesture{{Kind: Progress, Fraction: 0.3}}}, "src")
-	tr := &fakeTranslator{gestures: []Gesture{{Kind: Read}}}
-	e2, us := Inbound(e, "new", s, f, tr, "src")
+	s, e := FirstSight("old", f, &fakeTranslator{gesture: Gesture{Kind: Progress, Fraction: 0.3}}, "src")
+	tr := &fakeTranslator{gesture: Gesture{Kind: Read}}
+	e2, u, ok := Inbound(e, "new", s, f, tr, "src")
 	if tr.prev != "old" || tr.cur != "new" {
 		t.Fatalf("asked %q %q", tr.prev, tr.cur)
 	}
-	if len(us) != 1 || us[0].Kind != reading.MarkRead || us[0].Writer != (reading.Writer{Kind: reading.Source, ID: "src"}) {
-		t.Fatalf("%+v", us)
+	if !ok || u.Kind != reading.MarkRead || u.Writer != (reading.Writer{Kind: reading.Source, ID: "src"}) {
+		t.Fatalf("%+v", u)
 	}
-	if us[0].Cycle.Number != 1 || us[0].BaseRev != s.PositionRev() || us[0].ID != "" || us[0].NewCycleToken != "" {
-		t.Fatalf("%+v", us[0])
+	if u.Cycle.Number != 1 || u.BaseRev != s.PositionRev() || u.ID != "" || u.NewCycleToken != "" {
+		t.Fatalf("%+v", u)
 	}
 	if e2.Confirmed != "new" || e2.Pending != nil {
 		t.Fatalf("%+v", e2)
@@ -70,63 +71,53 @@ func TestInbound_SourceUpdateShape(t *testing.T) {
 }
 
 func TestInbound_ProgressGesture(t *testing.T) {
-	_, us := Inbound(Echo{Confirmed: "a"}, "b", reading.NewState(f), f,
-		&fakeTranslator{gestures: []Gesture{{Kind: Progress, Fraction: 1}}}, "src")
-	if len(us) != 1 || us[0].Kind != reading.SetPosition || us[0].Position.Fraction() != 1 ||
-		!us[0].Position.Approximate() || us[0].Position.File() != f {
-		t.Fatalf("%+v", us)
+	_, u, ok := Inbound(Echo{Confirmed: "a"}, "b", reading.NewState(f), f,
+		&fakeTranslator{gesture: Gesture{Kind: Progress, Fraction: 1}}, "src")
+	if !ok || u.Kind != reading.SetPosition || u.Position.Fraction() != 1 ||
+		!u.Position.Approximate() || u.Position.File() != f {
+		t.Fatalf("%+v", u)
 	}
 }
 
 func TestInbound_SameAsConfirmedDoesNothing(t *testing.T) {
-	tr := &fakeTranslator{gestures: []Gesture{{Kind: Read}}}
+	tr := &fakeTranslator{gesture: Gesture{Kind: Read}}
 	e := Echo{Confirmed: "a"}
-	e2, us := Inbound(e, "a", reading.NewState(f), f, tr, "src")
-	if len(us) != 0 || e2 != e || tr.calls != 0 {
-		t.Fatalf("%+v %+v %d", us, e2, tr.calls)
-	}
-}
-
-func TestInbound_AtMostOneStatusUpdate(t *testing.T) {
-	tr := &fakeTranslator{gestures: []Gesture{
-		{Kind: Unread}, {Kind: Read}, {Kind: Progress, Fraction: 0.5}, {Kind: Progress, Fraction: 0.7}, {},
-	}}
-	_, us := Inbound(Echo{Confirmed: "a"}, "b", reading.NewState(f), f, tr, "src")
-	if len(us) != 2 || us[0].Kind != reading.MarkUnread || us[1].Kind != reading.SetPosition || us[1].Position.Fraction() != 0.5 {
-		t.Fatalf("%+v", us)
+	e2, u, ok := Inbound(e, "a", reading.NewState(f), f, tr, "src")
+	if ok || e2 != e || tr.calls != 0 {
+		t.Fatalf("%+v %+v %d", u, e2, tr.calls)
 	}
 }
 
 func TestInbound_InvalidFractionIgnored(t *testing.T) {
-	_, us := Inbound(Echo{Confirmed: "a"}, "b", reading.NewState(f), f,
-		&fakeTranslator{gestures: []Gesture{{Kind: Progress, Fraction: 1.5}}}, "src")
-	if len(us) != 0 {
-		t.Fatalf("%+v", us)
+	_, u, ok := Inbound(Echo{Confirmed: "a"}, "b", reading.NewState(f), f,
+		&fakeTranslator{gesture: Gesture{Kind: Progress, Fraction: 1.5}}, "src")
+	if ok {
+		t.Fatalf("%+v", u)
 	}
 }
 
 func TestInbound_EchoOfPendingPromoted(t *testing.T) {
 	r := Raw("pushed")
-	tr := &fakeTranslator{gestures: []Gesture{{Kind: Read}}}
-	e2, us := Inbound(Echo{Confirmed: "old", Pending: &r}, r, reading.NewState(f), f, tr, "src")
-	if len(us) != 0 || e2.Confirmed != r || e2.Pending != nil || tr.calls != 0 {
-		t.Fatalf("%+v %+v", us, e2)
+	tr := &fakeTranslator{gesture: Gesture{Kind: Read}}
+	e2, u, ok := Inbound(Echo{Confirmed: "old", Pending: &r}, r, reading.NewState(f), f, tr, "src")
+	if ok || e2.Confirmed != r || e2.Pending != nil || tr.calls != 0 {
+		t.Fatalf("%+v %+v", u, e2)
 	}
 }
 
 func TestInbound_FailedPushKeepsState(t *testing.T) {
 	p := Raw("pushed")
-	e2, us := Inbound(Echo{Confirmed: "c", Pending: &p}, "c", reading.NewState(f), f,
-		&fakeTranslator{gestures: []Gesture{{Kind: Read}}}, "src")
-	if len(us) != 0 || e2.Confirmed != "c" || e2.Pending == nil || *e2.Pending != p {
-		t.Fatalf("%+v %+v", us, e2)
+	e2, u, ok := Inbound(Echo{Confirmed: "c", Pending: &p}, "c", reading.NewState(f), f,
+		&fakeTranslator{gesture: Gesture{Kind: Read}}, "src")
+	if ok || e2.Confirmed != "c" || e2.Pending == nil || *e2.Pending != p {
+		t.Fatalf("%+v %+v", u, e2)
 	}
 }
 
 func TestInbound_DifferentRawClearsPending(t *testing.T) {
 	p := Raw("pushed")
 	tr := &fakeTranslator{}
-	e2, _ := Inbound(Echo{Confirmed: "c", Pending: &p}, "other", reading.NewState(f), f, tr, "src")
+	e2, _, _ := Inbound(Echo{Confirmed: "c", Pending: &p}, "other", reading.NewState(f), f, tr, "src")
 	if e2.Pending != nil || e2.Confirmed != "other" || tr.prev != "c" {
 		t.Fatalf("%+v %q", e2, tr.prev)
 	}
@@ -165,9 +156,9 @@ func TestOutbound_NoopClearsStalePending(t *testing.T) {
 		t.Fatalf("%+v", e)
 	}
 	// the user then sets the source to what we had pushed: a real gesture, not an echo
-	tr := &fakeTranslator{gestures: []Gesture{{Kind: Unread}}}
-	_, us := Inbound(e, "unread", reading.NewState(f), f, tr, "src")
-	if len(us) != 1 || us[0].Kind != reading.MarkUnread {
-		t.Fatalf("%+v", us)
+	tr := &fakeTranslator{gesture: Gesture{Kind: Unread}}
+	_, u, ok := Inbound(e, "unread", reading.NewState(f), f, tr, "src")
+	if !ok || u.Kind != reading.MarkUnread {
+		t.Fatalf("%+v", u)
 	}
 }

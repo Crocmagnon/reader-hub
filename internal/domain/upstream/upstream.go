@@ -34,65 +34,60 @@ type Gesture struct {
 
 // Translator maps a source's raw values to gestures and back.
 type Translator interface {
-	// Gestures returns at most one status gesture (Read or Unread) and at most
-	// one Progress for a change from prev to cur; prev == "" is first sight.
-	Gestures(prev, cur Raw) []Gesture
+	// Gesture returns what a change from prev to cur means, if anything;
+	// prev == "" is first sight.
+	Gesture(prev, cur Raw) (Gesture, bool)
 	// Target returns the raw value the source should hold for a reading state.
 	Target(status reading.Status, fraction float64) Raw
 }
 
 // FirstSight derives the state of a record seen for the first time, with no push:
-// it applies source updates to a fresh state.
+// it applies the source's update to a fresh state.
 func FirstSight(raw Raw, file reading.FileVersion, tr Translator, source string) (reading.State, Echo) {
 	s := reading.NewState(file)
-	e, us := Inbound(Echo{}, raw, s, file, tr, source)
-	for _, u := range us {
-		u.BaseRev = s.PositionRev()
-		u.Cycle = reading.CycleRef{Number: s.Cycle()}
+	e, u, ok := Inbound(Echo{}, raw, s, file, tr, source)
+	if ok {
 		s, _, _ = reading.Apply(s, nil, u)
 	}
 	return s, e
 }
 
-// Inbound turns a source record into updates for s and the new echo. source is
-// the ID of the source writer.
-func Inbound(e Echo, raw Raw, s reading.State, file reading.FileVersion, tr Translator, source string) (Echo, []reading.Update) {
+// Inbound turns a source record into the new echo and, if it holds a gesture,
+// an update for s. source is the ID of the source writer.
+func Inbound(e Echo, raw Raw, s reading.State, file reading.FileVersion, tr Translator, source string) (Echo, reading.Update, bool) {
 	if e.Pending != nil && raw == *e.Pending {
-		return Echo{Confirmed: raw}, nil
+		return Echo{Confirmed: raw}, reading.Update{}, false
 	}
 	prev := e.Confirmed
 	if raw == prev {
-		return e, nil
+		return e, reading.Update{}, false
 	}
 	// The source holds neither Confirmed nor Pending: a Pending still around did not land.
-	var us []reading.Update
-	var status, progress bool
-	for _, g := range tr.Gestures(prev, raw) {
-		u := reading.Update{
-			Writer:  reading.Writer{Kind: reading.Source, ID: source},
-			Cycle:   reading.CycleRef{Number: s.Cycle()},
-			BaseRev: s.PositionRev(),
-		}
-		switch {
-		case (g.Kind == Read || g.Kind == Unread) && !status:
-			status = true
-			u.Kind = reading.MarkRead
-			if g.Kind == Unread {
-				u.Kind = reading.MarkUnread
-			}
-		case g.Kind == Progress && !progress:
-			p, err := reading.NewPosition(1, file, 0, g.Fraction, true)
-			if err != nil {
-				continue
-			}
-			progress = true
-			u.Kind, u.Position = reading.SetPosition, p
-		default:
-			continue
-		}
-		us = append(us, u)
+	e = Echo{Confirmed: raw}
+	g, ok := tr.Gesture(prev, raw)
+	if !ok {
+		return e, reading.Update{}, false
 	}
-	return Echo{Confirmed: raw}, us
+	u := reading.Update{
+		Writer:  reading.Writer{Kind: reading.Source, ID: source},
+		Cycle:   reading.CycleRef{Number: s.Cycle()},
+		BaseRev: s.PositionRev(),
+	}
+	switch g.Kind {
+	case Read:
+		u.Kind = reading.MarkRead
+	case Unread:
+		u.Kind = reading.MarkUnread
+	case Progress:
+		p, err := reading.NewPosition(1, file, 0, g.Fraction, true)
+		if err != nil {
+			return e, reading.Update{}, false
+		}
+		u.Kind, u.Position = reading.SetPosition, p
+	default:
+		return e, reading.Update{}, false
+	}
+	return e, u, true
 }
 
 // Outbound computes the raw value to push for s. needed is false when the source

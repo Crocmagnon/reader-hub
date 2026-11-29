@@ -32,18 +32,18 @@ func decode(r upstream.Raw) (archived bool, progress int) {
 	return a == 1, progress
 }
 
-func (testTranslator) Gestures(prev, cur upstream.Raw) []upstream.Gesture {
+func (testTranslator) Gesture(prev, cur upstream.Raw) (upstream.Gesture, bool) {
 	pa, pp := decode(prev)
 	ca, cp := decode(cur)
 	switch {
 	case !pa && ca:
-		return []upstream.Gesture{{Kind: upstream.Read}}
+		return upstream.Gesture{Kind: upstream.Read}, true
 	case pa && !ca:
-		return []upstream.Gesture{{Kind: upstream.Unread}}
+		return upstream.Gesture{Kind: upstream.Unread}, true
 	case cp > pp:
-		return []upstream.Gesture{{Kind: upstream.Progress, Fraction: float64(cp) / 100}}
+		return upstream.Gesture{Kind: upstream.Progress, Fraction: float64(cp) / 100}, true
 	}
-	return nil
+	return upstream.Gesture{}, false
 }
 
 func (testTranslator) Target(status reading.Status, fraction float64) upstream.Raw {

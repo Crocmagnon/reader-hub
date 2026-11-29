@@ -31,28 +31,28 @@ func decodeRaw(r upstream.Raw) (archived bool, progress int, ok bool) {
 // progress only moves forward.
 type Translator struct{}
 
-func (Translator) Gestures(prev, cur upstream.Raw) []upstream.Gesture {
+func (Translator) Gesture(prev, cur upstream.Raw) (upstream.Gesture, bool) {
 	archived, progress, ok := decodeRaw(cur)
 	if !ok {
-		return nil
+		return upstream.Gesture{}, false
 	}
 	var cArchived bool
 	var cProgress int
 	if prev != "" {
 		if cArchived, cProgress, ok = decodeRaw(prev); !ok {
-			return nil
+			return upstream.Gesture{}, false
 		}
 	}
 	switch {
 	case !cArchived && archived:
-		return []upstream.Gesture{{Kind: upstream.Read}}
+		return upstream.Gesture{Kind: upstream.Read}, true
 	case cArchived && !archived,
 		!archived && cProgress == 100 && progress == 0:
-		return []upstream.Gesture{{Kind: upstream.Unread}}
+		return upstream.Gesture{Kind: upstream.Unread}, true
 	case progress > cProgress:
-		return []upstream.Gesture{{Kind: upstream.Progress, Fraction: float64(progress) / 100}}
+		return upstream.Gesture{Kind: upstream.Progress, Fraction: float64(progress) / 100}, true
 	}
-	return nil
+	return upstream.Gesture{}, false
 }
 
 func (Translator) Target(status reading.Status, fraction float64) upstream.Raw {
