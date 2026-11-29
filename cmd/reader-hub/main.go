@@ -82,6 +82,9 @@ func open(ctx context.Context, cfg config.Config) (*sqlite.Store, *files.Store, 
 			if err := tx.PutUser(ctx, u.ID, ""); err != nil {
 				return err
 			}
+			if err := hub.ValidateLibraries(u.Libraries, u.Sources()); err != nil {
+				return fmt.Errorf("user %s: %w", u.ID, err)
+			}
 			if err := tx.PutLibraries(ctx, u.ID, u.Libraries); err != nil {
 				return err
 			}
