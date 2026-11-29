@@ -203,11 +203,12 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err := tx.PutEcho(ctx, user, d.ID, e); err != nil {
 		return err
 	}
-	applied := false
+	applied, status := false, false
 	for _, u := range updates {
 		var o reading.Outcome
 		s, tokens, o = reading.Apply(s, tokens, u)
 		applied = applied || o == reading.Applied
+		status = status || (o == reading.Applied && u.Kind != reading.SetPosition)
 	}
 	if !applied {
 		return nil
@@ -218,8 +219,8 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err := tx.PutTokens(ctx, user, d.ID, tokens); err != nil {
 		return err
 	}
-	if d.Deleted {
-		return nil
+	if d.Deleted || !status {
+		return nil // a source never needs its own progress echoed back
 	}
 	// The source may need normalising: after an unarchive, Readeck must drop its 100 %.
 	return tx.QueueOutbound(ctx, user, d.ID)

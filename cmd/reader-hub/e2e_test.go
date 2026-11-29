@@ -416,6 +416,20 @@ func TestE2E_ArchiveAndUnarchiveInReadeck(t *testing.T) {
 	}
 }
 
+func TestE2E_MarkAsReadOnTheWebNotUndone(t *testing.T) {
+	e := newEnv(t)
+	e.rd.add("b1", "First", epub("b1"))
+	e.poll()
+	e.rd.setProgress("b1", 100) // "Mark as read" in Readeck's web UI, not archived
+	e.poll()
+	e.poll()
+	e.wantPatches()
+	if b := e.rd.bookmark("b1"); b.ReadProgress != 100 {
+		t.Fatalf("read_progress = %d, want 100", b.ReadProgress)
+	}
+	wantState(t, wantDoc(t, e.kobo.sync(), docID("b1")), "reading", 1)
+}
+
 func TestE2E_Failures(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
