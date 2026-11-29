@@ -79,16 +79,26 @@ func TestClient_ChangesSincePaginates(t *testing.T) {
 	if !slices.Equal(afters, []string{"", "7", "12"}) {
 		t.Errorf("after_entry_id %q", afters)
 	}
-	want := []hub.Change{
-		{ID: "3", Time: at(10)}, {ID: "7", Time: at(12)}, {ID: "8", Time: at(11)},
-		{ID: "12", Time: at(20)}, {ID: "15", Time: at(30)}, // capped at the first page's Date
+	var ids []string
+	for _, ch := range got {
+		ids = append(ids, ch.ID)
+		if !ch.Time.Equal(at(30)) || ch.Deleted { // the first page's Date, whatever changed_at
+			t.Errorf("%+v", ch)
+		}
 	}
-	if len(got) != len(want) {
-		t.Fatalf("%+v", got)
+	if !slices.Equal(ids, []string{"3", "7", "8", "12", "15"}) {
+		t.Errorf("ids %q", ids)
 	}
-	for i := range want {
-		if got[i].ID != want[i].ID || !got[i].Time.Equal(want[i].Time) || got[i].Deleted {
-			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
+}
+
+func TestClient_ChangesNeedsDate(t *testing.T) {
+	for _, date := range []string{"", "yesterday"} {
+		c := fake(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header()["Date"] = []string{date} // an empty value stops net/http adding its own
+			writeEntries(w, nil)
+		})
+		if got, err := c.Changes(t.Context(), time.Time{}); err == nil {
+			t.Errorf("Date %q: %+v", date, got)
 		}
 	}
 }

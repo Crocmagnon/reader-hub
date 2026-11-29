@@ -101,8 +101,8 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 }
 
 // Changes pages by ID inside the changed_after window, so ties on changed_at
-// cannot make it skip an entry. Each Time is capped at the first page's Date
-// (Miniflux's clock): the cursor never passes the moment the listing began.
+// cannot make it skip an entry. Every Time is the first page's Date (Miniflux's
+// clock, whole seconds): the cursor moves to the moment the listing began, no further.
 func (c *Client) Changes(ctx context.Context, since time.Time) ([]hub.Change, error) {
 	q := url.Values{"order": {"id"}, "direction": {"asc"}, "limit": {strconv.Itoa(pageSize)}}
 	if since.IsZero() {
@@ -126,11 +126,7 @@ func (c *Client) Changes(ctx context.Context, since time.Time) ([]hub.Change, er
 			}
 		}
 		for _, e := range page.Entries {
-			t := e.ChangedAt
-			if t.After(start) {
-				t = start
-			}
-			out = append(out, hub.Change{ID: strconv.FormatInt(e.ID, 10), Time: t})
+			out = append(out, hub.Change{ID: strconv.FormatInt(e.ID, 10), Time: start})
 		}
 		if len(page.Entries) < pageSize {
 			return out, nil
