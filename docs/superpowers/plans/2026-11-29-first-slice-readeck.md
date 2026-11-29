@@ -208,26 +208,74 @@ Inserted at Gabriel's request after Task 2; every later task runs `mise run lint
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(store): SQLite and file stores`.
 
+### Task 5b: Source-neutral domain
+
+Inserted at Gabriel's request: the domain must not know Readeck's vocabulary. The generic mechanics (echo with confirmed and pending values, first sight without push, furthest-wins source progress, at most one status change per record, clearing a stale pending) stay in the domain; Readeck's translation (archived means read, 100→0 means unread, 1–99→0 ignored, outbound mapping with clamp, only changed fields plus empty `read_anchor`) moves to the Readeck adapter. `Document.Source` stays a plain data field used for routing.
+
+**Files:**
+- Modify: `internal/domain/upstream/readeck.go` → rename to `internal/domain/upstream/upstream.go` (neutral), its tests to `upstream_test.go`
+- Create: `internal/adapters/readeck/translate.go`, `internal/adapters/readeck/translate_test.go` (the Readeck rules and their tests, moved)
+- Modify: `internal/adapters/sqlite/store.go`, `schema.sql`, `store_test.go` (echo as text columns); any `hub` file referring to `ReadeckRaw`
+
+**Interfaces:**
+- Produces (package `upstream`, no Readeck name anywhere):
+  - `type Raw string` — canonical encoding of a source record's reading-relevant values, produced by the source adapter, compared by equality only; `""` means "never seen".
+  - `type Echo struct{ Confirmed Raw; Pending *Raw }`
+  - `type GestureKind int` (`Read`, `Unread`, `Progress`; zero invalid); `type Gesture struct{ Kind GestureKind; Fraction float64 }`
+  - `type Translator interface { Gestures(prev, cur Raw) []Gesture; Target(status reading.Status, fraction float64) Raw }` — `Gestures` returns at most one status gesture (Read or Unread) and at most one Progress; `prev == ""` is first sight.
+  - `func FirstSight(raw Raw, file reading.FileVersion, tr Translator) (reading.State, Echo)`
+  - `func Inbound(e Echo, raw Raw, s reading.State, file reading.FileVersion, tr Translator) (Echo, []reading.Update)` — same echo rules as Task 3 (raw equal to pending → promote; equal to confirmed → nothing; differing from both → clears pending), gestures from `tr.Gestures(e.Confirmed, raw)` turned into source updates exactly as Task 3 built them (writer `Source` with ID = the source name passed by the caller through `Document.Source`, see below).
+  - `func Outbound(e Echo, s reading.State, tr Translator) (target Raw, e2 Echo, needed bool)` — no-op clears a stale pending (Task 3 fix).
+  - `func Acknowledge(e Echo) Echo`
+  - The writer ID for source updates becomes a parameter: `Inbound(..., source string)` and `FirstSight(..., source string)`.
+- Produces (package `readeck`, adapter): `type Translator struct{}` implementing `upstream.Translator` with the Task 3 rules; `func EncodeRaw(archived bool, progress int) upstream.Raw` / `func decodeRaw(upstream.Raw) (archived bool, progress int, ok bool)` with a stable format (e.g. `a=1;p=100`); `func Patch(confirmed, target upstream.Raw) Patch` where `Patch{Progress *int; Archived *bool; ReadAnchor *string}` holds only the fields that differ plus `ReadAnchor: ""`.
+
+- [ ] **Step 1:** Move the Readeck-specific tests to `internal/adapters/readeck/translate_test.go` against `Translator.Gestures`, `Translator.Target` and `Patch` (same scenarios and names: archive means read, unarchive means unread, mark-as-unread button, scroll back to top ignored, reaching 100 is only progress, unarchive-and-reset gives one unread, clamp, only changed fields). Rewrite the domain tests in `upstream_test.go` against a small fake `Translator` (first sight pushes nothing, echo promotion, failed push keeps state, different raw clears pending, no-op clears stale pending, at most one status update). Run `mise run test` → FAIL.
+- [ ] **Step 2:** Implement the neutral domain and the Readeck translator; switch the SQLite store's echo to `echo_confirmed TEXT NOT NULL`, `echo_pending TEXT NULL` (schema version stays 1: nothing is deployed yet).
+- [ ] **Step 3:** `grep -ri readeck internal/domain` returns nothing (comments included, except none). `mise run lint && mise run test` → PASS.
+- [ ] **Step 4:** Commit `refactor: source-neutral upstream domain, Readeck rules in the adapter`.
+
+### Task 5c: Role-based ports
+
+Inserted at Gabriel's request: the single `Store` interface is too large; each consumer declares only what it uses, so tests fake only that.
+
+**Files:**
+- Modify: `internal/domain/hub/ports.go`, `internal/domain/hub/sync.go`, `internal/domain/hub/fake_store_test.go`, `internal/domain/hub/sync_test.go`, `internal/adapters/sqlite/store.go`, `internal/adapters/sqlite/store_test.go`
+
+**Interfaces:**
+- Produces (package `hub`, `ports.go`), same method signatures as today, regrouped:
+  - `Documents` (`Document`, `Documents`, `PutDocument`), `States` (`State`, `PutState`, `Tokens`, `PutTokens`), `Echoes` (`Echo`, `PutEcho`), `Outbox` (`QueueOutbound`, `PendingOutbound`, `DoneOutbound`, `DropOutbound`), `Devices` (`DeviceUser`, `PutDevice`, `UpdateApplied`, `MarkUpdateApplied`), `Cursors` (`Cursor`, `PutCursor`), `Users` (`PutUser`, `PutLibraries`, `Libraries`); `Files` unchanged.
+  - Consumer compositions, declared next to their consumer: `SyncStore interface{ Documents; States; Devices; Outbox; Users }` in `sync.go`, with `type SyncTx func(ctx context.Context, fn func(SyncStore) error) error`; `NewSyncService(tx SyncTx, files Files)`. Reads outside a transaction (the manifest) also go through `tx`, so the manifest sees one consistent snapshot.
+  - The old `Store` interface and its `WithTx` disappear from the domain.
+- Produces (package `sqlite`): `func (s *Store) WithTx(ctx context.Context, fn func(*Store) error) error` (concrete type); `*sqlite.Store` satisfies every role interface (compile-time assertions `var _ hub.Documents = (*Store)(nil)` etc.).
+- Wiring (for Task 7): `cmd/reader-hub` builds `hub.SyncTx` in one line: `func(ctx context.Context, fn func(hub.SyncStore) error) error { return db.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) }) }`.
+
+- [ ] **Step 1:** Rewrite the fake as one in-memory type satisfying the role interfaces, with a `tx()` helper returning a `hub.SyncTx` that clones and commits on success (same rollback semantics as today). Adjust the `hub` tests to `NewSyncService(fake.tx(), files)`; run `mise run test` → FAIL until the domain compiles.
+- [ ] **Step 2:** Split the ports, switch `SyncService` to `SyncTx`, change the SQLite `WithTx` to the concrete signature, add the compile-time assertions.
+- [ ] **Step 3:** `mise run lint && mise run test` → PASS; behaviour unchanged (same tests, no test deleted).
+- [ ] **Step 4:** Commit `refactor(hub): role-based ports`.
+
 ### Task 6: Readeck client and poller
 
 **Files:**
 - Create: `internal/adapters/readeck/client.go`, `internal/adapters/readeck/client_test.go`, `internal/domain/hub/poller.go`, `internal/domain/hub/poller_test.go`
-- Modify: `internal/domain/hub/ports.go` (add the `Readeck` port)
+- Modify: `internal/domain/hub/ports.go` (add the `Source` port)
 
 **Interfaces:**
 - Produces:
-  - Port `hub.Readeck`: `Changes(ctx, since time.Time) ([]Change, error)` (`Change{ID string; Time time.Time; Deleted bool}`; zero `since` = all), `Bookmark(ctx, id string) (Bookmark, error)` (`Bookmark{ID, Title, Site, Lang, Description string; Authors, Labels []string; Created time.Time; Loaded, HasArticle bool; Raw upstream.ReadeckRaw}`), `EPUB(ctx, id string) (io.ReadCloser, error)`, `Patch(ctx, id string, p upstream.ReadeckPatch) error`.
-  - `readeck.New(baseURL, token string, hc *http.Client) *Client` implementing `hub.Readeck`.
-  - `type Poller struct{...}`; `func (p *Poller) Cycle(ctx context.Context, user reading.UserID) error`:
+  - Port `hub.Source` (source-neutral, Task 5b): `Name() string` (stored as `Document.Source`), `Changes(ctx, since time.Time) ([]Change, error)` (`Change{ID string; Time time.Time; Deleted bool}`; zero `since` = all), `Item(ctx, id string) (Item, error)` (`Item{ID, Title, Site, Lang, Description string; Authors, Labels []string; Created time.Time; Readable bool; Raw upstream.Raw}`), `File(ctx, id string) (io.ReadCloser, error)`, `Push(ctx, id string, confirmed, target upstream.Raw) error`, and it embeds `upstream.Translator`.
+  - `readeck.New(baseURL, token string, hc *http.Client) *Client` implementing `hub.Source`: `Name()` = `"readeck"`; `Readable` = `loaded && has_article`; `Raw` = `EncodeRaw(is_archived, read_progress)`; `Push` builds `Patch(confirmed, target)` and sends it; `File` downloads `article.epub`.
+  - Poller store: `PollerStore interface{ Documents; States; Echoes; Outbox; Cursors }` with `type PollerTx func(ctx context.Context, fn func(PollerStore) error) error`; `NewPoller(tx PollerTx, files Files)`.
+  - `type Poller struct{...}`; `func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) error` (source-neutral; documents are looked up with `reading.DocumentIDFor(user, src.Name(), item.ID)`):
     1. changes since cursor minus 5 s;
-    2. deletes: mark the document `Deleted` and `DropOutbound` it; updates: fetch the bookmark (HTTP, outside any transaction), skip unless `Loaded && HasArticle`; new document → download the EPUB once, then in one transaction `FirstSight` and store (nothing queued); known document → in one transaction update metadata, `Inbound`, apply the returned updates with `reading.Apply`, and queue outbound if any was `Applied` (normalisation push: after an unarchive, Readeck must drop its 100 %);
+    2. deletes: mark the document `Deleted` and `DropOutbound` it; updates: fetch the item (HTTP, outside any transaction), skip unless `Readable`; new document → download the file once, then in one transaction `FirstSight` and store (nothing queued); known document → in one transaction update metadata, `Inbound`, apply the returned updates with `reading.Apply`, and queue outbound if any was `Applied` (normalisation push: after an unarchive, Readeck must drop its 100 %);
     3. cursor: if every change was processed, store the max `Change.Time` seen; otherwise store nothing (the next cycle retries the whole window);
-    4. push: `PendingOutbound`; for each entry, in a transaction compute `Outbound` and store the echo's pending value, then `Patch` outside the transaction, then in a transaction `Acknowledge` and `DoneOutbound`; on error keep the entry and the pending value; skip and `DropOutbound` entries whose document is `Deleted`;
+    4. push: `PendingOutbound`; for each entry, in a transaction compute `Outbound` and store the echo's pending value, then `Push(confirmed, target)` outside the transaction, then in a transaction `Acknowledge` and `DoneOutbound`; on error keep the entry and the pending value; skip and `DropOutbound` entries whose document is `Deleted`;
     5. return the first error after finishing.
 
 - [ ] **Step 1: Write the failing tests**:
-  - client, against `httptest`: `TestClient_ChangesSendsSince` (RFC3339 `since` query, bearer header), `TestClient_PatchSendsOnlySetFields` (JSON body has `read_progress` and `read_anchor` only), `TestClient_Non2xxIsError`.
-  - poller, with fakes: `TestPoller_FirstSightPushesNothing` (300 archived bookmarks → 300 documents Read, zero `Patch` calls), `TestPoller_SkipsNotLoadedOrNoArticle`, `TestPoller_DeleteMarksDeleted`, `TestPoller_ArchiveInReadeckMarksRead`, `TestPoller_PollsBeforePush` (Readeck shows archived, device queued reading 0.5 → state Read, patch not sent), `TestPoller_PushFailureRetries` (Patch fails → entry kept, pending kept; next cycle succeeds → acknowledged, entry done), `TestPoller_CursorUsesReadeckTime`, `TestPoller_FetchFailureKeepsCursor` (one `Bookmark` call fails → cursor unchanged, error returned, the change processed next cycle), `TestPoller_DeletedDocumentNotPushed` (queued then deleted in Readeck → no Patch, entry dropped, no error), `TestPoller_UnarchiveNormalises` (Readeck {true,100}→{false,100} → state Unread, one Patch setting `read_progress` 0), `TestPoller_EchoStable` (after a successful Patch, the next poll returns the bookmark with a newer `updated` and the pushed values → no update, no Patch).
+  - client, against `httptest`: `TestClient_ChangesSendsSince` (RFC3339 `since` query, bearer header), `TestClient_PushSendsOnlyChangedFields` (confirmed {false,40}, target {false,50} → JSON body has `read_progress` and `read_anchor` only), `TestClient_Non2xxIsError`.
+  - poller, with fakes: `TestPoller_FirstSightPushesNothing` (300 archived bookmarks → 300 documents Read, zero `Patch` calls), `TestPoller_SkipsNotLoadedOrNoArticle`, `TestPoller_DeleteMarksDeleted`, `TestPoller_ArchiveInReadeckMarksRead`, `TestPoller_PollsBeforePush` (Readeck shows archived, device queued reading 0.5 → state Read, nothing pushed), `TestPoller_PushFailureRetries` (Patch fails → entry kept, pending kept; next cycle succeeds → acknowledged, entry done), `TestPoller_CursorUsesReadeckTime`, `TestPoller_FetchFailureKeepsCursor` (one `Bookmark` call fails → cursor unchanged, error returned, the change processed next cycle), `TestPoller_DeletedDocumentNotPushed` (queued then deleted in Readeck → no Patch, entry dropped, no error), `TestPoller_UnarchiveNormalises` (Readeck {true,100}→{false,100} → state Unread, one Patch setting `read_progress` 0), `TestPoller_EchoStable` (after a successful Patch, the next poll returns the bookmark with a newer `updated` and the pushed values → no update, no Patch).
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `go test ./...` → PASS.
@@ -240,7 +288,7 @@ Inserted at Gabriel's request after Task 2; every later task runs `mise run lint
 - Modify: `cmd/reader-hub/main.go`
 
 **Interfaces:**
-- Consumes: `hub.SyncService` (including `File`), `hub.Store` (device tokens), `hub.Poller`. The HTTP adapter imports no other adapter; `cmd/reader-hub` builds the stores and hands them to the domain services.
+- Consumes: `hub.SyncService` (including `File`), `hub.Devices` (device tokens), `hub.Poller`, `hub.Users` (startup upsert). The HTTP adapter imports no other adapter; `cmd/reader-hub` builds the stores, the `hub.SyncTx` and `hub.PollerTx` closures over `sqlite.Store.WithTx`, and hands them to the domain services.
 - Produces:
   - `POST /api/v1/sync` (Bearer device token) — JSON request `{"updates":[...], "held":{...}}`, response `{"libraries":[...], "documents":[...], "tokens":{...}, "count":N, "complete":true}`; field names snake_case; positions as `{"format":1,"file":"<sha>","spine":0,"fraction":0.42,"approximate":false}`. Bodies over 1 MiB → 413; invalid JSON → 400, nothing applied.
   - `GET /api/v1/files/{version}` (Bearer) — `SyncService.File`; `ErrNotFound` → 404; otherwise `http.ServeContent` (Range, ETag = version).
