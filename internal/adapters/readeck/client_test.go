@@ -47,6 +47,17 @@ func TestClient_ChangesSendsSince(t *testing.T) {
 	}
 }
 
+func TestClient_ChangesSkipsUnknownType(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[{"id":"a","time":"2026-11-29T09:00:01Z","type":"moved"},
+			{"id":"b","time":"2026-11-29T09:00:02Z","type":"update"}]`)
+	})
+	got, err := c.Changes(t.Context(), time.Time{})
+	if err != nil || len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
 func TestClient_ChangesWithoutSinceAndBadTime(t *testing.T) {
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {
