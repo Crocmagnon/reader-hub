@@ -66,6 +66,9 @@ func migrate(tx *Store) error {
 	if err := tx.q.QueryRowContext(ctx, `SELECT version FROM schema_version`).Scan(&v); err != nil {
 		return err
 	}
+	if v < 1 {
+		return fmt.Errorf("database schema version %d is invalid", v)
+	}
 	if latest := 1 + len(migrations); v > latest {
 		return fmt.Errorf("database schema version %d is newer than this binary (%d)", v, latest)
 	}
