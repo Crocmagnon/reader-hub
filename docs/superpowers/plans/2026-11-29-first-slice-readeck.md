@@ -15,14 +15,16 @@
 - Go layout rules: `cmd/<name>/` wires adapters; `internal/domain/` never imports an adapter and declares the ports it needs; `internal/adapters/` never import each other; ports take and return domain types or plain values; domain types strongly typed (named types for IDs, unexported fields behind validating constructors).
 - SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency.
 - License AGPL-3.0 (`LICENSE` file, SPDX headers not required).
-- Multi-user from the start: every stored row carries a `user_id`; a device token resolves to exactly one user.
+- Multi-user from the start: top-level records (documents, devices, source cursors) carry a `user_id`; records that belong to a document (reading state, cycle tokens, echoes, outbound queue) or to a device (applied update IDs) carry only that reference, and inherit the user through it. A device token resolves to exactly one user, and every store method takes the user and scopes its query through these links.
 - Device clocks are informational only; nothing orders by them.
 - Readeck routes (verified in Readeck's source): `GET /api/bookmarks/sync?since=<RFC3339>` → `[{id, time, type: "update"|"delete"}]` (inclusive `since`; no `since` = all bookmarks); `GET /api/bookmarks/{id}` → bookmark JSON (`id, updated, loaded, has_article, is_archived, read_progress, title, site_name, authors, lang, description, labels, created`); `GET /api/bookmarks/{id}/article.epub`; `PATCH /api/bookmarks/{id}` with any of `read_progress`, `is_archived`, `read_anchor`. Auth: `Authorization: Bearer <token>`.
 - A bookmark is a document only when `loaded && has_article`.
 - Readeck gesture rules (Gabriel's decisions): only archiving means read; unarchiving or `read_progress` 100→0 means unread (new cycle); `read_progress` 1–99→0 is ignored; upstream progress: furthest wins, always.
 - Outbound to Readeck: read → `read_progress` 100 + `is_archived` true; reading → `read_progress` = clamp(round(fraction×100), 1, 99) + `is_archived` false; unread → `read_progress` 0 + `is_archived` false. Send only fields that differ from the last confirmed value, plus `read_anchor: ""`.
 - Positions for articles: spine index 0, fraction in [0,1], position format version `1`. Positions derived from a Readeck percentage are marked approximate.
-- Deferred in this slice (do not build): file versions beyond the first fetch, content signatures, spine correspondence, native locator cache, maximum count, device-side re-sort, carry-over, full comparison, BookOrbit, Miniflux, import, covers (clients read the EPUB's own cover).
+- Deferred in this slice (do not build): file versions beyond the first fetch, content signatures, spine correspondence, native locator cache, maximum count, device-side re-sort, carry-over, full comparison, device wall-clock time, BookOrbit, Miniflux, import, cover endpoint (clients read the EPUB's own cover; designer's call).
+- Concurrency: the HTTP server and the poller (a separate oneshot process, Task 8) both write SQLite. Every read-modify-write of a document's state, tokens, echo or outbound entry runs in one `WithTx` per document; HTTP calls to Readeck always happen outside transactions. SQLite opened with `_txlock=immediate` and `busy_timeout=5000`.
+- Stage B and multi-user precautions (spec): users and libraries from the configuration are upserted into `users` (with a nullable `oidc_subject`) and `libraries` tables at startup, keyed by their configured IDs; the domain reads libraries from the store, not from the config. A write records a generic writer (kind + ID).
 
 ## Review Focus
 
@@ -60,7 +62,8 @@
   - `type Status int` with `Unread`, `Reading`, `Read`
   - `type Position struct{ unexported }`; `NewPosition(format int, file FileVersion, spine int, fraction float64, approximate bool) (Position, error)` rejects format ≠ 1, spine < 0, fraction outside [0,1]; getters `Spine() int`, `Fraction() float64`, `File() FileVersion`, `Approximate() bool`, `IsStart() bool` (spine 0, fraction 0); `Further(a, b Position) Position` comparing (spine, fraction), ties → `a`.
   - `func DocumentIDFor(user UserID, source string, upstreamID string) DocumentID` — deterministic (hex of sha256 of the three joined by `\x00`, first 16 bytes).
-  - `type State struct { Cycle int; Status Status; Position Position; PositionRev int64; PositionWriteID UpdateID }` (zero value = cycle 1, unread, start; constructor `NewState(file FileVersion) State`).
+  - `type WriterKind int` with `Device`, `Source`; `type Writer struct{ Kind WriterKind; ID string }`.
+  - `type State struct{ unexported }` built only by `NewState(file FileVersion) State` (cycle 1, unread, start); getters `Cycle() int`, `Status() Status`, `Position() Position`, `PositionRev() int64`, `PositionWriteID() UpdateID`, `PositionWriter() Writer`; mutation only through `Apply` (Task 2) and the store's rehydration constructor `RestoreState(cycle int, status Status, pos Position, rev int64, writeID UpdateID, writer Writer) State`.
 
 - [ ] **Step 1: Write the failing tests** `TestNewPosition_Validation` (format 2, spine -1, fraction 1.01 and -0.1 → error; 0 and 1 accepted), `TestFurther` ((2,0.1) beats (1,0.9); equal → first), `TestDocumentIDFor_Deterministic` (same inputs → same ID; different user → different ID).
 - [ ] **Step 2:** Run `go test ./internal/domain/reading/` → FAIL (undefined).
@@ -76,29 +79,30 @@
 **Interfaces:**
 - Consumes: Task 1 types.
 - Produces:
-  - `type Writer struct{ Kind WriterKind; ID string }` with `WriterKind` `Device`, `Source`.
   - `type CycleRef struct{ Number int; Token CycleToken }` (exactly one set).
   - `type Update struct { ID UpdateID; Writer Writer; Cycle CycleRef; Kind UpdateKind /* SetPosition, MarkRead, MarkUnread */; Position Position; NewCycleToken CycleToken /* MarkUnread from a device */; BaseRev int64; PrevWriteID UpdateID }`
   - `type Tokens map[CycleToken]int` (per document, persisted by the caller).
   - `func Apply(s State, tokens Tokens, u Update) (State, Tokens, Outcome)` where `Outcome` is `Applied`, `IgnoredStaleCycle`, `IgnoredNotFurther`.
 
 Rules to implement (spec "Reading state and reconciliation"), each pinned by a test:
-- `MarkUnread`: if `u.Cycle` resolves to the current cycle → cycle+1, status Unread, position start, PositionRev+1, token mapped to the new cycle; if it resolves to an older cycle (another device already opened a newer one) → absorbed: token mapped to the current cycle, state unchanged.
-- An update whose cycle resolves to an older cycle than current is `IgnoredStaleCycle` (except the absorbed `MarkUnread`). An unknown token → treated as current cycle only if it is the token of this same update's `NewCycleToken`; otherwise stale.
+- `MarkUnread`: if `u.Cycle` resolves to the current cycle → cycle+1, status Unread, position start, PositionRev+1, PositionWriteID = u.ID, PositionWriter = u.Writer, and `u.NewCycleToken` (when non-empty) mapped to the new cycle; if it resolves to an older cycle (another device already opened a newer one) → absorbed: token mapped to the current cycle, state unchanged. Source `MarkUnread` carries no token and maps nothing.
+- An update whose cycle resolves to an older cycle than current is `IgnoredStaleCycle` (except the absorbed `MarkUnread`). An unknown token is a stale cycle.
 - `MarkRead` (same cycle): status Read; latest arrival wins.
-- `SetPosition` (same cycle): current if `BaseRev == s.PositionRev` or (`PrevWriteID != ""` and `PrevWriteID == s.PositionWriteID`) → replace (forward or backward); otherwise furthest wins (`Further`). On replace or win: PositionRev+1, PositionWriteID = u.ID. Status Unread → Reading when the new position is not start. Source writers always use furthest wins.
+- `SetPosition` (same cycle): current if `BaseRev == s.PositionRev` or (`PrevWriteID != ""` and `PrevWriteID == s.PositionWriteID`) → replace (forward or backward); otherwise furthest wins (`Further`). On replace or win: PositionRev+1, PositionWriteID = u.ID, PositionWriter = u.Writer. Status Unread → Reading when the new position is not start. Source writers always use furthest wins.
 
 - [ ] **Step 1: Write the failing tests**:
   - `TestApply_CurrentPositionMovesBackward` (base = rev, 0.8 → 0.3 applied)
   - `TestApply_ConcurrentFurthestWins` (base older: 0.3 vs stored 0.8 → ignored; 0.9 → applied)
   - `TestApply_ContinuationNotConcurrent` (base older but PrevWriteID = stored write ID → 0.3 applied)
-  - `TestApply_RestoredDeviceCitesOldWrite` (PrevWriteID ≠ stored, base older → furthest wins)
+  - `TestApply_RestoredDeviceCitesOldWrite` (stored 0.8 written by this device; update 0.3 with an older base and a PrevWriteID ≠ stored → ignored)
   - `TestApply_UnreadOpensCycle` (cycle 1 read at 0.9 → unread: cycle 2, start, Unread)
   - `TestApply_StaleCycleIgnored` (update cycle 1 after cycle 2 → `IgnoredStaleCycle`)
   - `TestApply_TokenResolvesAfterLostAnswer` (MarkUnread token T applied, then SetPosition with Cycle{Token:T} → applied in cycle 2)
   - `TestApply_ConcurrentUnreadsAbsorbed` (two MarkUnread from cycle 1 with tokens A then B → one cycle 2, both tokens map to 2)
   - `TestApply_FirstPositionSetsReading`
   - `TestApply_SourceProgressFurthestOnly` (source 0.03 vs stored 0.45 → ignored even with current base)
+  - `TestApply_UnreadThenReadSameQueue` (MarkUnread then MarkRead, both from the device, in order → cycle 2, Read)
+  - `TestApply_SourceUnreadMapsNoToken`
 - [ ] **Step 2:** Run `go test ./internal/domain/reading/` → FAIL.
 - [ ] **Step 3:** Implement `Apply`.
 - [ ] **Step 4:** Run → PASS.
@@ -117,7 +121,7 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
   - `func FirstSight(raw ReadeckRaw, file reading.FileVersion) (reading.State, Echo)` — state derived without any push: archived → Read; else progress > 0 → Reading at approximate position (spine 0, progress/100); else Unread.
   - `func Inbound(e Echo, raw ReadeckRaw, s reading.State, file reading.FileVersion) (Echo, []reading.Update)` — returns the updates to apply (writer `Source`, current cycle, base = `s.PositionRev`):
     - `raw == *e.Pending` → promote to confirmed, no update; `raw == e.Confirmed` → no update;
-    - archived false→true → `MarkRead`; archived true→false → `MarkUnread`; progress 100→0 (not archived) → `MarkUnread`; progress 1–99→0 → nothing; progress increase → `SetPosition` (approximate, fraction = progress/100);
+    - at most one status update per inbound record: archived false→true → `MarkRead`; else archived true→false, or progress 100→0 while not archived → one `MarkUnread`; progress 1–99→0 → nothing; progress increase → `SetPosition` (approximate, fraction = progress/100);
     - new `Confirmed = raw`, `Pending` unchanged unless promoted.
   - `func Outbound(e Echo, s reading.State) (patch ReadeckPatch, e2 Echo, needed bool)` — target raw from the mapping in Global Constraints; `needed` false if target equals `Confirmed`; otherwise `Pending = &target`, patch holds only differing fields plus `ReadAnchor: ""`.
   - `type ReadeckPatch struct{ Progress *int; Archived *bool; ReadAnchor *string }`
@@ -125,7 +129,7 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
 
 - [ ] **Step 1: Write the failing tests**:
   - `TestFirstSight` (archived 0 → Read; {false,45} → Reading approx 0.45; {false,0} → Unread)
-  - `TestInbound_ArchiveMeansRead`, `TestInbound_UnarchiveMeansUnread`, `TestInbound_MarkAsUnreadButton` ({false,100}→{false,0} → MarkUnread)
+  - `TestInbound_ArchiveMeansRead`, `TestInbound_UnarchiveMeansUnread`, `TestInbound_MarkAsUnreadButton` ({false,100}→{false,0} → MarkUnread), `TestInbound_UnarchiveAndResetGivesOneUnread` ({true,100}→{false,0} → exactly one MarkUnread)
   - `TestInbound_ScrollBackToTopIgnored` ({false,45}→{false,0} → no update)
   - `TestInbound_Reaching100IsOnlyProgress` ({false,60}→{false,100} → SetPosition 1.0, no MarkRead)
   - `TestInbound_EchoOfPendingPromoted` (pending {true,100}, raw {true,100} → no update, confirmed updated, pending nil)
@@ -149,17 +153,20 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
   - `type Document struct { ID reading.DocumentID; User reading.UserID; Source string; UpstreamID string; Title, Site, Lang, Description string; Authors, Labels []string; AddedAt time.Time; File reading.FileVersion; FileSize int64; Deleted bool }`
   - `type LibraryID string`; `type Library struct { ID LibraryID; Name string; Sources []string; Labels []string /* any of; empty = all */; Status StatusFilter /* Any, NotRead */; Sort []SortKey }`; `SortKey{Field: "added"|"title"; Desc bool}`
   - `func Members(lib Library, docs []Document, states map[reading.DocumentID]reading.State) []reading.DocumentID` — excludes `Deleted`; `NotRead` keeps Unread and Reading; ordered by `Sort` (title compared case-insensitively with `strings.ToLower`; ties by `AddedAt` then ID); the slice index is the rank.
-  - `type Store interface` (in `ports.go`), all methods scoped by `reading.UserID`, with `WithTx(ctx, func(Store) error) error`; methods: `Documents`, `Document`, `PutDocument`, `State`, `PutState`, `Tokens`, `PutTokens`, `UpdateApplied(user, id) (bool, error)`, `MarkUpdateApplied`, `Echo`, `PutEcho`, `QueueOutbound(user, doc)`, `TakeOutbound(user) ([]reading.DocumentID, error)`, `DeviceUser(tokenHash string) (reading.UserID, reading.DeviceID, error)`, `PutDevice`, `Cursor(user, source) (time.Time, error)`, `PutCursor`.
-  - `type SyncRequest struct { Updates []DeviceUpdate; Held map[reading.DocumentID]reading.FileVersion }`, `DeviceUpdate` = wire-independent mirror of `reading.Update` plus `DocumentID` and `DeviceTime time.Time`.
-  - `type Manifest struct { Libraries []Library; Documents []ManifestDoc; Tokens map[reading.CycleToken]int; Count int; Complete bool }`; `ManifestDoc{ Doc Document; State reading.State; Ranks map[LibraryID]int }` — only documents member of at least one library.
-  - `type SyncService struct{ store Store; libraries func(reading.UserID) []Library }`; `func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device reading.DeviceID, req SyncRequest) (Manifest, error)` — in one transaction: for each update in order, skip if already applied, apply with `reading.Apply` (deleted documents included), store, mark applied, queue outbound for the document; then build the manifest.
+  - `type Store interface` (in `ports.go`); user-scoped methods take `reading.UserID` and filter through `documents`/`devices`; `WithTx(ctx, func(Store) error) error`; methods: `Libraries(user)`, `PutLibraries(user, []Library)`, `PutUser(user, oidcSubject string)`, `Documents`, `Document(user, id) (Document, bool, error)`, `PutDocument`, `State`, `PutState`, `Tokens`, `PutTokens`, `UpdateApplied(device, id) (bool, error)`, `MarkUpdateApplied(device, id)`, `Echo`, `PutEcho`, `QueueOutbound(user, doc)`, `PendingOutbound(user) ([]OutboundEntry, error)` (`OutboundEntry{Doc reading.DocumentID; Seq int64}`; reading does not remove entries), `DoneOutbound(user, entry OutboundEntry)` (removes the entry only if its `Seq` is unchanged, so a re-queue during a push survives), `DropOutbound(user, doc)`, `DeviceUser(tokenHash string) (reading.UserID, reading.DeviceID, error)`, `PutDevice(user, device, name, clientType, tokenHash)`, `Cursor(user, source) (time.Time, error)`, `PutCursor`.
+  - `type SyncRequest struct { Updates []DeviceUpdate; Held map[reading.DocumentID]reading.FileVersion }`, `DeviceUpdate` = wire-independent mirror of `reading.Update` plus `DocumentID`.
+  - `type Manifest struct { Libraries []Library; Documents []ManifestDoc; Tokens map[reading.CycleToken]int; Count int; Complete bool }`; `ManifestDoc{ Doc Document; State reading.State; Ranks map[LibraryID]int }` — only documents member of at least one library; `Tokens` only for the tokens cited in the request.
+  - `type SyncService struct{ store Store; files Files }`; `func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device reading.DeviceID, req SyncRequest) (Manifest, error)` — for each update in order, in a transaction per document: skip if already applied for this device; an update for a document unknown to this user is marked applied and ignored; otherwise apply with `reading.Apply` (deleted documents included), store, mark applied, and queue outbound unless the document is `Deleted`; then build the manifest from `Libraries(user)`.
+  - `func (s *SyncService) File(ctx context.Context, user reading.UserID, v reading.FileVersion) (io.ReadSeekCloser, error)` — returns `ErrNotFound` unless `v` is the current file of a non-deleted document of that user; uses the `Files` port (declared in this task's `ports.go`: `Put(io.Reader) (reading.FileVersion, int64, error)`, `Open(reading.FileVersion) (io.ReadSeekCloser, error)`).
 
 - [ ] **Step 1: Write the failing tests** (with an in-memory fake `Store`):
   - `TestMembers_NotReadIncludesReading`, `TestMembers_LabelsAnyOf`, `TestMembers_SortByTitleThenAdded`, `TestMembers_ExcludesDeleted`
   - `TestSync_AppliesInOrderAndBuildsManifest` (position then MarkRead → state Read; manifest `Complete`, `Count` = len(Documents))
   - `TestSync_ResendAfterLostAnswer` (same request twice → second applies nothing, state identical, continuation via PrevWriteID accepted on a third update with an old base)
   - `TestSync_UpdateForDeletedDocument` (document `Deleted`, update applied to its state, no error, document absent from manifest)
-  - `TestSync_QueuesOutbound` (an applied update queues the document once)
+  - `TestSync_QueuesOutbound` (an applied update queues the document once; none for a deleted document)
+  - `TestSync_OtherUsersDocumentIgnored` (update for user A's document sent by user B's device → ignored, marked applied, A's state unchanged)
+  - `TestSync_FileOnlyForOwner` (user B asking for user A's file version → `ErrNotFound`)
   - `TestSync_TokensReturned` (MarkUnread with token T → manifest `Tokens[T] == 2`)
 - [ ] **Step 2:** Run `go test ./internal/domain/hub/` → FAIL.
 - [ ] **Step 3:** Implement.
@@ -173,12 +180,12 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
 
 **Interfaces:**
 - Consumes: `hub.Store`, domain types.
-- Produces: `sqlite.Open(path string) (*Store, error)` implementing `hub.Store` (WAL mode, `foreign_keys=on`, schema applied idempotently with `CREATE TABLE IF NOT EXISTS`, a `schema_version` table set to 1); `files.New(dir string) *Store` with `Put(r io.Reader) (reading.FileVersion, int64, error)` (writes to a temp file, sha256 while copying, renames to `<dir>/<sha256>`), `Open(v reading.FileVersion) (io.ReadSeekCloser, error)`.
+- Produces: `sqlite.Open(path string) (*Store, error)` implementing `hub.Store` (WAL mode, `foreign_keys=on`, `_txlock=immediate`, `busy_timeout=5000`, schema applied idempotently with `CREATE TABLE IF NOT EXISTS`, a `schema_version` table set to 1); `files.New(dir string) *Store` with `Put(r io.Reader) (reading.FileVersion, int64, error)` (writes to a temp file, sha256 while copying, renames to `<dir>/<sha256>`), `Open(v reading.FileVersion) (io.ReadSeekCloser, error)`.
 - Device tokens stored as sha256 hex only.
 
-- [ ] **Step 1: Write the failing tests**: `TestStore_RoundTrip` (document, state with position, tokens, echo with pending, cursor), `TestStore_UserIsolation` (user B cannot read user A's document or state), `TestStore_TxRollback` (error inside `WithTx` leaves nothing written), `TestStore_OutboundCoalesced` (queue doc twice → `TakeOutbound` returns it once, then empty), `TestFiles_PutIsContentAddressed` (same bytes twice → same version, one file).
+- [ ] **Step 1: Write the failing tests**: `TestStore_RoundTrip` (document, state with position, tokens, echo with pending, cursor), `TestStore_UserIsolation` (user B cannot read user A's document or state), `TestStore_TxRollback` (error inside `WithTx` leaves nothing written), `TestStore_OutboundCoalesced` (queue doc twice → `PendingOutbound` lists it once), `TestStore_OutboundDoneKeepsRequeue` (pending entry, re-queued, then `DoneOutbound` with the old `Seq` → still pending), `TestFiles_PutIsContentAddressed` (same bytes twice → same version, one file).
 - [ ] **Step 2:** Run `go test ./internal/adapters/...` → FAIL.
-- [ ] **Step 3:** Implement; schema columns follow the domain types one to one, every table has `user_id` in its primary key.
+- [ ] **Step 3:** Implement; schema columns follow the domain types one to one. Only `users`, `libraries`, `documents`, `devices` and `cursors` have a `user_id` column; `states`, `cycle_tokens`, `echoes` and `outbound` reference `documents(id)`, `applied_updates` references `devices(id)`, all with foreign keys. Queries for a user join through `documents` or `devices`. `states` stores the position writer as `writer_kind` and `writer_id`.
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(store): SQLite and file stores`.
 
@@ -186,18 +193,22 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
 
 **Files:**
 - Create: `internal/adapters/readeck/client.go`, `internal/adapters/readeck/client_test.go`, `internal/domain/hub/poller.go`, `internal/domain/hub/poller_test.go`
-- Modify: `internal/domain/hub/ports.go` (add `Readeck` and `Files` ports)
+- Modify: `internal/domain/hub/ports.go` (add the `Readeck` port)
 
 **Interfaces:**
 - Produces:
   - Port `hub.Readeck`: `Changes(ctx, since time.Time) ([]Change, error)` (`Change{ID string; Time time.Time; Deleted bool}`; zero `since` = all), `Bookmark(ctx, id string) (Bookmark, error)` (`Bookmark{ID, Title, Site, Lang, Description string; Authors, Labels []string; Created time.Time; Loaded, HasArticle bool; Raw upstream.ReadeckRaw}`), `EPUB(ctx, id string) (io.ReadCloser, error)`, `Patch(ctx, id string, p upstream.ReadeckPatch) error`.
-  - Port `hub.Files`: `Put(io.Reader) (reading.FileVersion, int64, error)`.
   - `readeck.New(baseURL, token string, hc *http.Client) *Client` implementing `hub.Readeck`.
-  - `type Poller struct{...}`; `func (p *Poller) Cycle(ctx context.Context, user reading.UserID) error`: 1) changes since cursor minus 5 s; 2) for deletes: mark document `Deleted`; for updates: fetch bookmark, skip unless `Loaded && HasArticle`; new document → download EPUB once, `FirstSight`, store (nothing queued); known document → update metadata, `Inbound`, apply returned updates with `reading.Apply`; 3) store cursor = max `Change.Time` seen; 4) push: `TakeOutbound`, for each `Outbound` → `Patch`, on success `Acknowledge`, on error keep `Pending`, re-queue, and continue with the next document; 5) return the first error after finishing.
+  - `type Poller struct{...}`; `func (p *Poller) Cycle(ctx context.Context, user reading.UserID) error`:
+    1. changes since cursor minus 5 s;
+    2. deletes: mark the document `Deleted` and `DropOutbound` it; updates: fetch the bookmark (HTTP, outside any transaction), skip unless `Loaded && HasArticle`; new document → download the EPUB once, then in one transaction `FirstSight` and store (nothing queued); known document → in one transaction update metadata, `Inbound`, apply the returned updates with `reading.Apply`, and queue outbound if any was `Applied` (normalisation push: after an unarchive, Readeck must drop its 100 %);
+    3. cursor: if every change was processed, store the max `Change.Time` seen; otherwise store nothing (the next cycle retries the whole window);
+    4. push: `PendingOutbound`; for each entry, in a transaction compute `Outbound` and store the echo's pending value, then `Patch` outside the transaction, then in a transaction `Acknowledge` and `DoneOutbound`; on error keep the entry and the pending value; skip and `DropOutbound` entries whose document is `Deleted`;
+    5. return the first error after finishing.
 
 - [ ] **Step 1: Write the failing tests**:
   - client, against `httptest`: `TestClient_ChangesSendsSince` (RFC3339 `since` query, bearer header), `TestClient_PatchSendsOnlySetFields` (JSON body has `read_progress` and `read_anchor` only), `TestClient_Non2xxIsError`.
-  - poller, with fakes: `TestPoller_FirstSightPushesNothing` (300 archived bookmarks → 300 documents Read, zero `Patch` calls), `TestPoller_SkipsNotLoadedOrNoArticle`, `TestPoller_DeleteMarksDeleted`, `TestPoller_ArchiveInReadeckMarksRead`, `TestPoller_PollsBeforePush` (Readeck shows archived, device queued reading 0.5 → state Read, patch not sent), `TestPoller_PushFailureRetries` (Patch fails → document re-queued, pending kept; next cycle succeeds → acknowledged), `TestPoller_CursorUsesReadeckTime`.
+  - poller, with fakes: `TestPoller_FirstSightPushesNothing` (300 archived bookmarks → 300 documents Read, zero `Patch` calls), `TestPoller_SkipsNotLoadedOrNoArticle`, `TestPoller_DeleteMarksDeleted`, `TestPoller_ArchiveInReadeckMarksRead`, `TestPoller_PollsBeforePush` (Readeck shows archived, device queued reading 0.5 → state Read, patch not sent), `TestPoller_PushFailureRetries` (Patch fails → entry kept, pending kept; next cycle succeeds → acknowledged, entry done), `TestPoller_CursorUsesReadeckTime`, `TestPoller_FetchFailureKeepsCursor` (one `Bookmark` call fails → cursor unchanged, error returned, the change processed next cycle), `TestPoller_DeletedDocumentNotPushed` (queued then deleted in Readeck → no Patch, entry dropped, no error), `TestPoller_UnarchiveNormalises` (Readeck {true,100}→{false,100} → state Unread, one Patch setting `read_progress` 0), `TestPoller_EchoStable` (after a successful Patch, the next poll returns the bookmark with a newer `updated` and the pushed values → no update, no Patch).
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `go test ./...` → PASS.
@@ -210,34 +221,35 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
 - Modify: `cmd/reader-hub/main.go`
 
 **Interfaces:**
-- Consumes: `hub.SyncService`, `hub.Store`, `files.Store`, `hub.Poller`.
+- Consumes: `hub.SyncService` (including `File`), `hub.Store` (device tokens), `hub.Poller`. The HTTP adapter imports no other adapter; `cmd/reader-hub` builds the stores and hands them to the domain services.
 - Produces:
   - `POST /api/v1/sync` (Bearer device token) — JSON request `{"updates":[...], "held":{...}}`, response `{"libraries":[...], "documents":[...], "tokens":{...}, "count":N, "complete":true}`; field names snake_case; positions as `{"format":1,"file":"<sha>","spine":0,"fraction":0.42,"approximate":false}`. Bodies over 1 MiB → 413; invalid JSON → 400, nothing applied.
-  - `GET /api/v1/files/{version}` (Bearer) — serves the file only if it is the current file of a document of that user; `http.ServeContent` (Range, ETag = version).
+  - `GET /api/v1/files/{version}` (Bearer) — `SyncService.File`; `ErrNotFound` → 404; otherwise `http.ServeContent` (Range, ETag = version).
   - `GET /healthz` → 200.
-  - Config file (JSON, path from `READER_HUB_CONFIG`): `{"listen":"127.0.0.1:8020","state_dir":"/var/lib/reader-hub","poll_interval":"1m","healthcheck_url":"","users":[{"id":"gaugendre","readeck":{"url":"http://localhost:8006","token_file":"/run/agenix/reader-hub-readeck-gaugendre"},"libraries":[{"id":"readeck","name":"Readeck","sources":["readeck"],"status":"not_read","sort":[{"field":"added","desc":true}]}]}]}`; `config.Load(path) (Config, error)` validates unique user and library IDs and reads token files.
-  - `reader-hub serve`: opens stores, starts one poller loop per user (`poll_interval`, pings `healthcheck_url` after each successful cycle when set), serves HTTP; graceful shutdown on SIGTERM.
-  - `reader-hub device-add --user <id> --name <name>`: creates a device, prints its token once (32 random bytes, base64url).
+  - Config file (JSON, path from `READER_HUB_CONFIG`): `{"listen":"127.0.0.1:8020","state_dir":"/var/lib/reader-hub","users":[{"id":"gaugendre","readeck":{"url":"http://localhost:8006","token_file":"readeck-gaugendre"},"libraries":[{"id":"readeck","name":"Readeck","sources":["readeck"],"status":"not_read","sort":[{"field":"added","desc":true}]}]}]}`; `config.Load(path) (Config, error)` validates unique user and library IDs; a relative `token_file` resolves against `$CREDENTIALS_DIRECTORY` (systemd `LoadCredential`), and token files are read only by the command that needs them (`poll`).
+  - `reader-hub serve`: opens stores, upserts users and libraries, serves HTTP; graceful shutdown on SIGTERM.
+  - `reader-hub poll`: opens stores, upserts users and libraries, runs one `Poller.Cycle` per user, exits non-zero if any failed (run by a systemd timer, Task 8).
+  - `reader-hub device-add --user <id> --name <name> --client <kobo|crosspoint>`: creates a device, prints its token once (32 random bytes, base64url); reads no secret.
 
-- [ ] **Step 1: Write the failing tests**: `TestAPI_SyncRequiresToken` (401 without or with a wrong token), `TestAPI_SyncRoundTrip` (update in, manifest out with the expected JSON field names), `TestAPI_TruncatedBody` (half a JSON body → 400, store unchanged), `TestAPI_FileOnlyForOwner` (user B's token on user A's file → 404), `TestAPI_FileRange` (Range request → 206), `TestConfig_DuplicateLibraryID`.
+- [ ] **Step 1: Write the failing tests**: `TestAPI_SyncRequiresToken` (401 without or with a wrong token), `TestAPI_SyncRoundTrip` (update in, manifest out with the expected JSON field names, `complete` written last so that a truncated reply cannot contain it), `TestAPI_TruncatedBody` (half a JSON body → 400, store unchanged), `TestAPI_FileRange` (Range request → 206), `TestConfig_DuplicateLibraryID`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement and wire `main.go`.
 - [ ] **Step 4:** Run `go vet ./... && go test ./... && nix build` → all succeed.
-- [ ] **Step 5:** Manual check: run `reader-hub device-add` then `serve` against a local config pointing at a Readeck test token; `curl -H "Authorization: Bearer …" -d '{"updates":[],"held":{}}' localhost:8020/api/v1/sync` returns `complete: true` with the bookmarks.
+- [ ] **Step 5:** Manual check: run `reader-hub device-add`, `poll`, then `serve` against a local config pointing at a Readeck test token; `curl -H "Authorization: Bearer …" -d '{"updates":[],"held":{}}' localhost:8020/api/v1/sync` returns `complete: true` with the bookmarks.
 - [ ] **Step 6:** Commit `feat: HTTP API, configuration and commands`.
 
 ### Task 8: Deployment on srv-1 (repository `Crocmagnon/nixos-config`)
 
 **Files** (in nixos-config, new branch, worktree via `git wt-add`):
 - Modify: `flake.nix` (input `reader-hub = { url = "github:Crocmagnon/reader-hub"; inputs.nixpkgs.follows = "nixpkgs"; }`), `overlays/` (new `reader-hub.nix` exposing `pkgs.reader-hub`, like `overlays/readlist-tagger.nix`)
-- Create: `hosts/srv-1/services/reader-hub.nix`; Modify: `hosts/srv-1/services/default.nix`, `hosts/srv-1/services/restic.nix`, secrets declaration (`reader-hub-readeck-gaugendre.age`, created by Gabriel: Claude Code cannot run `agenix`)
+- Create: `hosts/srv-1/services/reader-hub.nix`; Modify: `hosts/srv-1/services/default.nix`, `hosts/srv-1/services/restic.nix`, `hosts/srv-1/age/agenix-rules.nix` (`reader-hub-readeck-gaugendre.age`, created by Gabriel: Claude Code cannot run `agenix`)
 
 **Interfaces:**
 - Consumes: the binary and config format from Task 7.
 
-- [ ] **Step 1:** `reader-hub.nix`: `systemd.services.reader-hub` (`DynamicUser`, `StateDirectory = "reader-hub"`, `LoadCredential` for the Readeck token, `after = [ "readeck.service" ]`, `Restart = "on-failure"`), config written with `pkgs.writeText` from a Nix attrset (`builtins.toJSON`), listen `127.0.0.1:8020`; healthchecks check `reader-hub` pinged by the poller.
+- [ ] **Step 1:** `reader-hub.nix`: `systemd.services.reader-hub` running `serve` (`DynamicUser`, `StateDirectory = "reader-hub"`, `Restart = "on-failure"`), and `systemd.services.reader-hub-poll` running `poll` as a oneshot on a minutely timer, with the same state directory, `LoadCredential = "readeck-gaugendre:<agenix path>"`, `after = [ "readeck.service" ]`, and the repository's healthchecks convention (`wants`/`onSuccess`/`onFailure` on `healthchecks@reader-hub:start|success|failure.service`, like readeck-tagger). Config written with `pkgs.writeText` from a Nix attrset (`builtins.toJSON`); it holds no secret. Listen `127.0.0.1:8020`. Both units must share the same dynamic user for the state directory (e.g. `User = "reader-hub"` with `DynamicUser = true` on both).
 - [ ] **Step 2:** Caddy: `reader-hub.srv-1-pub.augendre.info` (covered by the existing `*.srv-1-pub` wildcard, no DNS change), public, only `/api/v1/*` and `/healthz` proxied, everything else 404, `import common_headers`.
-- [ ] **Step 3:** restic: add `/var/lib/private/reader-hub`; stop the service during the backup like crosspoint-sync.
+- [ ] **Step 3:** restic: `/var/lib/private` is already backed up; add `reader-hub` and `reader-hub-poll` to the services stopped during the backup, like crosspoint-sync.
 - [ ] **Step 4:** Comment header in `reader-hub.nix` (French, like the other modules): what it is, how to add a device (`sudo systemd-run … reader-hub device-add` or the exact command that works with DynamicUser), where the state lives.
 - [ ] **Step 5:** `nix flake check` and build srv-1 (`mise run` dry build task used by the repo) → succeed.
 - [ ] **Step 6:** Draft PR in nixos-config; after Gabriel creates the secret and merges, deploy with `mise run srv-1`.
