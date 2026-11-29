@@ -33,5 +33,6 @@ integration tests): `dev/stack/README.md`.
 ## Design
 
 `docs/superpowers/specs/2026-11-28-reader-hub-design.md` (spec),
-`docs/superpowers/plans/2026-11-29-first-slice-readeck.md` (plan of the first slice) and
-`docs/superpowers/plans/2026-11-30-slice-2-miniflux.md` (plan of the second slice).
+`docs/superpowers/plans/2026-11-29-first-slice-readeck.md` (plan of the first slice),
+`docs/superpowers/plans/2026-11-30-slice-2-miniflux.md` (plan of the second slice) and
+`docs/superpowers/specs/2026-11-30-web-ui-design.md` (stage C web UI spec).
