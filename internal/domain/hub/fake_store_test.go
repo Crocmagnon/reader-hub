@@ -34,7 +34,12 @@ type fakeData struct {
 	seq       int64
 	applied   map[appliedKey]bool
 	devices   map[string]fakeDevice // by token hash
-	cursors   map[cursorKey]time.Time
+	cursors   map[cursorKey]fakeCursor
+}
+
+type fakeCursor struct {
+	t     time.Time
+	retry []string
 }
 
 type appliedKey struct {
@@ -66,7 +71,7 @@ func newFakeStore() *fakeStore {
 		outbound:  map[reading.DocumentID]int64{},
 		applied:   map[appliedKey]bool{},
 		devices:   map[string]fakeDevice{},
-		cursors:   map[cursorKey]time.Time{},
+		cursors:   map[cursorKey]fakeCursor{},
 	}}
 }
 
@@ -267,12 +272,13 @@ func (f *fakeStore) PutDevice(_ context.Context, user reading.UserID, device rea
 	return nil
 }
 
-func (f *fakeStore) Cursor(_ context.Context, user reading.UserID, source string) (time.Time, error) {
-	return f.data.cursors[cursorKey{user, source}], nil
+func (f *fakeStore) Cursor(_ context.Context, user reading.UserID, source string) (time.Time, []string, error) {
+	c := f.data.cursors[cursorKey{user, source}]
+	return c.t, slices.Clone(c.retry), nil
 }
 
-func (f *fakeStore) PutCursor(_ context.Context, user reading.UserID, source string, t time.Time) error {
-	f.data.cursors[cursorKey{user, source}] = t
+func (f *fakeStore) PutCursor(_ context.Context, user reading.UserID, source string, t time.Time, retry []string) error {
+	f.data.cursors[cursorKey{user, source}] = fakeCursor{t, slices.Clone(retry)}
 	return nil
 }
 
@@ -301,4 +307,14 @@ func (f fakeFiles) Open(v reading.FileVersion) (io.ReadSeekCloser, error) {
 		return nil, ErrNotFound
 	}
 	return nopCloser{bytes.NewReader(b)}, nil
+}
+
+var _ PollerStore = (*fakeStore)(nil)
+
+// pollerTx returns the PollerTx of the fake.
+func (f *fakeStore) pollerTx() PollerTx {
+	tx := f.tx()
+	return func(ctx context.Context, fn func(PollerStore) error) error {
+		return tx(ctx, func(s SyncStore) error { return fn(s.(*fakeStore)) })
+	}
 }
