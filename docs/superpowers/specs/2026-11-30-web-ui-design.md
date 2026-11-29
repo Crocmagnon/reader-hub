@@ -4,7 +4,7 @@
 
 reader-hub's libraries (called **collections** in the UI) live in `/etc/reader-hub.json`, generated
 by nixos-config: changing a filter means a commit and a deployment. Devices are paired with a CLI
-command run through `systemd-run` on srv-1, and cannot be listed, renamed or revoked at all.
+command run through `systemd-run` on srv-1, and cannot be listed or revoked at all.
 
 Gabriel's request: "a web interface, at least minimalist, to authorize/revoke e-readers and manage
 the collections, so we end the static config file. Domain + adapters as usual. Authelia."
@@ -17,8 +17,8 @@ designs that page, and nothing of stage B.
 ## Goals
 
 - Log in through Authelia (OIDC), as a user declared in reader-hub's configuration.
-- Devices: list them (name, client type, added, last sync), add one (its token shown once), rename
-  one, revoke one (its token is refused at once).
+- Devices: list them (name, client type, added, last sync), add one (its token shown once), revoke
+  one (its token is refused at once).
 - Collections: list them (with how many documents each holds right now), create, edit and delete
   them, with the same rules as today's configuration.
 - The configuration file stops being the source of truth for collections: they are imported once
@@ -39,6 +39,8 @@ designs that page, and nothing of stage B.
   up/down buttons).
 - No document browsing, reading state editing, or anything of stage B.
 - No audit log beyond the service's log lines.
+- No device rename and no label suggestions in the collection form *(controller's ruling, cuts
+  after review)*: revoking and re-adding covers a wrong name.
 
 ## Anti-goals
 
@@ -61,8 +63,9 @@ designs that page, and nothing of stage B.
   `github.com/go-jose/go-jose/v4`) as an explicit, documented exception *(Gabriel's decision)*: login
   security is a place for mature, widely reviewed code, not a reimplementation. `CLAUDE.md` says so;
   no other dependency comes with this slice, and `vendorHash` in `flake.nix` changes once, for them.
-- Server-rendered HTML (`html/template`), no JavaScript framework; French UI strings, accessible
-  forms.
+- **Simple frontend** *(Gabriel's decision)*: server-rendered HTML with `html/template`; the CSS and
+  any other asset embedded in the Go binary with `embed`; no Node or any other frontend build stack,
+  no JavaScript framework. French UI strings, accessible forms.
 - The database is at schema version 2 on srv-1: every change is a numbered migration
   (`internal/adapters/sqlite/store.go`, `migrations`), `schema.sql` stays the v1 baseline.
 - Deployment through nixos-config: Authelia client registration in `authelia.nix`, client secret as
@@ -107,19 +110,24 @@ designs that page, and nothing of stage B.
   would have to be bound on first login (match the username, then store the `sub`), and it changes
   if Authelia's database is ever lost, locking the user out until an unbind command exists.
 - **By username (picked)** *(designer's call)*: each configured user declares its Authelia username
-  (`login`), matched against the ID token's `preferred_username`. Authelia's usernames live in an
-  agenix file only the admin edits, so they are as trustworthy as the configuration itself. The
-  existing `users.oidc_subject` column is renamed `login` (it has only ever held empty values).
+  (`login`), matched against `preferred_username`. Authelia's usernames live in an agenix file only
+  the admin edits, so they are as trustworthy as the configuration itself. The mapping is **not
+  stored**: `cmd/` hands the domain the configured login → user map, like the configured sources
+  *(review)*, so a user removed or renamed in the configuration loses web access at the next start.
+  The `users.oidc_subject` column stays as it is, unused.
 
 ### CSRF protection
 
 - **Hidden token per form**: the classic, but a token to generate, store with the session, and thread
   through every template.
 - **`http.CrossOriginProtection` (Go 1.25+, picked)** *(designer's call)*, wrapping every `/web/`
-  route: it rejects non-safe cross-origin requests from `Sec-Fetch-Site` and `Origin`, which every
-  browser in use sends. Together with a `SameSite=Lax` session cookie, which a cross-site POST does
-  not carry, this is two independent layers without any token. The controller's brief said "SameSite
-  + token"; this replaces the token with the standard library's protection.
+  route: it rejects non-safe requests whose `Sec-Fetch-Site` is not `same-origin` (or, without that
+  header, whose `Origin` does not match the `Host`), which every browser in use sends. **This is the
+  effective layer** *(corrected after review)*: the `SameSite=Lax` session cookie does nothing
+  against a page on a sibling subdomain of `augendre.info` (same site, so the cookie is sent), and
+  only covers truly cross-site requests. `CrossOriginProtection` rejects both same-site and
+  cross-site origins, which the tests check. The controller's brief said "SameSite + token"; this
+  replaces the token with the standard library's protection.
 
 ### Where the web UI is served
 
@@ -135,10 +143,11 @@ designs that page, and nothing of stage B.
   whose credentials stay agenix secrets, so a user created on first login would have nothing to read.
   Each configured user gains an optional **`login`** (Authelia username). A user without one cannot
   use the web UI; two users with the same login are a configuration error.
-- At each start, the configured users are upserted with their login, as today (`PutUser`).
-- A login that matches no configured user gets a 403 page ("Ce compte Authelia n'a pas d'accès à
-  reader-hub."), and no session. Authelia's own authorization policy (`admins_et_famille`) is the
-  first fence; reader-hub's user list is the second.
+- At each start, the configured users are upserted as today (`PutUser`, unchanged).
+- `cmd/` hands `ManageService` the configured **login → user** map. A login that is not in it gets a
+  403 page ("Ce compte Authelia n'a pas d'accès à reader-hub."), and no session. Authelia's own
+  authorization policy (`admins_et_famille`) is the first fence; reader-hub's user list is the
+  second.
 
 ### Login flow (OIDC authorization code + PKCE)
 
@@ -148,6 +157,7 @@ and any deployment that does not want the UI):
 ```json
 "web": {
   "url": "https://reader-hub.srv-1.augendre.info",
+  "device_url": "https://reader-hub.srv-1-pub.augendre.info",
   "oidc": {
     "issuer": "https://auth.srv-1.augendre.info",
     "client_id": "reader-hub",
@@ -157,30 +167,40 @@ and any deployment that does not want the UI):
 ```
 
 `url` is the UI's public origin: the redirect URI is built from it (`<url>/web/auth/callback`),
-never from the request's `Host`. `client_secret_file` resolves against `$CREDENTIALS_DIRECTORY` like
-the source tokens, and is read at start (the serve process is long-running; a rotated secret needs a
-restart, which nixos-config's `restartTriggers` gives).
+never from the request's `Host`. `device_url` is the device API's public origin, shown in the lines a
+new device pastes into its settings (`<url>` and `device_url` must be absolute https URLs).
+`client_secret_file` resolves against `$CREDENTIALS_DIRECTORY` like the source tokens. Only `serve`
+reads it, at start; `config.Load` never opens or stats it, so `poll` and `device-add` do not need the
+credential (the serve process is long-running; a rotated secret needs a restart, which
+nixos-config's `restartTriggers` gives).
 
-1. Any `/web/` page without a valid session redirects to `GET /web/login`.
+1. A `GET` on a `/web/` page without a valid session redirects to `GET /web/login`. A `POST`
+   without one answers 401 with a page linking to `/web/login` (never a redirect to Authelia: the
+   form's data would be lost silently anyway).
 2. `/web/login` builds the go-oidc provider (`oidc.NewProvider`, discovery) on first use and keeps
-   it: lazily, so that Authelia being down never stops reader-hub from starting; a failed discovery
-   is retried on the next login. It generates `state` and `nonce` (32 random bytes, base64url) and a
-   PKCE verifier (`oauth2.GenerateVerifier`), stores them in a short-lived cookie
-   `__Host-reader-hub-login` (HttpOnly, Secure, SameSite=Lax, Path=/, Max-Age 10 minutes), and
-   redirects to `AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))` with
-   scopes `openid profile`.
+   it, under a mutex. It is built with `oidc.ClientContext(context.Background(), &http.Client{Timeout:
+   …})`, never the request's context (go-oidc keeps that context for its later JWKS fetches). Lazily,
+   so that Authelia being down never stops reader-hub from starting; a failed discovery is retried on
+   the next login. It generates `state` and `nonce` (32 random bytes, base64url) and a PKCE verifier
+   (`oauth2.GenerateVerifier`), stores them in a short-lived cookie `__Host-reader-hub-login`
+   (HttpOnly, Secure, SameSite=Lax, Path=/, Max-Age 10 minutes), and redirects to
+   `AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))` with scopes
+   `openid profile`.
 3. `GET /web/auth/callback?code=…&state=…`: the `state` must equal the cookie's (constant-time
    comparison), else 400. `Exchange(code, oauth2.VerifierOption(verifier))` posts to the token
    endpoint with `client_secret_basic`. The ID token is verified by go-oidc's `IDTokenVerifier`
    (signature against the JWKS, `iss`, `aud` = client ID, `exp`), with `SupportedSigningAlgs` limited
    to RS256 and ES256 (what Authelia signs with, depending on its issuer key); then reader-hub checks
-   `nonce` equals the cookie's. It reads `preferred_username`, looks up the user by login, and creates
-   a session. The login cookie is cleared in every case. An `error` parameter from Authelia shows an
-   error page with a link to retry.
-4. Authelia 4.39 (srv-1 runs 4.39.20) puts only the required claims in the ID token unless the
-   client has a **claims policy**: nixos-config gives the `reader-hub` client one that adds
-   `preferred_username` (see "Deployment"). Fallback if that does not work: go-oidc's
-   `Provider.UserInfo` with the access token, checking that its `sub` equals the ID token's.
+   `nonce` equals the cookie's.
+4. `preferred_username` comes from **`Provider.UserInfo`** with the access token *(controller's
+   ruling: as Miniflux does, no claims policy change in Authelia; Authelia 4.39, srv-1 runs 4.39.20,
+   leaves it out of the ID token by default)*, whose `sub` must equal the ID token's.
+5. reader-hub looks the login up in the configured map and creates a session; a session cookie the
+   browser already had is deleted first. The callback always answers `303` to `/web/`: no
+   "return to" URL, so no open redirect to guard. The login cookie is cleared in every case. An
+   `error` parameter from Authelia shows an error page with a link to retry; its
+   `error_description` is rendered as escaped text. The code, ID token and access token are never
+   logged.
 
 ### Sessions
 
@@ -188,28 +208,29 @@ restart, which nixos-config's `restartTriggers` gives).
   `__Host-reader-hub-session` (HttpOnly, Secure, SameSite=Lax, Path=/), stored as its sha256 (the
   existing `hub.TokenHash`), with its user and expiry. Revocable and no signing key to manage, unlike
   a signed cookie.
+- `SessionUser` refuses a session whose user is no longer in the configured users, and deletes it.
 - Fixed lifetime of 30 days, matching Authelia's `remember_me` of one month; expired sessions are
   deleted when a new one is created.
 - `POST /web/logout` deletes the session and the cookie, then shows a "Déconnecté" page. The
   Authelia session stays (logging in again is then silent); Authelia has no RP-initiated logout to
   call, and none is needed.
-- Browsers accept `Secure` cookies on `http://localhost`, so the dev stack works over plain HTTP; the
-  builder confirms with the browsers in use.
+- Browsers accept `Secure` cookies on `http://localhost`; Go's `cookiejar` does not, hence TLS test
+  servers (see "Testing").
 
 ### Devices
 
 - **List**: name, client type (`kobo`, `crosspoint`), date added, last sync ("jamais" when none).
   Devices paired before this slice show "—" as date added.
 - **Last sync is tracked** *(designer's call)*: it is what tells an old device from a current one
-  before revoking it. It is written once per `POST /api/v1/sync`, at its start, in its own
-  transaction (a sync already writes; file downloads do not touch it). Server time, never the
-  device's.
+  before revoking it. It is written once per `POST /api/v1/sync`, inside the sync's transaction
+  *(controller's ruling)*; file downloads do not touch it. Server time, never the device's.
 - **Add**: a form with a name and a client type. The answer is a page showing the token once, in a
-  read-only field, with the `[reader-hub]` lines to paste into the Kobo's `Settings.toml`, sent with
-  `Cache-Control: no-store` and not behind a redirect (so reloading does not re-show it, and it is
-  never in a URL). Only the token's hash is stored, as today. The `device-add` CLI command stays,
+  read-only field, with the `[reader-hub]` lines to paste into the Kobo's `Settings.toml` (server
+  URL from `web.device_url`, and the token), sent with `Cache-Control: no-store` and not behind a
+  redirect, so the token is never in a URL. That page is **not reload-safe**, an accepted cost: a
+  reload resubmits the form (the browser asks first) and adds a second device with a new token; the
+  extra one shows in the list with "jamais" as last sync and is revoked there. Only the token's hash is stored, as today. The `device-add` CLI command stays,
   as a fallback, and goes through the same domain service.
-- **Rename**: name only. The client type does not change (pair a new device instead).
 - **Revoke**: a confirmation page ("La liseuse ne pourra plus se synchroniser. Ses lectures déjà
   synchronisées sont conservées."), then the device row and its `applied_updates` rows are deleted
   in one transaction *(designer's call: deleting rather than marking revoked; nothing needs the row
@@ -223,10 +244,14 @@ restart, which nixos-config's `restartTriggers` gives).
   `Max`). Stored as today in `libraries`, ordered by `position`.
 - **Validation moves into the domain** *(designer's call)*: one function used by both the
   configuration's seed and the web UI, so they cannot drift. Rules: today's (`status` known,
-  `max_count` ≥ 0, every source configured for that user, sort fields known, IDs unique), plus a
-  non-empty name and at least one source *(designer's call: a library without a name or source is
-  a mistake, and srv-1's configuration already satisfies both)*. The configured sources per user are
-  a plain value handed to the domain by `cmd/`.
+  `max_count` ≥ 0, every source configured for that user, sort fields known, IDs unique), plus:
+  - a non-empty name and at least one source *(designer's call: srv-1's configuration satisfies
+    both)*;
+  - names **unique per user**, and never containing `/` or control characters, nor equal to `.` or
+    `..` *(review: reader-kobo turns collection names into virtual directory paths)*;
+  - **at most two sort keys** *(review: two sort fields exist, so a third key never changes an
+    order)*.
+  The configured sources per user are a plain value handed to the domain by `cmd/`.
 - `Library` stays a plain struct rather than a struct with unexported fields *(designer's call)*: the
   store and the wire format build it too, and the management service is the only write path and
   always validates.
@@ -234,8 +259,7 @@ restart, which nixos-config's `restartTriggers` gives).
   collections keep their configured IDs (`readeck`, `flux`…), so devices see no change. Editing
   never changes an ID.
 - **Form**: name (text, required); sources (checkboxes of the user's configured sources); labels
-  (one text field, comma-separated, trimmed, empties dropped, with a native `<datalist>` of the
-  labels the user's documents carry, which catches typos); status (radios: "Toutes", "Pas encore
+  (one text field, comma-separated, trimmed, empties dropped); status (radios: "Toutes", "Pas encore
   lues (en cours comprises)"); sort (a primary key and an optional secondary key, each a field
   "Date d'ajout" / "Titre" and a direction: two fields exist, so two keys cover every useful order);
   maximum (number, ≥ 0, 0 = "sans limite", with the note that documents being read stay beyond it).
@@ -255,18 +279,20 @@ restart, which nixos-config's `restartTriggers` gives).
 
 ### Leaving the static configuration
 
-- Schema v3 adds `users.libraries_seeded` (0 by default). At start, inside the transaction that
-  upserts users, each configured user whose flag is 0 gets its configured `libraries` written (as
-  `PutLibraries` does today) and its flag set to 1. From then on, configured libraries are
-  **ignored**, with a warning at start for each user who still has some ("libraries in the
-  configuration are ignored: managed in the web UI") *(designer's call)*. Ignoring rather than
-  refusing: the key stays useful as the seed of a new user, and a stale key must not stop the
-  service.
-- On srv-1 this means: the first start of this release copies the current collections
-  (already in the database, identical); then nixos-config drops `libraries`
-  from the generated configuration.
-- Both `serve` and `poll` run that start-up code; the flag is read and set in the same immediate
-  transaction, so they never seed twice.
+- Schema v3 adds `users.libraries_seeded` (0 by default) and **sets it to 1 for every existing
+  user** *(review)*: their database libraries already mirror the configuration, since today's
+  `open()` replaces them on every start. The seed therefore only ever serves users created later.
+- At start, inside the transaction that upserts users, each configured user whose flag is 0 gets
+  its configured `libraries` written (as `PutLibraries` does today) and its flag set to 1. Both
+  `serve` and `poll` run this; the flag is read and set in the same immediate transaction, so they
+  never seed twice.
+- From then on, configured libraries are **ignored** *(designer's call)*; `serve` alone logs a
+  warning for each user who still has some ("libraries in the configuration are ignored: managed
+  in the web UI"), so `poll` does not repeat it every minute. Ignoring rather than refusing: the key
+  stays useful as the seed of a new user, and a stale key must not stop the service.
+- On srv-1, removing `libraries` from the configuration **in the same deployment** as this release
+  is therefore safe by construction: the migration marks the existing user as seeded before any
+  seed could run, and the collections already in the database stay.
 - Source credentials, users and their logins stay in the configuration.
 
 ### Web stack
@@ -274,7 +300,7 @@ restart, which nixos-config's `restartTriggers` gives).
 - Package `internal/adapters/web`: handlers, `html/template` templates and one CSS file, embedded
   with `embed`. No JavaScript. Plain semantic HTML (`<main>`, `<nav>`, `<table>` with `<th scope>`,
   `<label for>`, `<fieldset>`/`<legend>` for checkbox and radio groups), validation errors next to
-  their field with `aria-invalid` and `aria-describedby`, and an error summary at the top of the form.
+  their field with `aria-invalid` and `aria-describedby`.
   Minimal CSS (a readable column, system font, visible focus), light and dark through
   `prefers-color-scheme`. `lang="fr"`, French strings.
 - Forms post to their own URL; on success, `303 See Other` to the list (post/redirect/get), except
@@ -294,44 +320,44 @@ Routes (all under `/web/`, all but the first three need a session):
 | `POST /web/logout` | end the session |
 | `GET /web/` | home: devices and collections, with links |
 | `GET /web/devices/new`, `POST /web/devices` | add a device; the answer shows its token |
-| `GET /web/devices/{id}`, `POST /web/devices/{id}` | rename |
 | `GET /web/devices/{id}/revoke`, `POST /web/devices/{id}/revoke` | confirm, revoke |
 | `GET /web/libraries/new`, `POST /web/libraries` | create a collection |
 | `GET /web/libraries/{id}`, `POST /web/libraries/{id}` | edit |
 | `GET /web/libraries/{id}/delete`, `POST /web/libraries/{id}/delete` | confirm, delete |
 
-`GET /web` redirects to `/web/`. An unknown or foreign ID is a 404 page.
+`GET /web` and, when the UI is enabled, `GET /` redirect to `/web/` (the public vhost never forwards
+`/`). An unknown or foreign ID is a 404 page.
 
 ### Domain and adapters
 
 - **Domain (`internal/domain/hub`)**: one `ManageService` *(designer's call: one service for what the
   web UI does, like `SyncService` for the devices)*, built with a transaction function and the
-  configured sources per user. Every method but `Login` takes the session's user:
-  - `Login(login) (session token, user)`, `SessionUser(token) (user)`, `Logout(token)`;
-  - `Devices(user)`, `AddDevice(user, name, client) (token, device)`, `RenameDevice`,
-    `RevokeDevice`; the token generation moves here from `cmd/reader-hub` (`addDevice`);
-  - `Libraries(user)` (with member counts), `Labels(user)` (for the datalist),
-    `CreateLibrary`, `UpdateLibrary`, `DeleteLibrary`, implemented as read, change, validate and
+  configured sources per user and the configured login → user map. Every method but `Login` takes
+  the session's user:
+  - `Login(login, previous session token) (session token, user)`, `SessionUser(token) (user)`,
+    `Logout(token)`;
+  - `Devices(user)`, `AddDevice(user, name, client) (token, device)`, `RevokeDevice`; the token
+    generation moves here from `cmd/reader-hub` (`addDevice`);
+  - `Libraries(user)` (with member counts), `CreateLibrary`, `UpdateLibrary`, `DeleteLibrary`, implemented as read, change, validate and
     `PutLibraries` in one transaction, reusing the existing port;
   - `ValidateLibrary(lib, configuredSources) error`, also called by the configuration adapter.
 - New domain types: `ClientType` (named, `Kobo`, `CrossPoint`, parsed by a constructor) and
   `DeviceInfo` (ID, name, client type, added, last sync; zero times for unknown).
 - **Ports** (existing `Devices` and `Users` grow; a new `Sessions`), all scoped by user:
-  - `Devices`: `UserDevices(user)`, `RenameDevice(user, id, name)`, `DeleteDevice(user, id)`
+  - `Devices`: `UserDevices(user)`, `DeleteDevice(user, id)`
     (`ErrNotFound` for another user's), `TouchDevice(device, time)`; `PutDevice` records the time
     added on insert.
-  - `Users`: `PutUser(user, login)` (renamed parameter), `UserByLogin(login)`,
-    `SeedLibraries(user, libs)` (writes them and sets the flag only if the flag is 0).
+  - `Users`: `SeedLibraries(user, libs)` (writes them and sets the flag only if the flag is 0);
+    `PutUser` unchanged.
   - `Sessions`: `PutSession(tokenHash, user, expires)`, `SessionUser(tokenHash, now)`,
     `DeleteSession(tokenHash)`, `DeleteExpiredSessions(now)`.
-  - `SyncService.Sync` calls `TouchDevice` first.
+  - `SyncService.Sync` calls `TouchDevice` inside its transaction.
 - **Adapters**:
-  - `internal/adapters/sqlite`: the new port methods and migration **v3**: rename
-    `users.oidc_subject` to `login` with a unique index, add `users.libraries_seeded`,
-    `devices.created_at` and `devices.last_seen_at` (nullable), create `web_sessions (token_hash
+  - `internal/adapters/sqlite`: the new port methods and migration **v3**: add
+    `users.libraries_seeded` (then `UPDATE users SET libraries_seeded = 1`), `devices.created_at` and `devices.last_seen_at` (nullable), create `web_sessions (token_hash
     PRIMARY KEY, user_id REFERENCES users, expires_at)`.
-  - `internal/adapters/config`: `login` per user, the `web` section, libraries validated through
-    `hub.ValidateLibrary`.
+  - `internal/adapters/config`: `login` per user (unique), the `web` section (the secret file's path
+    only), libraries validated through `hub.ValidateLibrary`.
   - `internal/adapters/web`: handlers, templates, and the OIDC client (`oidc.go`, on go-oidc and
     `x/oauth2`): it talks to
     Authelia only for this adapter's login, so it lives inside it rather than in a separate adapter
@@ -347,12 +373,14 @@ Routes (all under `/web/`, all but the first three need a session):
 - Tokens: device and session tokens are 32 random bytes, stored as sha256; the device token is
   shown on one `no-store` page and never logged.
 - Revocation: immediate for new requests (lookup per request).
-- CSRF: `CrossOriginProtection` plus `SameSite=Lax`; clickjacking: `frame-ancestors 'none'`.
+- CSRF: `CrossOriginProtection` (rejects same-site and cross-site origins; `SameSite=Lax` adds
+  nothing against sibling subdomains); clickjacking: `frame-ancestors 'none'`.
 - OIDC: PKCE S256, `state` and `nonce` checked, ID token verified by go-oidc (JWKS signature,
   RS256/ES256 only, `iss`, `aud`, `exp`).
 - No rate limiting: the UI is on the tailnet and Authelia regulates login attempts.
-- No audit log: the service logs one line per login, device added, renamed or revoked, and
-  collection created, changed or deleted, with the user and the ID (never a token).
+- No audit log: the service logs one line per login, device added or revoked, and collection
+  created, changed or deleted, with the user and the ID. Never a device or session token, an OIDC
+  code, an ID token or an access token.
 
 ### Deployment (nixos-config)
 
@@ -361,15 +389,23 @@ Routes (all under `/web/`, all but the first three need a session):
   "admins_et_famille"`, `consent_mode = "implicit"`, `redirect_uris = [
   "https://reader-hub.srv-1.augendre.info/web/auth/callback" ]`, scopes `openid` and `profile`,
   `require_pkce = true`, `pkce_challenge_method = "S256"`, `token_endpoint_auth_method =
-  "client_secret_basic"`, and a `claims_policy` whose `id_token` claims include
-  `preferred_username`.
+  "client_secret_basic"`. No claims policy: `preferred_username` comes from userinfo.
 - **Secret**: `reader-hub-oidc-client-secret.age` (plain secret) in agenix, given to
   `reader-hub.service` through `LoadCredential = "oidc-client-secret:…"`, with a `restartTriggers`
   on its `.age` hash as `caddy.nix` does.
-- **reader-hub.nix**: `login = "gaugendre"` on the user, the `web` section, and `libraries` removed
-  once the first start of this release has seeded them (two deployments, or one if the builder
-  checks the seed on the dev stack; the seed is idempotent either way). The `device-add` comment
-  points at the web UI first.
+- **reader-hub.nix**: `login = "gaugendre"` on the user, the `web` section (`device_url =
+  "https://reader-hub.srv-1-pub.augendre.info"`), and `libraries` removed, all in the same
+  deployment (safe, see "Leaving the static configuration"). The `device-add` comment points at the
+  web UI first.
+- **Rollback**, written into `reader-hub.nix` like slice 2's: before deploying, take a copy with
+  `sqlite3 /var/lib/private/reader-hub/reader-hub.db ".backup reader-hub.db.slice2"` (into the same
+  directory). Rolling back: stop `reader-hub-poll.timer`, `reader-hub-poll.service` and
+  `reader-hub.service`; put `reader-hub.db.slice2` back as `reader-hub.db`, deleting
+  `reader-hub.db-wal` and `reader-hub.db-shm`; revert the whole nixos-config commit, so binary and
+  configuration (with its `libraries`) come back together; deploy. The slice 2 binary refuses the v3
+  database ("newer than this binary"), hence the copy. This loses what happened since the deploy:
+  devices added on the web (their tokens stop working), collection edits, and the devices' reading
+  progress synced in between.
 - **Caddy**: a tailnet-only vhost for the UI *(controller's ruling, confirming the designer's
   proposal: the UI is used a few times a month,
   from home; going public later is a Caddy change, since authentication is in the app)*:
@@ -378,12 +414,14 @@ Routes (all under `/web/`, all but the first three need a session):
   "reader-hub.srv-1.augendre.info".extraConfig = ''
     import common_headers
     import internal
-    redir / /web/
-    @not_web not path /web /web/*
+    @not_web not path / /web /web/*
     respond @not_web 404
     reverse_proxy 127.0.0.1:8020
   '';
   ```
+
+  No `redir` in Caddy *(review)*: `order respond after header` makes `respond` run before `redir`,
+  so the app redirects `/` to `/web/` itself.
 
   The public `reader-hub.srv-1-pub.augendre.info` vhost is unchanged: it still answers 404 outside
   `/api/v1/*` and `/healthz`.
@@ -393,20 +431,25 @@ Routes (all under `/web/`, all but the first three need a session):
 - **Domain**: `ManageService` against the existing fake store (`fake_store_test.go`): validation
   rules (each one rejected, the seed rules equal to the web rules), create/update/delete keep other
   collections and their order, foreign IDs give `ErrNotFound`, member counts match `Members`,
-  revoke removes the device, session expiry, login of an unknown username.
+  revoke removes the device, session expiry, login of an unknown username, a session of a user no
+  longer configured refused and deleted, a new login deleting the previous session.
 - **SQLite**: `TestStore_MigratesV2` (a v2 database with a user, a library and a device: rows
-  survive, version 3, second open is a no-op), seed flag set once, sessions, device listing and
+  survive, the user is marked seeded, version 3, second open is a no-op), seed flag set once, sessions, device listing and
   deletion scoped by user, `TouchDevice`.
-- **Configuration**: `login` read and unique, `web` section validated (absolute https `url`, issuer,
-  client ID and secret file required together), libraries rejected by the same rules.
-- **Web adapter**, with `httptest`: a fake OIDC provider (`httptest.Server` serving discovery, a
-  JWKS and a token endpoint that returns an ID token signed with a key generated in the test). Login
-  succeeds; wrong `state`, wrong `nonce`, wrong `aud`/`iss`, expired token, bad signature, `alg:
-  none` and unknown username all fail without a session. These test reader-hub's use of go-oidc
-  (configuration, nonce, the user mapping), not go-oidc itself. Every authenticated route redirects
-  or refuses without a session; a cross-origin POST (`Sec-Fetch-Site: cross-site`) is refused;
-  another user's device or collection is 404; the token page has `no-store`; forms re-render with
-  errors and 422.
+- **Configuration**: `login` read and unique, `web` section validated (absolute https `url` and
+  `device_url`, issuer, client ID and secret file required together; the secret file is not
+  opened), libraries rejected by the same rules.
+- **Web adapter**: the UI under `httptest.NewTLSServer` (the `__Host-` cookies are `Secure`, which
+  Go's `cookiejar` only sends over https) and a fake OIDC issuer, also over TLS (go-oidc and the
+  issuer URL are https in production), serving discovery, a JWKS, userinfo and a token endpoint that
+  returns an ID token signed with a key generated in the test. Login succeeds; wrong `state`, wrong
+  `nonce`, wrong `aud`/`iss`, expired token, bad signature, `alg: none`, a userinfo `sub` that
+  differs from the ID token's, and an unknown username all fail without a session. These test
+  reader-hub's use of go-oidc (configuration, nonce, the user mapping), not go-oidc itself. Every
+  authenticated `GET` redirects to `/web/login` and every `POST` answers 401 without a session; a
+  POST with `Sec-Fetch-Site: same-site` and one with `cross-site` are both refused; another user's
+  device or collection is 404; the token page has `no-store` and shows `device_url`; forms
+  re-render with errors and 422; `error_description` is escaped.
 - **End to end** (`cmd/reader-hub/e2e_test.go`, with the fake OIDC provider): log in, create a
   collection, a device syncs and sees it with its ranks; delete it, the next manifest no longer lists
   its documents; add a device on the web, its token syncs; revoke it, its next sync gets 401.
@@ -462,8 +505,6 @@ the code and URL, a background poll that stops on success, expiry or cancel, and
 
 - Template layout, CSS, exact French wording (beyond the messages quoted above).
 - Whether migration v3 runs as one multi-statement string or several entries (one version either way).
-- Exact claims-policy syntax for the Authelia version on srv-1, or the userinfo fallback if claims
-  policies are not available.
 - HTTP timeouts towards Authelia (the `http.Client` handed to go-oidc and `x/oauth2` through the
   context).
 - How the dev stack could run the UI (a tiny fake provider in `stack.py`, or none).
