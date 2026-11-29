@@ -138,6 +138,7 @@ func TestRefuseLocal(t *testing.T) {
 	for _, ip := range []string{
 		"::ffff:127.0.0.1", "fe80::1%lo", "fd7a:115c:a1e0::1", "169.254.169.254", "0.0.0.0", "0.1.2.3", "::",
 		"224.0.0.1", "100.64.0.1", "64:ff9b::7f00:1", "2002:7f00:1::1",
+		"198.18.0.1", "240.0.0.1", "192.0.0.1", "2001::1", "fec0::1",
 	} {
 		if err := refuseLocal("tcp", net.JoinHostPort(ip, "80"), nil); !errors.Is(err, errLocalAddress) {
 			t.Errorf("%s: err %v, want errLocalAddress", ip, err)

@@ -27,13 +27,19 @@ var imageExt = map[string]string{
 
 var errLocalAddress = errors.New("refusing to dial a local address")
 
-// refusedPrefixes are refused outright: "this network", CGNAT (Tailscale),
-// NAT64 and 6to4, the last two because they can embed a local IPv4 address.
+// refusedPrefixes are refused outright: "this network", CGNAT (Tailscale), benchmarking,
+// reserved, IETF protocol assignments, Teredo, site-local, NAT64 and 6to4 (the last
+// three because they can embed a local IPv4 address).
 var refusedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("fec0::/10"),
 }
 
 // newImageFetcher fetches entry images from the Internet and from Miniflux at
