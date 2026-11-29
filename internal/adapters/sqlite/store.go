@@ -42,7 +42,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, q: db}
-	err = s.tx(context.Background(), func(tx *Store) error {
+	err = s.WithTx(context.Background(), func(tx *Store) error {
 		_, err := tx.q.ExecContext(context.Background(), schema)
 		return err
 	})
@@ -55,13 +55,9 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// WithTx runs fn in a transaction: if fn fails, nothing it wrote is kept.
+// WithTx runs fn in a transaction, or in the current one if s is bound to one:
+// if fn fails, nothing it wrote is kept.
 func (s *Store) WithTx(ctx context.Context, fn func(*Store) error) error {
-	return s.tx(ctx, fn)
-}
-
-// tx runs fn in a transaction, or in the current one if s is bound to one.
-func (s *Store) tx(ctx context.Context, fn func(*Store) error) error {
 	if _, ok := s.q.(*sql.Tx); ok {
 		// Nested: no savepoint, so an inner failure the outer fn swallows is committed with it.
 		return fn(s)
@@ -147,7 +143,7 @@ func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Libra
 }
 
 func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hub.Library) error {
-	return s.tx(ctx, func(tx *Store) error {
+	return s.WithTx(ctx, func(tx *Store) error {
 		if _, err := tx.q.ExecContext(ctx, `DELETE FROM libraries WHERE user_id = ?`, user); err != nil {
 			return err
 		}
@@ -286,7 +282,7 @@ func (s *Store) Tokens(ctx context.Context, user reading.UserID, doc reading.Doc
 }
 
 func (s *Store) PutTokens(ctx context.Context, user reading.UserID, doc reading.DocumentID, t reading.Tokens) error {
-	return s.tx(ctx, func(tx *Store) error {
+	return s.WithTx(ctx, func(tx *Store) error {
 		if err := tx.mustOwn(ctx, user, doc); err != nil {
 			return err
 		}

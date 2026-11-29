@@ -9,16 +9,10 @@ import (
 )
 
 // DeviceUpdate is a reading.Update queued by a device, for one document. Its
-// writer is always the device that sends it.
+// Writer is ignored: it is always the device that sends it.
 type DeviceUpdate struct {
-	ID            reading.UpdateID
-	DocumentID    reading.DocumentID
-	Cycle         reading.CycleRef
-	Kind          reading.UpdateKind
-	Position      reading.Position
-	NewCycleToken reading.CycleToken
-	BaseRev       int64
-	PrevWriteID   reading.UpdateID
+	DocumentID reading.DocumentID
+	reading.Update
 }
 
 // SyncRequest is a device's queue, and the file version it holds per document.
@@ -116,16 +110,9 @@ func applyUpdate(ctx context.Context, tx SyncStore, user reading.UserID, device 
 	if err != nil {
 		return nil, err
 	}
-	state, tokens, outcome := reading.Apply(state, tokens, reading.Update{
-		ID:            du.ID,
-		Writer:        reading.Writer{Kind: reading.Device, ID: string(device)},
-		Cycle:         du.Cycle,
-		Kind:          du.Kind,
-		Position:      du.Position,
-		NewCycleToken: du.NewCycleToken,
-		BaseRev:       du.BaseRev,
-		PrevWriteID:   du.PrevWriteID,
-	})
+	u := du.Update
+	u.Writer = reading.Writer{Kind: reading.Device, ID: string(device)} // never the client's word
+	state, tokens, outcome := reading.Apply(state, tokens, u)
 	if outcome == reading.Applied || outcome == reading.Absorbed {
 		if err := tx.PutTokens(ctx, user, doc.ID, tokens); err != nil {
 			return nil, err

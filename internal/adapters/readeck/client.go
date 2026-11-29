@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -102,7 +103,9 @@ func (c *Client) Changes(ctx context.Context, since time.Time) ([]hub.Change, er
 	out := make([]hub.Change, 0, len(raw))
 	for _, r := range raw {
 		if r.Type != "update" && r.Type != "delete" {
-			return nil, fmt.Errorf("readeck sync: bookmark %s: unknown type %q", r.ID, r.Type)
+			// A newer Readeck must not block polling until reader-hub is upgraded.
+			slog.Warn("readeck sync: skipping entry of unknown type", "bookmark", r.ID, "type", r.Type)
+			continue
 		}
 		out = append(out, hub.Change{ID: r.ID, Time: r.Time, Deleted: r.Type == "delete"})
 	}

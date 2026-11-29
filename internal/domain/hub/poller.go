@@ -84,10 +84,12 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 		}
 	}
 	// The cursor always moves on: a record that keeps failing is retried by ID,
-	// without holding back the window.
+	// without holding back the window. Written even if ctx ended meanwhile, so
+	// the records already reconciled are not fetched again.
 	slices.Sort(failedIDs)
 	failedIDs = slices.Compact(failedIDs)
-	err = p.tx(ctx, func(tx PollerStore) error { return tx.PutCursor(ctx, user, src.Name(), latest, failedIDs) })
+	cursorCtx := context.WithoutCancel(ctx)
+	err = p.tx(cursorCtx, func(tx PollerStore) error { return tx.PutCursor(cursorCtx, user, src.Name(), latest, failedIDs) })
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -166,6 +168,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 			}
 			d = Document{ID: id, User: user, Source: src.Name(), UpstreamID: it.ID, AddedAt: it.Created, File: file, FileSize: size}
 		}
+		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
 		d.Authors, d.Labels = it.Authors, it.Labels
 		if err := tx.PutDocument(ctx, d); err != nil {
@@ -196,17 +199,15 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err != nil {
 		return err
 	}
-	e, updates := upstream.Inbound(e, raw, s, d.File, src, src.Name())
+	e, u, ok := upstream.Inbound(e, raw, s, d.File, src, src.Name())
 	if err := tx.PutEcho(ctx, user, d.ID, e); err != nil {
 		return err
 	}
-	applied := false
-	for _, u := range updates {
-		var o reading.Outcome
-		s, tokens, o = reading.Apply(s, tokens, u)
-		applied = applied || o == reading.Applied
+	if !ok {
+		return nil
 	}
-	if !applied {
+	s, tokens, o := reading.Apply(s, tokens, u)
+	if o != reading.Applied {
 		return nil
 	}
 	if err := tx.PutState(ctx, user, d.ID, s); err != nil {
@@ -215,8 +216,8 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err := tx.PutTokens(ctx, user, d.ID, tokens); err != nil {
 		return err
 	}
-	if d.Deleted {
-		return nil
+	if d.Deleted || u.Kind == reading.SetPosition {
+		return nil // a source never needs its own progress echoed back
 	}
 	// The source may need normalising: after an unarchive, Readeck must drop its 100 %.
 	return tx.QueueOutbound(ctx, user, d.ID)

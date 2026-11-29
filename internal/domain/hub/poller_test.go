@@ -32,18 +32,18 @@ func decode(r upstream.Raw) (archived bool, progress int) {
 	return a == 1, progress
 }
 
-func (testTranslator) Gestures(prev, cur upstream.Raw) []upstream.Gesture {
+func (testTranslator) Gesture(prev, cur upstream.Raw) (upstream.Gesture, bool) {
 	pa, pp := decode(prev)
 	ca, cp := decode(cur)
 	switch {
 	case !pa && ca:
-		return []upstream.Gesture{{Kind: upstream.Read}}
+		return upstream.Gesture{Kind: upstream.Read}, true
 	case pa && !ca:
-		return []upstream.Gesture{{Kind: upstream.Unread}}
+		return upstream.Gesture{Kind: upstream.Unread}, true
 	case cp > pp:
-		return []upstream.Gesture{{Kind: upstream.Progress, Fraction: float64(cp) / 100}}
+		return upstream.Gesture{Kind: upstream.Progress, Fraction: float64(cp) / 100}, true
 	}
-	return nil
+	return upstream.Gesture{}, false
 }
 
 func (testTranslator) Target(status reading.Status, fraction float64) upstream.Raw {
@@ -201,6 +201,28 @@ func TestPoller_DeleteMarksDeleted(t *testing.T) {
 	d, _, _ := store.Document(t.Context(), "alice", docID("1"))
 	if !d.Deleted || len(pending(t, store, "alice")) != 0 {
 		t.Fatalf("%+v, pending %v", d, pending(t, store, "alice"))
+	}
+}
+
+func TestPoller_ReadableAgainAfterDelete(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{progress: 40})
+	cycle(t, p, src)
+	src.remove("1") // a spurious 404 would do the same
+	cycle(t, p, src)
+	src.set("1", bookmark{progress: 40})
+	cycle(t, p, src)
+	d, _, _ := store.Document(t.Context(), "alice", docID("1"))
+	if d.Deleted {
+		t.Fatal("still deleted")
+	}
+	if s := stateOf(t, store, "alice", docID("1")); s.Status() != reading.Reading || s.Position().Fraction() != 0.4 {
+		t.Fatalf("%v at %v", s.Status(), s.Position().Fraction())
+	}
+	docs, err := store.Documents(t.Context(), "alice")
+	must(t, err)
+	if members := Members(Library{Sources: []string{"src"}}, docs, nil); len(members) != 1 {
+		t.Fatalf("members %v", members)
 	}
 }
 
@@ -392,5 +414,46 @@ func TestPoller_EchoStable(t *testing.T) {
 	}
 	if len(src.pushes) != 1 || len(pending(t, store, "alice")) != 0 {
 		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
+	}
+}
+
+// expiringSource ends the cycle's context after n items, like a deadline would.
+type expiringSource struct {
+	*fakeSource
+	n      int
+	cancel context.CancelFunc
+}
+
+func (s *expiringSource) Item(ctx context.Context, id string) (Item, error) {
+	if s.n == 0 {
+		s.cancel()
+	}
+	s.n--
+	if err := ctx.Err(); err != nil {
+		return Item{}, err
+	}
+	return s.fakeSource.Item(ctx, id)
+}
+
+func TestPoller_CursorStoredWhenContextEnds(t *testing.T) {
+	store, src, p := pollerFixture()
+	for i := range 10 {
+		src.set(fmt.Sprint(i), bookmark{})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := p.Cycle(ctx, "alice", &expiringSource{fakeSource: src, n: 4, cancel: cancel}); err == nil {
+		t.Fatal("no error")
+	}
+	cur, retry := cursorOf(t, store)
+	if !cur.Equal(src.clock) || !slices.Equal(retry, []string{"4", "5", "6", "7", "8", "9"}) {
+		t.Fatalf("cursor %v, retry %v", cur, retry)
+	}
+	cycle(t, p, src) // the next cycle catches up by ID
+	if docs, _ := store.Documents(t.Context(), "alice"); len(docs) != 10 {
+		t.Fatalf("%d documents", len(docs))
+	}
+	if _, retry := cursorOf(t, store); len(retry) != 0 {
+		t.Fatalf("retry %v", retry)
 	}
 }

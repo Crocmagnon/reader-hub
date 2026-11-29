@@ -28,6 +28,7 @@ const e2eUser = "gabriel"
 type env struct {
 	t        *testing.T
 	app      *app
+	hc       *http.Client // for the fake Readeck
 	rd       *fakeReadeck
 	api      *httptest.Server
 	kobo, x4 *device
@@ -58,14 +59,14 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := newApp(t.Context(), cfg, &http.Client{Timeout: 5 * time.Second})
+	a, err := newApp(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	api := httptest.NewServer(a.handler)
 	t.Cleanup(api.Close)
-	e := &env{t: t, app: a, rd: rd, api: api}
+	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, rd: rd, api: api}
 	e.kobo = e.newDevice("Kobo", "kobo")
 	e.x4 = e.newDevice("X4", "crosspoint")
 	return e
@@ -81,14 +82,14 @@ func (e *env) newDevice(name, client string) *device {
 
 func (e *env) poll() {
 	e.t.Helper()
-	if err := e.app.pollOnce(e.t.Context()); err != nil {
+	if err := e.app.pollOnce(e.t.Context(), e.hc); err != nil {
 		e.t.Fatalf("poll: %v", err)
 	}
 }
 
 func (e *env) pollFails() {
 	e.t.Helper()
-	if err := e.app.pollOnce(e.t.Context()); err == nil {
+	if err := e.app.pollOnce(e.t.Context(), e.hc); err == nil {
 		e.t.Fatal("poll succeeded, want an error")
 	}
 }
@@ -416,6 +417,20 @@ func TestE2E_ArchiveAndUnarchiveInReadeck(t *testing.T) {
 	}
 }
 
+func TestE2E_MarkAsReadOnTheWebNotUndone(t *testing.T) {
+	e := newEnv(t)
+	e.rd.add("b1", "First", epub("b1"))
+	e.poll()
+	e.rd.setProgress("b1", 100) // "Mark as read" in Readeck's web UI, not archived
+	e.poll()
+	e.poll()
+	e.wantPatches()
+	if b := e.rd.bookmark("b1"); b.ReadProgress != 100 {
+		t.Fatalf("read_progress = %d, want 100", b.ReadProgress)
+	}
+	wantState(t, wantDoc(t, e.kobo.sync(), docID("b1")), "reading", 1)
+}
+
 func TestE2E_Failures(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
@@ -596,5 +611,20 @@ func TestE2E_OfflineDeviceVsReadeckWeb(t *testing.T) {
 	st, err := e.app.store.State(t.Context(), e2eUser, reading.DocumentID(doc))
 	if err != nil || st.Status() != reading.Read {
 		t.Fatalf("state = %v, %v; want read", st.Status(), err)
+	}
+}
+
+func TestE2E_FirstImportOfManyBookmarks(t *testing.T) {
+	e := newEnv(t)
+	for i := range 300 {
+		e.rd.add(fmt.Sprint("b", i), "Title", epub(fmt.Sprint(i)))
+	}
+	e.poll()
+	cur, retry, err := e.app.store.Cursor(t.Context(), e2eUser, "readeck")
+	if err != nil || !cur.Equal(e.rd.now) || len(retry) != 0 {
+		t.Fatalf("cursor = %v, retry %v, %v; want %v and no retry", cur, retry, err, e.rd.now)
+	}
+	if n := len(e.kobo.sync().Documents); n != 300 {
+		t.Fatalf("%d documents, want 300", n)
 	}
 }
