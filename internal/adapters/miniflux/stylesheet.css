@@ -1,0 +1,476 @@
+/*
+ * SPDX-FileCopyrightText: © 2021 Olivier Meunier <olivier@neokraft.net>
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * Adapted for reader-hub: Readeck 0.23.6's compiled epub.css (web/ui/epub/stylesheet.scss),
+ * as served by the 0.23.6 release binary at /assets/epub.css, unchanged but for this header.
+ */
+:root {
+  --prose-line-height: 1.5000;
+}
+/* ------------------------------------------------------------------
+    Reset
+    --------------------------------------------------------------- */
+html,
+body,
+div,
+span,
+applet,
+object,
+iframe,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+blockquote,
+pre,
+a,
+abbr,
+acronym,
+address,
+big,
+cite,
+code,
+del,
+dfn,
+em,
+img,
+ins,
+kbd,
+q,
+s,
+samp,
+small,
+strike,
+strong,
+sub,
+sup,
+tt,
+var,
+b,
+u,
+i,
+center,
+ul,
+ol,
+li,
+dl,
+dt,
+dd,
+fieldset,
+form,
+label,
+legend,
+table,
+caption,
+tbody,
+tfoot,
+thead,
+tr,
+th,
+td,
+article,
+aside,
+canvas,
+details,
+embed,
+figure,
+figcaption,
+footer,
+header,
+hgroup,
+menu,
+nav,
+output,
+ruby,
+section,
+summary,
+time,
+mark,
+audio,
+video {
+  margin: 0px;
+  padding: 0px;
+  border: 0px;
+  font-size: 100%;
+  vertical-align: baseline;
+}
+
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+@page {
+  margin-top: 30px;
+  margin-bottom: 20px;
+}
+html {
+  margin-left: 20px;
+  margin-right: 20px;
+}
+
+/* ------------------------------------------------------------------
+    Base styles
+    --------------------------------------------------------------- */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  -webkit-hyphens: none !important;
+          hyphens: none !important;
+  adobe-hyphenate: none !important;
+  page-break-after: avoid;
+  page-break-inside: avoid;
+}
+
+strong,
+b {
+  font-weight: bold;
+}
+
+a {
+  color: #000;
+  font-weight: bold;
+  text-decoration-line: underline;
+}
+a:visited {
+  color: #000;
+  text-decoration-line: underline;
+}
+a:focus, a:hover, a:active {
+  color: #000;
+  text-decoration: underline;
+}
+
+img,
+figure {
+  display: block;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* ------------------------------------------------------------------
+    Article Info Box
+    --------------------------------------------------------------- */
+h1.title {
+  font-size: 1.8em;
+  margin: 0;
+}
+
+p.desc {
+  margin-top: 0.75em;
+  font-style: italic;
+  font-size: 0.9em;
+  text-indent: 0;
+}
+
+ul.info {
+  margin-top: 1.5em;
+  margin-bottom: 3em;
+  list-style: none;
+  border: 1px solid #666;
+  border-radius: 2px;
+  padding: 0.375em 0.75em;
+  font-size: 0.9em;
+}
+ul.info li {
+  margin: 0.25em 0;
+}
+ul.info img.icon {
+  display: inline;
+  display: inline-block;
+  width: auto;
+  height: 24px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+table.info {
+  border-collapse: separate;
+  border-spacing: 0.5em;
+}
+table.info td {
+  vertical-align: top;
+}
+
+div.note {
+  margin-bottom: 1em;
+  padding: 1em 1em 0 1em;
+  border: 1px solid #666;
+  font-size: 0.85em;
+}
+div.note h3 {
+  font-size: 1.2em;
+}
+div.note blockquote {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------
+    Pictures
+    --------------------------------------------------------------- */
+main.photo img {
+  margin: 0 auto 2em auto;
+}
+
+/* ------------------------------------------------------------------
+    Article Content
+    --------------------------------------------------------------- */
+.content {
+  line-height: 1.5;
+}
+.content h1 {
+  --prose-line-height: 1.5000;
+  --prose-lh: 0.8333;
+  line-height: 0.8333;
+  margin: 0 0 0.8333em 0;
+  font-size: 1.8em;
+}
+.content h2 {
+  --prose-line-height: 1.5000;
+  --prose-lh: 0.9375;
+  line-height: 0.9375;
+  margin: 0 0 0.9375em 0;
+  font-size: 1.6em;
+}
+.content h3 {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.0714;
+  line-height: 1.0714;
+  margin: 0 0 1.0714em 0;
+  font-size: 1.4em;
+}
+.content h4 {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.2500;
+  line-height: 1.2500;
+  margin: 0 0 1.2500em 0;
+  font-size: 1.2em;
+}
+.content h5 {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.5000;
+  margin: 0 0 1.5000em 0;
+  font-size: 1em;
+}
+.content h6 {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.6667;
+  line-height: 1.6667;
+  margin: 0 0 1.6667em 0;
+  font-size: 0.9em;
+}
+.content p,
+.content blockquote,
+.content address,
+.content figure,
+.content hr {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.5000;
+  margin: 0 0 1.5000em 0;
+  padding: 0;
+}
+.content strong,
+.content b {
+  font-weight: bold;
+}
+.content em,
+.content dfn,
+.content i {
+  font-style: italic;
+}
+.content sub,
+.content sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.content sup {
+  top: -0.5em;
+}
+.content sub {
+  bottom: -0.25em;
+}
+.content small {
+  font-size: 80%;
+}
+.content blockquote {
+  padding: 1.5em;
+  padding: calc(var(--prose-lh) * 1em);
+  background: #eee;
+  border-left: 5px solid #666;
+}
+.content blockquote *:last-child {
+  margin-bottom: 0;
+}
+.content cite {
+  font-style: italic;
+}
+.content q:before {
+  content: open-quote;
+}
+.content q:after {
+  content: close-quote;
+}
+.content code,
+.content kbd,
+.content samp,
+.content var {
+  font-size: 0.875em;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 2px;
+  background-color: #eee;
+}
+.content pre {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.6667;
+  line-height: 1.6667;
+  margin: 0 0 1.6667em 0;
+  padding: 1.6666666667em;
+  padding: calc(var(--prose-lh) * 1em - 1px) calc(var(--prose-lh) * 1em);
+  font-size: 0.9em;
+  border: 1px solid #666;
+  background: #eee;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+.content pre code {
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: inherit;
+}
+.content mark {
+  line-height: 1;
+  padding: 1px 3px;
+  background-color: #ccc;
+}
+.content img {
+  margin-bottom: 0.75em;
+}
+.content figure {
+  padding: 1.5em;
+  padding: calc(var(--prose-lh) * 1em - 1px);
+  display: inline-block;
+  width: auto;
+  margin-left: auto;
+  margin-right: auto;
+  border: 1px solid #666;
+}
+.content figure p {
+  text-indent: 0 !important;
+}
+.content figure img,
+.content figure svg,
+.content figure pre {
+  margin: 0 auto;
+}
+.content figure figcaption {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.6667;
+  line-height: 1.6667;
+  font-size: 0.9em;
+}
+.content figure *:last-child {
+  margin-bottom: 0;
+}
+.content ul,
+.content ol,
+.content dl {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.5000;
+  margin: 0 0 1.5000em 0;
+  padding: 0;
+}
+.content ul,
+.content ol {
+  list-style-position: outside;
+  padding-left: 2em;
+}
+.content ul {
+  list-style-type: disc;
+}
+.content ul > li::marker {
+  font-size: 0.9em;
+}
+.content ol {
+  list-style-type: decimal;
+}
+.content ol > li::marker {
+  font-size: 0.75em;
+  font-weight: 600;
+}
+.content li p,
+.content li ul,
+.content li ol {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.content li img {
+  display: inline-block;
+}
+.content dl dt {
+  font-weight: bold;
+}
+.content dl dd {
+  margin: 0 0 0 1.5em;
+  padding: 0;
+}
+.content table {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.5000;
+  margin: 0 0 1.5000em 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border-spacing: 0;
+  margin-top: -2px;
+}
+.content caption {
+  font-style: italic;
+  margin-bottom: 0;
+}
+.content td,
+.content th {
+  --prose-line-height: 1.5000;
+  --prose-lh: 1.5000;
+  padding: 0.375em;
+  padding: calc(var(--prose-line-height) / 4 * 1em - 0.5px);
+  vertical-align: top;
+  min-width: 2em;
+  text-align: left;
+  border: 1px solid #666;
+}
+.content th {
+  font-weight: bold;
+  background-color: #eee;
+}
+.content tfoot td,
+.content tfoot th {
+  font-style: italic;
+}
+.content thead tr:last-child th {
+  border-bottom-color: #000;
+}
+.content.bookmark-display--align-justify p,
+.content.bookmark-display--align-justify li,
+.content.bookmark-display--align-justify dd {
+  text-align: justify;
+}
+.content.bookmark-display--hyphen-auto p,
+.content.bookmark-display--hyphen-auto li,
+.content.bookmark-display--hyphen-auto dd {
+  -webkit-hyphens: auto;
+          hyphens: auto;
+}
