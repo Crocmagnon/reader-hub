@@ -39,6 +39,7 @@ type Library struct {
 	Labels  []string // any of; empty = all
 	Status  StatusFilter
 	Sort    []SortKey
+	Max     int // 0 = no maximum; documents being read are kept beyond it
 }
 
 // Members returns the IDs of the documents in lib, in order: the index is the rank.
@@ -75,9 +76,11 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 		}
 		return cmp.Or(a.AddedAt.Compare(b.AddedAt), cmp.Compare(a.ID, b.ID))
 	})
-	ids := make([]reading.DocumentID, len(in))
+	ids := make([]reading.DocumentID, 0, len(in))
 	for i, d := range in {
-		ids[i] = d.ID
+		if lib.Max == 0 || i < lib.Max || states[d.ID].Status() == reading.Reading {
+			ids = append(ids, d.ID)
+		}
 	}
 	return ids
 }
