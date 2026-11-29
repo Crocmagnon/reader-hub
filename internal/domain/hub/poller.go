@@ -231,7 +231,8 @@ func (p *Poller) softDelete(ctx context.Context, user reading.UserID, id reading
 	}
 	// ponytail: a live document taking the same bytes between the commit and
 	// this Remove loses its file until it is deleted and restored. It needs two
-	// poll processes at once, which the single sequential poller never runs.
+	// poll processes at once, which the single sequential poller never runs, unless `poll` is run by hand
+	// without stopping the timer.
 	// A failed Remove orphans the file (disk only, nothing lost).
 	return p.files.Remove(unused)
 }
