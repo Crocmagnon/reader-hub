@@ -1,0 +1,127 @@
+package hub
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
+)
+
+// OutboundEntry is a document whose state must be pushed to its source. Seq
+// changes each time the document is queued again.
+type OutboundEntry struct {
+	Doc reading.DocumentID
+	Seq int64
+}
+
+// The ports below are small roles; each consumer composes the ones it uses.
+// Methods taking a user only see that user's documents and devices, and what
+// belongs to them; a document of another user is reported like a missing one.
+
+// Users holds the users and their libraries.
+type Users interface {
+	PutUser(ctx context.Context, user reading.UserID, oidcSubject string) error
+	Libraries(ctx context.Context, user reading.UserID) ([]Library, error)
+	// PutLibraries replaces the user's libraries.
+	PutLibraries(ctx context.Context, user reading.UserID, libs []Library) error
+}
+
+// Documents holds the documents.
+type Documents interface {
+	Documents(ctx context.Context, user reading.UserID) ([]Document, error) // deleted included
+	Document(ctx context.Context, user reading.UserID, id reading.DocumentID) (Document, bool, error)
+	PutDocument(ctx context.Context, d Document) error // d.User owns it
+}
+
+// States holds the reading state and cycle tokens of documents.
+type States interface {
+	// State returns ErrNotFound if the document has no state.
+	State(ctx context.Context, user reading.UserID, doc reading.DocumentID) (reading.State, error)
+	PutState(ctx context.Context, user reading.UserID, doc reading.DocumentID, s reading.State) error
+	// Tokens returns an empty map when the document has none.
+	Tokens(ctx context.Context, user reading.UserID, doc reading.DocumentID) (reading.Tokens, error)
+	PutTokens(ctx context.Context, user reading.UserID, doc reading.DocumentID, t reading.Tokens) error
+}
+
+// Devices holds the devices and the updates they have applied.
+type Devices interface {
+	UpdateApplied(ctx context.Context, device reading.DeviceID, id reading.UpdateID) (bool, error)
+	// MarkUpdateApplied is idempotent: marking an applied update again is not an error.
+	MarkUpdateApplied(ctx context.Context, device reading.DeviceID, id reading.UpdateID) error
+	// DeviceUser returns ErrNotFound for an unknown token.
+	DeviceUser(ctx context.Context, tokenHash string) (reading.UserID, reading.DeviceID, error)
+	PutDevice(ctx context.Context, user reading.UserID, device reading.DeviceID, name, clientType, tokenHash string) error
+}
+
+// TokenHash is how a device token is stored and looked up: never in clear.
+func TokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Echoes holds what was last confirmed by the source of a document.
+type Echoes interface {
+	// Echo returns ErrNotFound if the document has no echo.
+	Echo(ctx context.Context, user reading.UserID, doc reading.DocumentID) (upstream.Echo, error)
+	PutEcho(ctx context.Context, user reading.UserID, doc reading.DocumentID, e upstream.Echo) error
+}
+
+// Outbox holds the documents whose state must be pushed to their source.
+type Outbox interface {
+	// QueueOutbound queues doc, once, with a new Seq.
+	QueueOutbound(ctx context.Context, user reading.UserID, doc reading.DocumentID) error
+	// PendingOutbound lists the queued entries without removing them.
+	PendingOutbound(ctx context.Context, user reading.UserID) ([]OutboundEntry, error)
+	// DoneOutbound removes the entry only if its Seq is unchanged, so a document
+	// queued again during a push stays queued.
+	DoneOutbound(ctx context.Context, user reading.UserID, e OutboundEntry) error
+	DropOutbound(ctx context.Context, user reading.UserID, doc reading.DocumentID) error
+}
+
+// Cursors holds the polling position of each source, and the IDs of the
+// source records whose processing failed, to retry by ID.
+type Cursors interface {
+	// Cursor returns the zero time and no IDs when the source was never polled.
+	Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, []string, error)
+	// PutCursor replaces the position and the retry list.
+	PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time, retry []string) error
+}
+
+// Files stores document files by content.
+type Files interface {
+	Put(r io.Reader) (reading.FileVersion, int64, error)
+	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
+}
+
+// Change is a record changed in a source, dated by the source's clock.
+type Change struct {
+	ID      string
+	Time    time.Time
+	Deleted bool
+}
+
+// Item is a source record. Readable tells whether it can be a document.
+type Item struct {
+	ID, Title, Site, Lang, Description string
+	Authors, Labels                    []string
+	Created                            time.Time
+	Readable                           bool
+	Raw                                upstream.Raw
+}
+
+// Source is a service documents come from, and reading state is pushed back to.
+type Source interface {
+	upstream.Translator
+	Name() string // stored as Document.Source
+	// Changes lists the records changed since a time, inclusive; zero means all.
+	Changes(ctx context.Context, since time.Time) ([]Change, error)
+	// Item returns ErrNotFound if the record does not exist.
+	Item(ctx context.Context, id string) (Item, error)
+	File(ctx context.Context, id string) (io.ReadCloser, error)
+	// Push moves the record from confirmed to target.
+	Push(ctx context.Context, id string, confirmed, target upstream.Raw) error
+}

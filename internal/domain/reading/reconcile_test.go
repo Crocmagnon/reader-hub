@@ -3,9 +3,9 @@ package reading
 import "testing"
 
 var (
-	kobo    = Writer{Kind: Device, ID: "kobo"}
-	x4      = Writer{Kind: Device, ID: "x4"}
-	readeck = Writer{Kind: Source, ID: "readeck"}
+	kobo = Writer{Kind: Device, ID: "kobo"}
+	x4   = Writer{Kind: Device, ID: "x4"}
+	src  = Writer{Kind: Source, ID: "src"}
 )
 
 // stateAt builds a state in the given cycle and status, at fraction f of spine 0,
@@ -160,13 +160,13 @@ func TestApply_FirstPositionSetsReading(t *testing.T) {
 
 func TestApply_SourceProgressFurthestOnly(t *testing.T) {
 	s := stateAt(t, 1, Reading, 0.45, 5, "w5", kobo)
-	got, _, out := Apply(s, nil, setPos(t, "r1", readeck, cycleN(1), 0.03, 5, "w5"))
+	got, _, out := Apply(s, nil, setPos(t, "r1", src, cycleN(1), 0.03, 5, "w5"))
 	wantOutcome(t, out, IgnoredNotFurther)
 	wantPosition(t, got, 0.45, 5, "w5", kobo)
 
-	got, _, out = Apply(s, nil, setPos(t, "r2", readeck, cycleN(1), 0.6, 0, ""))
+	got, _, out = Apply(s, nil, setPos(t, "r2", src, cycleN(1), 0.6, 0, ""))
 	wantOutcome(t, out, Applied)
-	wantPosition(t, got, 0.6, 6, "r2", readeck)
+	wantPosition(t, got, 0.6, 6, "r2", src)
 }
 
 func TestApply_UnreadThenReadSameQueue(t *testing.T) {
@@ -183,7 +183,7 @@ func TestApply_UnreadThenReadSameQueue(t *testing.T) {
 func TestApply_SourceUnreadMapsNoToken(t *testing.T) {
 	s := stateAt(t, 1, Read, 0.9, 5, "w5", kobo)
 	in := Tokens{"X": 1}
-	got, tokens, out := Apply(s, in, Update{ID: "r1", Writer: readeck, Cycle: cycleN(1), Kind: MarkUnread})
+	got, tokens, out := Apply(s, in, Update{ID: "r1", Writer: src, Cycle: cycleN(1), Kind: MarkUnread})
 	wantOutcome(t, out, Applied)
 	if got.Cycle() != 2 || got.Status() != Unread || !got.Position().IsStart() {
 		t.Fatalf("cycle %d status %v, want 2 unread at start", got.Cycle(), got.Status())
@@ -229,7 +229,7 @@ func TestApply_InvalidUpdates(t *testing.T) {
 		{"token maps to future cycle", Update{ID: "u", Writer: kobo, Cycle: CycleRef{Token: "Bad"}, Kind: MarkRead}},
 		{"no kind", Update{ID: "u", Writer: kobo, Cycle: cycleN(2)}},
 		{"device unread without token", Update{ID: "u", Writer: kobo, Cycle: cycleN(2), Kind: MarkUnread}},
-		{"source unread with token", Update{ID: "u", Writer: readeck, Cycle: cycleN(2), Kind: MarkUnread, NewCycleToken: "N"}},
+		{"source unread with token", Update{ID: "u", Writer: src, Cycle: cycleN(2), Kind: MarkUnread, NewCycleToken: "N"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -245,8 +245,8 @@ func TestApply_InvalidUpdates(t *testing.T) {
 func TestApply_EmptyPrevWriteIDIsNotContinuation(t *testing.T) {
 	// A stored position with no write ID (e.g. restored from an import) is not
 	// continued by a device that has no previous write.
-	s := stateAt(t, 1, Reading, 0.8, 2, "", readeck)
+	s := stateAt(t, 1, Reading, 0.8, 2, "", src)
 	got, _, out := Apply(s, nil, setPos(t, "u1", kobo, cycleN(1), 0.3, 0, ""))
 	wantOutcome(t, out, IgnoredNotFurther)
-	wantPosition(t, got, 0.8, 2, "", readeck)
+	wantPosition(t, got, 0.8, 2, "", src)
 }
