@@ -155,6 +155,13 @@ func (f *fakeMiniflux) purge(ids ...int64) {
 	}
 }
 
+// advance moves the clock, past the poller's cursor overlap for instance.
+func (f *fakeMiniflux) advance(d time.Duration) {
+	f.mu.Lock()
+	f.now = f.now.Add(d)
+	f.mu.Unlock()
+}
+
 func (f *fakeMiniflux) setDown(down bool) {
 	f.mu.Lock()
 	f.down = down
@@ -209,7 +216,8 @@ func (f *fakeMiniflux) handleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"total": total, "entries": match})
 }
 
-// handleIDs lists every entry ID, descending, in one page.
+// handleIDs lists every entry ID, descending, in one page. It ignores limit:
+// the client's tests cover total != len(entry_ids).
 func (f *fakeMiniflux) handleIDs(w http.ResponseWriter, _ *http.Request) {
 	ids := []int64{}
 	for id := range f.entries {

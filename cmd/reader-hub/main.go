@@ -189,6 +189,9 @@ func poll(cfg config.Config, args []string) error {
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
+	if fl.NArg() > 0 {
+		return fmt.Errorf("poll: unexpected arguments %q; usage: reader-hub poll [--confirm-deletions]", fl.Args())
+	}
 	ctx := context.Background()
 	a, err := newApp(ctx, cfg)
 	if err != nil {

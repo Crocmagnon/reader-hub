@@ -763,6 +763,9 @@ func TestE2E_MinifluxFirstImportSkipsRead(t *testing.T) {
 	one := e.mf.add("One", "news", "<p>1</p>")
 	two := e.mf.add("Two", "news", "<p>2</p>")
 	e.mf.setStatus(two, "read")
+	// The first poll comes later than the overlap: the next one starts after
+	// entry 2's last change.
+	e.mf.advance(time.Minute)
 	e.poll()
 	m := e.kobo.sync()
 	wantLibrary(t, m, "flux", fluxID(one))
@@ -770,6 +773,13 @@ func TestE2E_MinifluxFirstImportSkipsRead(t *testing.T) {
 		t.Fatal("the read entry was imported on first sight")
 	}
 
+	e.mf.advance(time.Minute)
+	e.poll() // an unchanged read entry stays out
+	if _, found, _ := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(fluxID(two))); found {
+		t.Fatal("the read entry was imported without a change")
+	}
+
+	e.mf.advance(time.Minute)
 	e.mf.star(two)
 	e.poll()
 	if _, found, err := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(fluxID(two))); !found || err != nil {
@@ -804,7 +814,8 @@ func TestE2E_ReadOnDeviceMarksMinifluxRead(t *testing.T) {
 	wantLibrary(t, m, "flux")
 	before, _ := e.kobo.post()
 
-	e.mf.star(id) // bumps changed_at past the echo
+	e.mf.advance(time.Minute)
+	e.mf.star(id) // a fresh change past the cursor overlap: the echo is listed again
 	e.poll()
 	e.poll()
 	e.wantPuts(put(id, "read"))
@@ -833,10 +844,12 @@ func TestE2E_MinifluxWebReadAndUnread(t *testing.T) {
 	e.poll()
 	cycle := wantDoc(t, e.kobo.sync(), fluxID(id)).State.Cycle
 
+	e.mf.advance(time.Minute)
 	e.mf.setStatus(id, "read") // opened on the web
 	e.poll()
 	wantLibrary(t, e.kobo.sync(), "flux")
 
+	e.mf.advance(time.Minute)
 	e.mf.setStatus(id, "unread")
 	e.poll()
 	m := e.kobo.sync()
@@ -860,6 +873,7 @@ func TestE2E_FluxMaxCount(t *testing.T) {
 
 	e.kobo.setPosition(fluxID(a), 0.3)
 	e.kobo.sync()
+	e.mf.advance(time.Minute)
 	d := e.mf.add("D", "news", "<p>D</p>")
 	ee := e.mf.add("E", "news", "<p>E</p>")
 	e.poll()
@@ -897,6 +911,7 @@ func TestE2E_MinifluxPurge(t *testing.T) {
 	e.kobo.queue = append(e.kobo.queue, wireUpdate{ID: randomID(), DocumentID: doc, Cycle: 1, Kind: "mark_unread"})
 	e.kobo.sync()
 
+	e.mf.advance(time.Minute)
 	var ids []int64
 	for range 20 {
 		ids = append(ids, e.mf.add("Bulk", "news", "<p>x</p>"))
@@ -959,6 +974,17 @@ func TestE2E_ReadeckOnlyConfig(t *testing.T) {
 	e.wantPatches(map[string]any{"read_progress": 100, "is_archived": true, "read_anchor": ""})
 }
 
+func TestE2E_ReadeckDownDoesNotBlockMiniflux(t *testing.T) {
+	e := newEnv(t)
+	e.rd.setFail("GET /api/bookmarks/sync", true)
+	id := e.mf.add("Entry", "news", "<p>1</p>")
+	err := e.app.pollOnce(t.Context(), e.hc)
+	if err == nil || !strings.Contains(err.Error(), "readeck") || strings.Contains(err.Error(), "miniflux") {
+		t.Fatalf("poll error = %v, want Readeck's failure only", err)
+	}
+	wantLibrary(t, e.kobo.sync(), "flux", fluxID(id))
+}
+
 func TestE2E_MinifluxDownDoesNotBlockReadeck(t *testing.T) {
 	e := newEnv(t)
 	e.mf.setDown(true)
@@ -977,6 +1003,7 @@ func TestE2E_BulkMarkReadOnTheWeb(t *testing.T) {
 	if n := len(e.kobo.sync().library("flux")); n != 3 {
 		t.Fatalf("flux holds %d, want 3", n)
 	}
+	e.mf.advance(time.Minute)
 	e.mf.markAllRead()
 	e.poll()
 	wantLibrary(t, e.kobo.sync(), "flux")
