@@ -82,3 +82,25 @@ func TestMembers_ExcludesDeleted(t *testing.T) {
 	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a")
 }
+
+func maxFixture(t *testing.T, day1 reading.Status, max int) []reading.DocumentID {
+	t.Helper()
+	docs := []Document{doc("d1", "1", 1), doc("d2", "2", 2), doc("d3", "3", 3), doc("d4", "4", 4), doc("d5", "5", 5)}
+	states := map[reading.DocumentID]reading.State{"d1": statusState(t, day1)}
+	lib := Library{ID: "l", Sources: []string{"src"}, Status: NotRead, Max: max,
+		Sort: []SortKey{{Field: SortAdded, Desc: true}}}
+	return Members(lib, docs, states)
+}
+
+func TestMembers_MaxCount(t *testing.T) {
+	wantMembers(t, maxFixture(t, reading.Unread, 3), "d5", "d4", "d3")
+}
+
+func TestMembers_MaxKeepsReading(t *testing.T) {
+	wantMembers(t, maxFixture(t, reading.Reading, 3), "d5", "d4", "d3", "d1")
+	wantMembers(t, maxFixture(t, reading.Read, 3), "d5", "d4", "d3")
+}
+
+func TestMembers_MaxZeroIsUnlimited(t *testing.T) {
+	wantMembers(t, maxFixture(t, reading.Unread, 0), "d5", "d4", "d3", "d2", "d1")
+}
