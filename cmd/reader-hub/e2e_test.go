@@ -459,6 +459,31 @@ func TestE2E_Failures(t *testing.T) {
 	}
 }
 
+func TestE2E_LostAckEchoRecognised(t *testing.T) {
+	e := newEnv(t)
+	e.rd.add("b1", "First", epub("b1"))
+	e.poll()
+	e.kobo.sync()
+	// 0.496 is pushed as 50: read back as a web gesture, 0.50 would be further
+	// and replace the device's exact position with an approximate one.
+	e.kobo.setPosition(docID("b1"), 0.496)
+	before := wantDoc(t, e.kobo.sync(), docID("b1"))
+
+	e.rd.setLostAck("PATCH /api/bookmarks/b1", true)
+	e.pollFails() // Readeck applied the PATCH, reader-hub saw a 500
+	e.rd.setLostAck("PATCH /api/bookmarks/b1", false)
+	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
+
+	e.poll() // sees 50 come back: our pending push, not a web gesture
+	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
+	after := wantDoc(t, e.kobo.sync(), docID("b1"))
+	if !reflect.DeepEqual(after.State, before.State) {
+		t.Fatalf("state changed: %+v, want %+v", after.State, before.State)
+	}
+	e.poll()
+	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
+}
+
 func TestE2E_DeletedWhileDeviceOffline(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
@@ -487,6 +512,8 @@ func TestE2E_LostAnswerResend(t *testing.T) {
 	e.kobo.setPosition(docID("b1"), 0.8)
 	e.kobo.setPosition(docID("b1"), 0.2)
 	e.kobo.syncLostAnswer()
+	e.poll()
+	e.wantPatches(map[string]any{"read_progress": 20, "read_anchor": ""})
 	d := wantDoc(t, e.kobo.sync(), docID("b1"))
 	wantState(t, d, "reading", 0.2)
 	if d.State.PositionRev != rev+2 {
@@ -499,6 +526,7 @@ func TestE2E_LostAnswerResend(t *testing.T) {
 func TestE2E_TwoOfflineDevicesRace(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b2", "Second", epub("b2"))
 	e.poll()
 	doc := docID("b1")
 	if !reflect.DeepEqual(e.kobo.sync(), e.x4.sync()) {
@@ -519,6 +547,19 @@ func TestE2E_TwoOfflineDevicesRace(t *testing.T) {
 	e.poll()
 	if b := e.rd.bookmark("b1"); b.ReadProgress != 20 {
 		t.Fatalf("read_progress = %d, want 20", b.ReadProgress)
+	}
+
+	// The reverse order: the furthest arrives first and must not be undone by
+	// the nearer one arriving last. The X4 last adopted b2 before the Kobo's write.
+	doc2 := docID("b2")
+	e.kobo.setPosition(doc2, 0.6)
+	wantState(t, wantDoc(t, e.kobo.sync(), doc2), "reading", 0.6)
+	e.x4.setPosition(doc2, 0.4)
+	wantState(t, wantDoc(t, e.x4.sync(), doc2), "reading", 0.6)
+	wantState(t, wantDoc(t, e.kobo.sync(), doc2), "reading", 0.6)
+	e.poll()
+	if b := e.rd.bookmark("b2"); b.ReadProgress != 60 {
+		t.Fatalf("b2 read_progress = %d, want 60", b.ReadProgress)
 	}
 }
 

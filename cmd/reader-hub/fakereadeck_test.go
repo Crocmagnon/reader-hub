@@ -21,6 +21,7 @@ type fakeReadeck struct {
 	bookmarks map[string]*fakeBookmark
 	patches   []map[string]any // successful PATCH bodies, in order
 	fail      map[string]bool  // "METHOD path" answered 500
+	lostAck   map[string]bool  // "METHOD path" served, then answered 500
 }
 
 type fakeBookmark struct {
@@ -49,6 +50,7 @@ func newFakeReadeck(t *testing.T) *fakeReadeck {
 		now:       time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
 		bookmarks: map[string]*fakeBookmark{},
 		fail:      map[string]bool{},
+		lostAck:   map[string]bool{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bookmarks/sync", f.handleSync)
@@ -64,6 +66,11 @@ func newFakeReadeck(t *testing.T) *fakeReadeck {
 		defer f.mu.Unlock()
 		if f.fail[r.Method+" "+r.URL.Path] {
 			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		if f.lostAck[r.Method+" "+r.URL.Path] {
+			mux.ServeHTTP(httptest.NewRecorder(), r)
+			http.Error(w, "answer lost", http.StatusInternalServerError)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -113,6 +120,12 @@ func (f *fakeReadeck) advance(d time.Duration) {
 func (f *fakeReadeck) setFail(route string, fail bool) {
 	f.mu.Lock()
 	f.fail[route] = fail
+	f.mu.Unlock()
+}
+
+func (f *fakeReadeck) setLostAck(route string, lost bool) {
+	f.mu.Lock()
+	f.lostAck[route] = lost
 	f.mu.Unlock()
 }
 
