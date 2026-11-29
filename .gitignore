@@ -1,2 +1,4 @@
 /reader-hub
 /result*
+/dev/stack/.cache/
+/dev/stack/run/

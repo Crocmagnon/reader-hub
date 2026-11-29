@@ -1,0 +1,13 @@
+# Readeck configuration for the local stack; up.sh fills in the @…@ values.
+[main]
+log_level = "info"
+secret_key = "@SECRET_KEY@"
+data_directory = "@DATA_DIR@"
+
+[server]
+host = "127.0.0.1"
+port = @PORT@
+
+[extractor]
+# The test articles are served from 127.0.0.1, which Readeck denies by default.
+denied_ips = []
