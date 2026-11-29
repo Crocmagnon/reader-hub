@@ -367,3 +367,22 @@ func increment(ctx context.Context, tx hub.Store) error {
 	toks["n"]++
 	return tx.PutTokens(ctx, "a", "d", toks)
 }
+
+// TestStore_TxPanicReleasesLock checks a panicking WithTx rolls back, so the
+// write lock is released for the other process.
+func TestStore_TxPanicReleasesLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s, other := open(t, path), open(t, path)
+	ctx := t.Context()
+	func() {
+		defer func() { _ = recover() }()
+		_ = s.WithTx(ctx, func(hub.Store) error { panic("boom") })
+	}()
+	start := time.Now()
+	if err := other.WithTx(ctx, func(tx hub.Store) error { return tx.PutUser(ctx, "a", "") }); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("second transaction waited %v for the lock", d)
+	}
+}

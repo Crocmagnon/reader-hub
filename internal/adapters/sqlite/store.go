@@ -62,14 +62,15 @@ func (s *Store) WithTx(ctx context.Context, fn func(hub.Store) error) error {
 // tx runs fn in a transaction, or in the current one if s is bound to one.
 func (s *Store) tx(ctx context.Context, fn func(*Store) error) error {
 	if _, ok := s.q.(*sql.Tx); ok {
+		// Nested: no savepoint, so an inner failure the outer fn swallows is committed with it.
 		return fn(s)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = tx.Rollback() }() // releases the write lock on error or panic; ErrTxDone after Commit
 	if err := fn(&Store{db: s.db, q: tx}); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()
