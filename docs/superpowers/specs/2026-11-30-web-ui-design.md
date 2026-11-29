@@ -171,18 +171,22 @@ and any deployment that does not want the UI):
 
 `url` is the UI's public origin: the redirect URI is built from it (`<url>/web/auth/callback`),
 never from the request's `Host`. `device_url` is the device API's public origin, shown in the lines a
-new device pastes into its settings (`<url>` and `device_url` must be absolute https URLs).
-`client_secret_file` resolves against `$CREDENTIALS_DIRECTORY` like the source tokens. Only `serve`
-reads it, at start; `config.Load` never opens or stats it, so `poll` and `device-add` do not need the
-credential (the serve process is long-running; a rotated secret needs a restart, which
-nixos-config's `restartTriggers` gives).
+new device pastes into its settings. Both must be **origins only**: scheme `https`, a non-empty
+host, an empty path (a trailing `/` is rejected), no query and no fragment *(review)*.
+`client_secret_file` follows the `token_file` rule: an absolute path is kept, a relative one is
+joined to `$CREDENTIALS_DIRECTORY`. Only `serve` reads it, at start; `config.Load` never opens or
+stats it, so `poll` and `device-add` do not need the credential (the serve process is long-running;
+a rotated secret needs a restart, which nixos-config's `restartTriggers` gives). The web adapter's
+constructor takes the secret's **value** and an `*http.Client` (with a timeout), used both for
+`oidc.ClientContext` and as the `x/oauth2` context's client; tests pass the TLS fake issuer's
+`Client()`.
 
 1. A `GET` on a `/web/` page without a valid session redirects to `GET /web/login`. A `POST`
    without one answers 401 with a page linking to `/web/login` (never a redirect to Authelia: the
    form's data would be lost silently anyway).
 2. `/web/login` builds the go-oidc provider (`oidc.NewProvider`, discovery) on first use and keeps
-   it, under a mutex. It is built with `oidc.ClientContext(context.Background(), &http.Client{Timeout:
-   …})`, never the request's context (go-oidc keeps that context for its later JWKS fetches). Lazily,
+   it, under a mutex. It is built with `oidc.ClientContext(context.Background(), client)` (the
+   constructor's `*http.Client`), never the request's context (go-oidc keeps that context for its later JWKS fetches). Lazily,
    so that Authelia being down never stops reader-hub from starting; a failed discovery is retried on
    the next login. It generates `state` and `nonce` (32 random bytes, base64url) and a PKCE verifier
    (`oauth2.GenerateVerifier`), stores them in a short-lived cookie `__Host-reader-hub-login`
@@ -211,10 +215,14 @@ nixos-config's `restartTriggers` gives).
   `__Host-reader-hub-session` (HttpOnly, Secure, SameSite=Lax, Path=/), stored as its sha256 (the
   existing `hub.TokenHash`), with its user and expiry. Revocable and no signing key to manage, unlike
   a signed cookie.
-- `SessionUser` refuses a session whose user is no longer in the configured users, and deletes it.
+- `SessionUser` accepts a session only if its user is a **value** of the configured login → user
+  map; otherwise (user removed from the configuration, or kept but with its `login` removed or moved
+  to another user) it deletes the session and refuses it.
 - Fixed lifetime of 30 days, matching Authelia's `remember_me` of one month; expired sessions are
   deleted when a new one is created.
-- `POST /web/logout` deletes the session and the cookie, then shows a "Déconnecté" page. The
+- `POST /web/logout` deletes the session and the cookie, then shows a "Déconnecté" page; without a
+  valid session it still clears the cookie and shows the same page (it is the one `POST` that does
+  not answer 401). The
   Authelia session stays (logging in again is then silent); Authelia has no RP-initiated logout to
   call, and none is needed.
 - Browsers accept `Secure` cookies on `http://localhost`; Go's `cookiejar` does not, hence TLS test
@@ -245,16 +253,22 @@ nixos-config's `restartTriggers` gives).
 
 - The domain's `Library` keeps its fields (`ID`, `Name`, `Sources`, `Labels`, `Status`, `Sort`,
   `Max`). Stored as today in `libraries`, ordered by `position`.
-- **Validation moves into the domain** *(designer's call)*: one function used by both the
-  configuration's seed and the web UI, so they cannot drift. Rules: today's (`status` known,
-  `max_count` ≥ 0, every source configured for that user, sort fields known, IDs unique), plus:
+- **Validation moves into the domain** *(designer's call)*, over **a user's whole list**:
+  `ValidateLibraries(libs []Library, configuredSources) error` *(review)*, used by both the
+  configuration's seed (once per user) and the web UI, so they cannot drift. Rules: today's
+  (`status` known, `max_count` ≥ 0, every source configured for that user, sort fields known, IDs
+  unique), plus:
+  - IDs matching `[a-z0-9_-]+` *(review: they appear in `/web/libraries/{id}`)*; `readeck`, `flux`
+    and the 16-hex IDs of new collections pass;
   - a non-empty name and at least one source *(designer's call: srv-1's configuration satisfies
     both)*;
   - names **unique per user**, and never containing `/` or control characters, nor equal to `.` or
     `..` *(review: reader-kobo turns collection names into virtual directory paths)*;
   - **at most two sort keys** *(review: two sort fields exist, so a third key never changes an
     order)*.
-  The configured sources per user are a plain value handed to the domain by `cmd/`.
+  `CreateLibrary`, `UpdateLibrary` and `DeleteLibrary` read the list, apply the change, validate
+  the resulting list and only then call `PutLibraries`, all in one transaction. The configured
+  sources per user are a plain value handed to the domain by `cmd/`.
 - `Library` stays a plain struct rather than a struct with unexported fields *(designer's call)*: the
   store and the wire format build it too, and the management service is the only write path and
   always validates.
@@ -286,13 +300,18 @@ nixos-config's `restartTriggers` gives).
   user** *(review)*: their database libraries already mirror the configuration, since today's
   `open()` replaces them on every start. The seed therefore only ever serves users created later.
 - At start, inside the transaction that upserts users, each configured user whose flag is 0 gets
-  its configured `libraries` written (as `PutLibraries` does today) and its flag set to 1. Both
-  `serve` and `poll` run this; the flag is read and set in the same immediate transaction, so they
-  never seed twice.
+  its configured `libraries` validated (`ValidateLibraries`) and written (as `PutLibraries` does
+  today), and its flag set to 1. Both `serve` and `poll` run this; the flag is read and set in the
+  same immediate transaction, so they never seed twice. An invalid seed fails the start: it only
+  concerns a user being added, and failing loudly is the only feedback the configuration has.
+- **Configured libraries are validated only at seed time** *(controller's ruling)*: `config.Load`
+  decodes them without checking them (unknown status or sort strings included), so a stale or
+  invalid key on an already-seeded user never stops the service.
 - From then on, configured libraries are **ignored** *(designer's call)*; `serve` alone logs a
-  warning for each user who still has some ("libraries in the configuration are ignored: managed
-  in the web UI"), so `poll` does not repeat it every minute. Ignoring rather than refusing: the key
-  stays useful as the seed of a new user, and a stale key must not stop the service.
+  warning ("libraries in the configuration are ignored: managed in the web UI"), and only for users
+  whose flag was **already 1 before this start** *(controller's ruling)*: a user seeded at this start
+  gets none, and `poll` does not repeat it every minute. Ignoring rather than refusing: the key stays
+  useful as the seed of a new user, and a stale key must not stop the service.
 - On srv-1, removing `libraries` from the configuration **in the same deployment** as this release
   is therefore safe by construction: the migration marks the existing user as seeded before any
   seed could run, and the collections already in the database stay.
@@ -346,7 +365,7 @@ Routes (all under `/web/`, all but the first three need a session):
     generation moves here from `cmd/reader-hub` (`addDevice`);
   - `Libraries(user)` (with member counts), `CreateLibrary`, `UpdateLibrary`, `DeleteLibrary`, implemented as read, change, validate and
     `PutLibraries` in one transaction, reusing the existing port;
-  - `ValidateLibrary(lib, configuredSources) error`, also called by the configuration adapter.
+  - `ValidateLibraries(libs, configuredSources) error`, also called by the seed in `open()`.
 - New domain types: `ClientType` (named, `Kobo`, `CrossPoint`, parsed by a constructor) and
   `DeviceInfo` (ID, name, client type, added, last sync; zero times for unknown).
 - **Ports** (existing `Devices` and `Users` grow; a new `Sessions`), all scoped by user:
@@ -362,15 +381,17 @@ Routes (all under `/web/`, all but the first three need a session):
   - `internal/adapters/sqlite`: the new port methods and migration **v3**: add
     `users.libraries_seeded` (then `UPDATE users SET libraries_seeded = 1`), `devices.created_at` and `devices.last_seen_at` (nullable), create `web_sessions (token_hash
     PRIMARY KEY, user_id REFERENCES users, expires_at)`.
-  - `internal/adapters/config`: `login` per user (unique), the `web` section (the secret file's path
-    only), libraries validated through `hub.ValidateLibrary`.
+  - `internal/adapters/config`: `login` per user (unique), the `web` section (the secret file's
+    resolved path only), libraries decoded but not validated (see "Leaving the static
+    configuration").
   - `internal/adapters/web`: handlers, templates, and the OIDC client (`oidc.go`, on go-oidc and
-    `x/oauth2`): it talks to
+    `x/oauth2`); its constructor takes the client secret's value and an `*http.Client`. It talks to
     Authelia only for this adapter's login, so it lives inside it rather than in a separate adapter
     the web adapter would have to import.
 - **`cmd/reader-hub`**: builds `ManageService` and, when `web` is configured, mounts the web handler
   next to the device API on the same `http.Server` (one mux: `/api/v1/`, `/healthz`, `/web/`).
-  `open()` seeds instead of replacing libraries. `device-add` calls `ManageService.AddDevice`.
+  `open()` seeds instead of replacing libraries. `serve` reads the client secret file and passes its
+  value to the web adapter. `device-add` calls `ManageService.AddDevice`.
 
 ### Security summary
 
@@ -397,8 +418,9 @@ Routes (all under `/web/`, all but the first three need a session):
   `require_pkce = true`, `pkce_challenge_method = "S256"`, `token_endpoint_auth_method =
   "client_secret_basic"`. No claims policy: `preferred_username` comes from userinfo.
 - **Secret**: `reader-hub-oidc-client-secret.age` (plain secret) in agenix, given to
-  `reader-hub.service` through `LoadCredential = "oidc-client-secret:…"`, with a `restartTriggers`
-  on its `.age` hash as `caddy.nix` does.
+  `reader-hub.service` through a **new** `LoadCredential = "oidc-client-secret:…"` (the service has
+  none today; only `reader-hub-poll` reads source tokens), with a `restartTriggers` on its `.age`
+  hash as `caddy.nix` does. `poll` does not get it.
 - **reader-hub.nix**: `login = "gaugendre"` on the user, the `web` section (`device_url =
   "https://reader-hub.srv-1-pub.augendre.info"`), and `libraries` removed, all in the same
   deployment (safe, see "Leaving the static configuration"). The `device-add` comment points at the
@@ -412,9 +434,9 @@ Routes (all under `/web/`, all but the first three need a session):
   database ("newer than this binary"), hence the copy. This loses what happened since the deploy:
   devices added on the web (their tokens stop working), collection edits, and the devices' reading
   progress synced in between.
-- **Caddy**: a tailnet-only vhost for the UI *(controller's ruling, confirming the designer's
-  proposal: the UI is used a few times a month,
-  from home; going public later is a Caddy change, since authentication is in the app)*:
+- **Caddy**: a tailnet-only vhost for the UI, declared in `reader-hub.nix` next to the public one
+  *(controller's ruling, confirming the designer's proposal: the UI is used a few times a month, from
+  home; going public later is a Caddy change, since authentication is in the app)*:
 
   ```
   "reader-hub.srv-1.augendre.info".extraConfig = ''
@@ -422,7 +444,7 @@ Routes (all under `/web/`, all but the first three need a session):
     import internal
     @not_web not path / /web /web/*
     respond @not_web 404
-    reverse_proxy 127.0.0.1:8020
+    reverse_proxy 127.0.0.1:${toString port}
   '';
   ```
 
@@ -435,16 +457,23 @@ Routes (all under `/web/`, all but the first three need a session):
 ### Testing
 
 - **Domain**: `ManageService` against the existing fake store (`fake_store_test.go`): validation
-  rules (each one rejected, the seed rules equal to the web rules), create/update/delete keep other
+  rules (each one rejected, IDs outside `[a-z0-9_-]+`, duplicate names and IDs across the list),
+  create/update/delete validating the resulting list and leaving it untouched on error, keep other
   collections and their order, foreign IDs give `ErrNotFound`, member counts match `Members`,
-  revoke removes the device, session expiry, login of an unknown username, a session of a user no
-  longer configured refused and deleted, a new login deleting the previous session.
+  revoke removes the device, session expiry, login of an unknown username, a session refused and
+  deleted when its user is no longer configured **and** when the user is kept but its login was
+  removed or moved to another user, a new login deleting the previous session, logout without a
+  session.
 - **SQLite**: `TestStore_MigratesV2` (a v2 database with a user, a library and a device: rows
   survive, the user is marked seeded, version 3, second open is a no-op), seed flag set once, sessions, device listing and
   deletion scoped by user, `TouchDevice`.
-- **Configuration**: `login` read and unique, `web` section validated (absolute https `url` and
-  `device_url`, issuer, client ID and secret file required together; the secret file is not
-  opened), libraries rejected by the same rules.
+- **Configuration**: `login` read and unique; `web` section validated (`url` and `device_url` as https
+  origins, with a trailing `/`, a path, a query or `http` each rejected; issuer, client ID and
+  secret file required together; relative `client_secret_file` joined to `$CREDENTIALS_DIRECTORY`,
+  absolute kept, the file never opened); an invalid `libraries` entry does not fail `Load`.
+- **Seed** (`cmd/reader-hub`): an invalid seed for an unseeded user fails the start; the same entry on
+  a seeded user is ignored; the warning is logged by `serve` only, and not for a user seeded at this
+  start.
 - **Web adapter**: the UI under `httptest.NewTLSServer` (the `__Host-` cookies are `Secure`, which
   Go's `cookiejar` only sends over https) and a fake OIDC issuer, also over TLS (go-oidc and the
   issuer URL are https in production), serving discovery, a JWKS, userinfo and a token endpoint that
@@ -456,7 +485,8 @@ Routes (all under `/web/`, all but the first three need a session):
   POST with `Sec-Fetch-Site: same-site` and one with `cross-site` are both refused; another user's
   device or collection is 404; the token page has `no-store` and shows `device_url`; forms
   re-render with errors and 422; `error_description` is escaped.
-- **End to end** (`cmd/reader-hub/e2e_test.go`, with the fake OIDC provider): log in, create a
+- **End to end** (`cmd/reader-hub/e2e_test.go`, with the fake OIDC provider and the client secret in
+  an absolute temp file): log in, create a
   collection, a device syncs and sees it with its ranks; delete it, the next manifest no longer lists
   its documents; add a device on the web, its token syncs; revoke it, its next sync gets 401.
 - **Dev stack**: unchanged (no `web` section); running the UI by hand against a real provider is
