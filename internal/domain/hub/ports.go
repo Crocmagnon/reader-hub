@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"time"
 
@@ -53,6 +55,12 @@ type Devices interface {
 	// DeviceUser returns ErrNotFound for an unknown token.
 	DeviceUser(ctx context.Context, tokenHash string) (reading.UserID, reading.DeviceID, error)
 	PutDevice(ctx context.Context, user reading.UserID, device reading.DeviceID, name, clientType, tokenHash string) error
+}
+
+// TokenHash is how a device token is stored and looked up: never in clear.
+func TokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 // Echoes holds what was last confirmed by the source of a document.
