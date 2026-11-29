@@ -28,10 +28,14 @@ integration tests): `dev/stack/README.md`.
   types.
 - Domain types are strongly typed so that invalid states do not compile where possible: named
   types for identifiers, structs with unexported fields that only a validating constructor builds.
-- SQLite through `modernc.org/sqlite` only (no cgo); no other third-party dependency.
+- SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency, with one
+  exception: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2` for the web UI's OIDC login
+  (with go-oidc's `go-jose`), because login security belongs to mature, reviewed code rather than a
+  reimplementation.
 
 ## Design
 
 `docs/superpowers/specs/2026-11-28-reader-hub-design.md` (spec),
-`docs/superpowers/plans/2026-11-29-first-slice-readeck.md` (plan of the first slice) and
-`docs/superpowers/plans/2026-11-30-slice-2-miniflux.md` (plan of the second slice).
+`docs/superpowers/plans/2026-11-29-first-slice-readeck.md` (plan of the first slice),
+`docs/superpowers/plans/2026-11-30-slice-2-miniflux.md` (plan of the second slice) and
+`docs/superpowers/specs/2026-11-30-web-ui-design.md` (stage C web UI spec).
