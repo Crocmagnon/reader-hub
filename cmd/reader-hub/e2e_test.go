@@ -28,6 +28,7 @@ const e2eUser = "gabriel"
 type env struct {
 	t        *testing.T
 	app      *app
+	hc       *http.Client // for the fake Readeck
 	rd       *fakeReadeck
 	api      *httptest.Server
 	kobo, x4 *device
@@ -58,14 +59,14 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := newApp(t.Context(), cfg, &http.Client{Timeout: 5 * time.Second})
+	a, err := newApp(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	api := httptest.NewServer(a.handler)
 	t.Cleanup(api.Close)
-	e := &env{t: t, app: a, rd: rd, api: api}
+	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, rd: rd, api: api}
 	e.kobo = e.newDevice("Kobo", "kobo")
 	e.x4 = e.newDevice("X4", "crosspoint")
 	return e
@@ -81,14 +82,14 @@ func (e *env) newDevice(name, client string) *device {
 
 func (e *env) poll() {
 	e.t.Helper()
-	if err := e.app.pollOnce(e.t.Context()); err != nil {
+	if err := e.app.pollOnce(e.t.Context(), e.hc); err != nil {
 		e.t.Fatalf("poll: %v", err)
 	}
 }
 
 func (e *env) pollFails() {
 	e.t.Helper()
-	if err := e.app.pollOnce(e.t.Context()); err == nil {
+	if err := e.app.pollOnce(e.t.Context(), e.hc); err == nil {
 		e.t.Fatal("poll succeeded, want an error")
 	}
 }

@@ -98,10 +98,9 @@ type app struct {
 	handler http.Handler // the device API
 	poller  *hub.Poller
 	users   []config.User
-	hc      *http.Client // for Readeck
 }
 
-func newApp(ctx context.Context, cfg config.Config, hc *http.Client) (*app, error) {
+func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 	store, fs, err := open(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -117,20 +116,23 @@ func newApp(ctx context.Context, cfg config.Config, hc *http.Client) (*app, erro
 		handler: httpapi.New(store, hub.NewSyncService(syncTx, fs), log),
 		poller:  hub.NewPoller(pollTx, fs),
 		users:   cfg.Users,
-		hc:      hc,
 	}, nil
 }
 
 func (a *app) Close() error { return a.store.Close() }
 
-// pollOnce runs one poll cycle for each user with a Readeck.
-func (a *app) pollOnce(ctx context.Context) error {
+// pollOnce runs one poll cycle for each user with a Readeck, through hc.
+func (a *app) pollOnce(ctx context.Context, hc *http.Client) error {
 	var errs []error
 	for _, u := range a.users {
 		if u.Readeck == nil {
 			continue
 		}
-		if err := cycle(ctx, a.poller, a.hc, u); err != nil {
+		token, err := os.ReadFile(u.Readeck.TokenFile)
+		if err == nil {
+			err = a.poller.Cycle(ctx, u.ID, readeck.New(u.Readeck.URL, strings.TrimSpace(string(token)), hc))
+		}
+		if err != nil {
 			errs = append(errs, fmt.Errorf("user %s: %w", u.ID, err))
 		}
 	}
@@ -140,7 +142,7 @@ func (a *app) pollOnce(ctx context.Context) error {
 func serve(cfg config.Config, _ []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	a, err := newApp(ctx, cfg, nil)
+	a, err := newApp(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -166,20 +168,12 @@ func serve(cfg config.Config, _ []string) error {
 
 func poll(cfg config.Config, _ []string) error {
 	ctx := context.Background()
-	a, err := newApp(ctx, cfg, &http.Client{Timeout: readeckTimeout})
+	a, err := newApp(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = a.Close() }()
-	return a.pollOnce(ctx)
-}
-
-func cycle(ctx context.Context, poller *hub.Poller, hc *http.Client, u config.User) error {
-	token, err := os.ReadFile(u.Readeck.TokenFile)
-	if err != nil {
-		return err
-	}
-	return poller.Cycle(ctx, u.ID, readeck.New(u.Readeck.URL, strings.TrimSpace(string(token)), hc))
+	return a.pollOnce(ctx, &http.Client{Timeout: readeckTimeout})
 }
 
 func deviceAdd(cfg config.Config, args []string) error {
