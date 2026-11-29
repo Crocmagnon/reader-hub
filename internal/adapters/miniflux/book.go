@@ -9,6 +9,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -79,7 +80,7 @@ func buildEPUB(ctx context.Context, e entry, fetch fetchImage) ([]byte, error) {
 	var images []image
 	local := map[string]string{} // src → path from the chapter; "" when dropped
 	total := 0
-	content := toXHTML(e.Content, func(src string) (string, bool) {
+	content, truncated := toXHTML(e.Content, func(src string) (string, bool) {
 		if p, seen := local[src]; seen {
 			return p, p != ""
 		}
@@ -98,6 +99,9 @@ func buildEPUB(ctx context.Context, e entry, fetch fetchImage) ([]byte, error) {
 		local[src] = "../" + name
 		return local[src], true
 	})
+	if truncated {
+		slog.Warn("miniflux: entry content truncated at an HTML syntax error", "entry", e.ID)
+	}
 
 	lang := e.Language
 	if lang == "" {
