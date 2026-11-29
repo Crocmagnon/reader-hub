@@ -3,10 +3,14 @@
 ## Commands
 
 ```sh
-go test ./...
-go vet ./...
+mise install && prek install   # once: tools + git hooks
+mise run build
+mise run test
+mise run lint
 nix build   # only sees git-tracked files: `git add` new files first
 ```
+
+The Go version comes from `go.mod` (mise reads it); do not pin it in `mise.toml`.
 
 ## Layout
 
