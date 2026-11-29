@@ -26,12 +26,11 @@ designs that page, and nothing of stage B.
 
 ## Non-goals
 
-- **No device authorization flow (short code shown on the device, approved on the web) in this
-  slice** *(designer's call)*. It needs work in two clients (reader-kobo, the future CrossPoint
-  fork) for a pairing that happens a few times a year; the Kobo client reads its token from
-  `Settings.toml` today and keeps doing so. Adding a device on the web and copying its token covers
-  the need. The flow can come later without changing anything designed here: it would be one more
-  way to call the same "add device" service.
+- **No device pairing flow (short code shown on the device, approved on the web) in this slice**
+  *(controller's ruling, after the evaluation in "Next slice: device pairing flow")*. The Kobo client
+  reads its token from `Settings.toml` today and keeps doing so: adding a device on the web and
+  copying its token covers the need. The flow is sketched below as the next slice; it calls the same
+  "add device" service and changes nothing designed here.
 - No source credentials (Readeck, Miniflux tokens) in the web UI or the database: they stay agenix
   secrets referenced by the configuration (designer's call, as the controller asked).
 - No user management: users stay declared in the configuration (see "Users").
@@ -57,9 +56,11 @@ designs that page, and nothing of stage B.
 
 - Go layout rules from `CLAUDE.md`: the domain declares ports and never imports an adapter, adapters
   never import each other, `cmd/` wires them; domain types strongly typed.
-- **Dependency policy** (`CLAUDE.md`): `modernc.org/sqlite` is the only third-party dependency. This
-  slice keeps it that way (see "OIDC client: dependencies"); `vendorHash` in `flake.nix` must not
-  change.
+- **Dependency policy** (`CLAUDE.md`): `modernc.org/sqlite` was the only third-party dependency.
+  This slice adds **`github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2`** (with go-oidc's own
+  `github.com/go-jose/go-jose/v4`) as an explicit, documented exception *(Gabriel's decision)*: login
+  security is a place for mature, widely reviewed code, not a reimplementation. `CLAUDE.md` says so;
+  no other dependency comes with this slice, and `vendorHash` in `flake.nix` changes once, for them.
 - Server-rendered HTML (`html/template`), no JavaScript framework; French UI strings, accessible
   forms.
 - The database is at schema version 2 on srv-1: every change is a numbered migration
@@ -82,25 +83,22 @@ designs that page, and nothing of stage B.
   a tailnet-only vhost forever.
 - **(b) OIDC client in reader-hub (picked; Gabriel's preference)**, like Miniflux, Readeck and
   Paperless. reader-hub trusts nothing from the reverse proxy: it verifies the login itself and
-  keeps its own session. It costs an OIDC code flow (about 150 lines with the standard library, see
-  below), a session table and one agenix secret. No strong reason against it was found: forward_auth
-  would be shorter, but its header trust is the weaker design, and OIDC keeps the option of a public
+  keeps its own session. It costs an OIDC client (two libraries, see below), a session table and one
+  agenix secret. No strong reason against it was found: forward_auth would be shorter, but its header trust is the weaker design, and OIDC keeps the option of a public
   UI open with a Caddy change only. The server design already planned "behind OIDC".
 
 ### OIDC client: dependencies
 
-- **`golang.org/x/oauth2` + `github.com/coreos/go-oidc/v3`**: the standard pair; go-oidc brings
-  `go-jose/v4`. Three new modules against a policy of one dependency, for a flow reader-hub uses
-  once a month.
-- **Standard library only (picked)** *(designer's call)*. What the flow needs is small: one discovery
-  request, an authorization URL with PKCE (S256: `crypto/sha256`, `crypto/rand`), one token request
-  (`net/http`, `client_secret_basic`), and checks on the ID token's claims (`encoding/base64`,
-  `encoding/json`). **The ID token's signature is not verified**, as OpenID Connect Core 1.0 §3.1.3.7
-  (item 6) allows: it comes straight from the token endpoint, over TLS, in answer to a request
-  authenticated with the client secret, so TLS server validation stands for the issuer's signature.
-  Its claims are still checked (`iss`, `aud`, `exp`, `nonce`). Upgrade path, if an ID token ever
-  arrives through the browser (implicit or hybrid flow, which reader-hub does not use): verify it
-  against the JWKS with `crypto/rsa` / `crypto/ecdsa`, still without a dependency.
+- Standard library only: discovery, PKCE and the token request are short, and so is JWKS
+  verification with `crypto/rsa` / `crypto/ecdsa`, about 200 lines in all. It kept the dependency
+  policy intact, but it is security code reader-hub would own and get right alone (algorithm
+  confusion, key rotation, claim checks). Rejected *(Gabriel's decision)*.
+- **`golang.org/x/oauth2` + `github.com/coreos/go-oidc/v3` (picked; Gabriel's decision)**: the
+  standard pair in Go. `x/oauth2` does the code flow and PKCE (`GenerateVerifier`,
+  `S256ChallengeOption`, `VerifierOption`); go-oidc does discovery, **the ID token's signature against
+  the issuer's JWKS** (key cache, refetch on an unknown `kid`, so Authelia's key rotation needs no
+  restart), and the `iss`, `aud` and `exp` checks. reader-hub checks the nonce itself, as go-oidc
+  documents. The exception is written into `CLAUDE.md`.
 
 ### Mapping the logged-in identity to a reader-hub user
 
@@ -164,23 +162,25 @@ the source tokens, and is read at start (the serve process is long-running; a ro
 restart, which nixos-config's `restartTriggers` gives).
 
 1. Any `/web/` page without a valid session redirects to `GET /web/login`.
-2. `/web/login` fetches the issuer's discovery document (`/.well-known/openid-configuration`, cached
-   in memory after the first success; fetched lazily so that Authelia being down never stops
-   reader-hub from starting), generates `state`, `nonce` and a PKCE verifier (32 random bytes each,
-   base64url), stores them in a short-lived cookie `__Host-reader-hub-login` (HttpOnly, Secure,
-   SameSite=Lax, Path=/, Max-Age 10 minutes), and redirects to the authorization endpoint with
-   `response_type=code`, `scope=openid profile`, `code_challenge_method=S256`.
+2. `/web/login` builds the go-oidc provider (`oidc.NewProvider`, discovery) on first use and keeps
+   it: lazily, so that Authelia being down never stops reader-hub from starting; a failed discovery
+   is retried on the next login. It generates `state` and `nonce` (32 random bytes, base64url) and a
+   PKCE verifier (`oauth2.GenerateVerifier`), stores them in a short-lived cookie
+   `__Host-reader-hub-login` (HttpOnly, Secure, SameSite=Lax, Path=/, Max-Age 10 minutes), and
+   redirects to `AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))` with
+   scopes `openid profile`.
 3. `GET /web/auth/callback?code=…&state=…`: the `state` must equal the cookie's (constant-time
-   comparison), else 400. reader-hub posts the code and verifier to the token endpoint with
-   `client_secret_basic`, then checks the ID token: `iss` equals the configured issuer, `aud`
-   contains the client ID, `exp` in the future (a minute of leeway), `nonce` equals the cookie's.
-   It reads `preferred_username`, looks up the user by login, and creates a session. The login
-   cookie is cleared in every case. An `error` parameter from Authelia shows an error page with a
-   link to retry.
-4. Authelia 4.39+ puts only the required claims in the ID token unless the client has a
-   **claims policy**: nixos-config gives the `reader-hub` client one that adds `preferred_username`
-   (see "Deployment"). If the builder finds Authelia's version does not support it, the fallback is
-   one userinfo request with the access token, checking that its `sub` equals the ID token's.
+   comparison), else 400. `Exchange(code, oauth2.VerifierOption(verifier))` posts to the token
+   endpoint with `client_secret_basic`. The ID token is verified by go-oidc's `IDTokenVerifier`
+   (signature against the JWKS, `iss`, `aud` = client ID, `exp`), with `SupportedSigningAlgs` limited
+   to RS256 and ES256 (what Authelia signs with, depending on its issuer key); then reader-hub checks
+   `nonce` equals the cookie's. It reads `preferred_username`, looks up the user by login, and creates
+   a session. The login cookie is cleared in every case. An `error` parameter from Authelia shows an
+   error page with a link to retry.
+4. Authelia 4.39 (srv-1 runs 4.39.20) puts only the required claims in the ID token unless the
+   client has a **claims policy**: nixos-config gives the `reader-hub` client one that adds
+   `preferred_username` (see "Deployment"). Fallback if that does not work: go-oidc's
+   `Provider.UserInfo` with the access token, checking that its `sub` equals the ID token's.
 
 ### Sessions
 
@@ -332,7 +332,8 @@ Routes (all under `/web/`, all but the first three need a session):
     PRIMARY KEY, user_id REFERENCES users, expires_at)`.
   - `internal/adapters/config`: `login` per user, the `web` section, libraries validated through
     `hub.ValidateLibrary`.
-  - `internal/adapters/web`: handlers, templates, and the OIDC client (`oidc.go`): it talks to
+  - `internal/adapters/web`: handlers, templates, and the OIDC client (`oidc.go`, on go-oidc and
+    `x/oauth2`): it talks to
     Authelia only for this adapter's login, so it lives inside it rather than in a separate adapter
     the web adapter would have to import.
 - **`cmd/reader-hub`**: builds `ManageService` and, when `web` is configured, mounts the web handler
@@ -347,8 +348,8 @@ Routes (all under `/web/`, all but the first three need a session):
   shown on one `no-store` page and never logged.
 - Revocation: immediate for new requests (lookup per request).
 - CSRF: `CrossOriginProtection` plus `SameSite=Lax`; clickjacking: `frame-ancestors 'none'`.
-- OIDC: PKCE S256, `state` and `nonce` checked, ID token claims checked, signature delegated to TLS
-  on the token endpoint (OIDC Core §3.1.3.7).
+- OIDC: PKCE S256, `state` and `nonce` checked, ID token verified by go-oidc (JWKS signature,
+  RS256/ES256 only, `iss`, `aud`, `exp`).
 - No rate limiting: the UI is on the tailnet and Authelia regulates login attempts.
 - No audit log: the service logs one line per login, device added, renamed or revoked, and
   collection created, changed or deleted, with the user and the ID (never a token).
@@ -369,7 +370,8 @@ Routes (all under `/web/`, all but the first three need a session):
   once the first start of this release has seeded them (two deployments, or one if the builder
   checks the seed on the dev stack; the seed is idempotent either way). The `device-add` comment
   points at the web UI first.
-- **Caddy**: a tailnet-only vhost for the UI *(designer's call: the UI is used a few times a month,
+- **Caddy**: a tailnet-only vhost for the UI *(controller's ruling, confirming the designer's
+  proposal: the UI is used a few times a month,
   from home; going public later is a Caddy change, since authentication is in the app)*:
 
   ```
@@ -397,12 +399,14 @@ Routes (all under `/web/`, all but the first three need a session):
   deletion scoped by user, `TouchDevice`.
 - **Configuration**: `login` read and unique, `web` section validated (absolute https `url`, issuer,
   client ID and secret file required together), libraries rejected by the same rules.
-- **Web adapter**, with `httptest`: a fake OIDC provider (`httptest.Server` serving discovery and a
-  token endpoint that returns an unsigned ID token with chosen claims). Login succeeds; wrong `state`,
-  wrong `nonce`, wrong `aud`/`iss`, expired token and unknown username all fail without a session.
-  Every authenticated route redirects or refuses without a session; a cross-origin POST
-  (`Sec-Fetch-Site: cross-site`) is refused; another user's device or collection is 404; the token
-  page has `no-store`; forms re-render with errors and 422.
+- **Web adapter**, with `httptest`: a fake OIDC provider (`httptest.Server` serving discovery, a
+  JWKS and a token endpoint that returns an ID token signed with a key generated in the test). Login
+  succeeds; wrong `state`, wrong `nonce`, wrong `aud`/`iss`, expired token, bad signature, `alg:
+  none` and unknown username all fail without a session. These test reader-hub's use of go-oidc
+  (configuration, nonce, the user mapping), not go-oidc itself. Every authenticated route redirects
+  or refuses without a session; a cross-origin POST (`Sec-Fetch-Site: cross-site`) is refused;
+  another user's device or collection is 404; the token page has `no-store`; forms re-render with
+  errors and 422.
 - **End to end** (`cmd/reader-hub/e2e_test.go`, with the fake OIDC provider): log in, create a
   collection, a device syncs and sees it with its ranks; delete it, the next manifest no longer lists
   its documents; add a device on the web, its token syncs; revoke it, its next sync gets 401.
@@ -410,13 +414,58 @@ Routes (all under `/web/`, all but the first three need a session):
   left to the builder.
 - reader-kobo: no change, no test.
 
+## Next slice: device pairing flow
+
+Evaluated for this slice and deferred *(controller's ruling)*: the server side is bounded, but it is
+useless until reader-kobo (and later the CrossPoint fork) implements its half, so server and client
+are built and tested together, as their own slice.
+
+**What Authelia offers.** srv-1 runs Authelia **4.39.20**, which implements the RFC 8628 device
+authorization grant (verified in its source: grant type `urn:ietf:params:oauth:grant-type:device_code`
+accepted for clients, a device authorization endpoint, a device-code consent page, `device_code`
+lifespan 10 minutes by default).
+
+**Option A, Authelia's device grant.** A second, public OIDC client (`reader-hub-device`, no secret,
+`grant_types` device code only). The Kobo posts `client_id` and `scope=openid profile` to Authelia's
+device authorization endpoint, shows `user_code` and `verification_uri` (or a QR code of
+`verification_uri_complete`), and polls Authelia's token endpoint (honouring `interval` and
+`slow_down`) until the user approves on Authelia. It then sends the ID token to a new reader-hub
+route, `POST /api/v1/devices` with its name and client type; reader-hub verifies the token with
+go-oidc (audience `reader-hub-device`), maps `preferred_username` to a user as the web login does,
+and answers with a device token from `ManageService.AddDevice`. The device then forgets the ID
+token. Cost: the device talks to a second server (the public `auth.srv-1.augendre.info`), parses
+OIDC discovery and token responses, and the approval page is Authelia's (it cannot show the device's
+name or client type, only the client's).
+
+**Option B, the same flow served by reader-hub** (RFC 8628's shape, reader-hub as the authorization
+server). The Kobo posts its name and client type to `POST /api/v1/pairings` and gets `device_code`,
+`user_code` (8 characters from an unambiguous alphabet), `verification_uri`
+(`https://reader-hub.srv-1.augendre.info/web/pair`), `expires_in` (10 minutes) and `interval`. The
+user opens `/web/pair` (logged in through this slice's OIDC login), types the code, sees the device's
+name and client type, and approves. The Kobo polls `POST /api/v1/pairings/token` with the
+`device_code` and gets `authorization_pending` until then, then its device token, once. Server cost:
+one table (`pairings`: hashed device code, user code, name, client type, user once approved, expiry),
+two public API routes, one web page and a little domain logic around `AddDevice`. Client cost: two
+JSON calls to the server it already talks to.
+
+**Recommendation for that slice: B** *(designer's call, for Gabriel to confirm)*. The device only
+ever talks to reader-hub, needs no OIDC code, and the approval page can show what is being paired;
+the user still authenticates through Authelia, via the web login. A gives Authelia's audit of the
+approval, which nothing here needs. In both, the user code is short-lived, single-use and
+rate-limited per device code, and `/api/v1/pairings` needs a per-IP rate limit since it is public.
+
+**Kobo client work (either option)**: a "Pair with reader-hub" action in the settings, a screen with
+the code and URL, a background poll that stops on success, expiry or cancel, and the token written to
+`Settings.toml` (or the client's own state) in place of the hand-copied one.
+
 ## Left to the builder
 
 - Template layout, CSS, exact French wording (beyond the messages quoted above).
 - Whether migration v3 runs as one multi-statement string or several entries (one version either way).
 - Exact claims-policy syntax for the Authelia version on srv-1, or the userinfo fallback if claims
   policies are not available.
-- Discovery caching details and HTTP timeouts towards Authelia.
+- HTTP timeouts towards Authelia (the `http.Client` handed to go-oidc and `x/oauth2` through the
+  context).
 - How the dev stack could run the UI (a tiny fake provider in `stack.py`, or none).
 - The plan: slice into tasks (schema and store, domain service, configuration and seeding, OIDC and
   sessions, device pages, collection pages, e2e, nixos-config), on the model of the existing plans.

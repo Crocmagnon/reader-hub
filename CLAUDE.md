@@ -28,7 +28,10 @@ integration tests): `dev/stack/README.md`.
   types.
 - Domain types are strongly typed so that invalid states do not compile where possible: named
   types for identifiers, structs with unexported fields that only a validating constructor builds.
-- SQLite through `modernc.org/sqlite` only (no cgo); no other third-party dependency.
+- SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency, with one
+  exception: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2` for the web UI's OIDC login
+  (with go-oidc's `go-jose`), because login security belongs to mature, reviewed code rather than a
+  reimplementation.
 
 ## Design
 
