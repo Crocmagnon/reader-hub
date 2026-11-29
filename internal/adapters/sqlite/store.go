@@ -16,8 +16,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// schema is the v1 baseline. It never changes: later versions are migrations.
+//
 //go:embed schema.sql
 var schema string
+
+// migrations[i] takes the database from version i+1 to i+2. Append only.
+var migrations = []string{
+	/* v2 */ "ALTER TABLE libraries ADD COLUMN max_count INTEGER NOT NULL DEFAULT 0",
+}
 
 // Several processes write the database: transactions take the write lock when
 // they begin (_txlock=immediate) and wait up to 5 s for it.
@@ -35,22 +42,42 @@ type Store struct {
 	q  querier
 }
 
-// Open opens (creating if needed) the database at path and applies the schema.
+// Open opens (creating if needed) the database at path, applies the v1 baseline
+// and then the migrations it lacks, in one transaction.
 func Open(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path+params)
 	if err != nil {
 		return nil, err
 	}
 	s := &Store{db: db, q: db}
-	err = s.WithTx(context.Background(), func(tx *Store) error {
-		_, err := tx.q.ExecContext(context.Background(), schema)
-		return err
-	})
-	if err != nil {
+	if err := s.WithTx(context.Background(), migrate); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	return s, nil
+}
+
+func migrate(tx *Store) error {
+	ctx := context.Background()
+	if _, err := tx.q.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	var v int
+	if err := tx.q.QueryRowContext(ctx, `SELECT version FROM schema_version`).Scan(&v); err != nil {
+		return err
+	}
+	if latest := 1 + len(migrations); v > latest {
+		return fmt.Errorf("database schema version %d is newer than this binary (%d)", v, latest)
+	}
+	for i := v - 1; i < len(migrations); i++ {
+		if _, err := tx.q.ExecContext(ctx, migrations[i]); err != nil {
+			return fmt.Errorf("migration to version %d: %w", i+2, err)
+		}
+		if _, err := tx.q.ExecContext(ctx, `UPDATE schema_version SET version = ?`, i+2); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -120,7 +147,7 @@ func (s *Store) PutUser(ctx context.Context, user reading.UserID, oidcSubject st
 }
 
 func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Library, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT id, name, sources, labels, status, sort
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, sources, labels, status, sort, max_count
 		FROM libraries WHERE user_id = ? ORDER BY position`, user)
 	if err != nil {
 		return nil, err
@@ -130,7 +157,7 @@ func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Libra
 	for rows.Next() {
 		var l hub.Library
 		var sources, labels, sort string
-		if err := rows.Scan(&l.ID, &l.Name, &sources, &labels, &l.Status, &sort); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &sources, &labels, &l.Status, &sort, &l.Max); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(sources), &l.Sources),
@@ -149,8 +176,8 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 		}
 		for i, l := range libs {
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO libraries
-				(user_id, id, position, name, sources, labels, status, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-				user, l.ID, i, l.Name, toJSON(l.Sources), toJSON(l.Labels), l.Status, toJSON(l.Sort)); err != nil {
+				(user_id, id, position, name, sources, labels, status, sort, max_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				user, l.ID, i, l.Name, toJSON(l.Sources), toJSON(l.Labels), l.Status, toJSON(l.Sort), l.Max); err != nil {
 				return err
 			}
 		}

@@ -2,10 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,7 +81,7 @@ func TestStore_Pragmas(t *testing.T) {
 		}
 	}
 	var v int
-	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 1 {
+	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 2 {
 		t.Fatalf("schema_version = %d, %v", v, err)
 	}
 }
@@ -399,5 +401,67 @@ func TestStore_TxPanicReleasesLock(t *testing.T) {
 	}
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("second transaction waited %v for the lock", d)
+	}
+}
+
+// TestStore_MigratesV1 starts from a database built by the v1 baseline, as on srv-1.
+func TestStore_MigratesV1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO libraries (user_id, id, position, name, sources, labels, status, sort)
+		VALUES ('a', 'l', 0, 'L', '["readeck"]', '[]', 1, '[]')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second open finds version 2 and does nothing
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 2 {
+			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		want := []hub.Library{{ID: "l", Name: "L", Sources: []string{"readeck"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
+		if got := get(s.Libraries(t.Context(), "a")).must(t); !reflect.DeepEqual(got, want) {
+			t.Fatalf("libraries: got %+v, want %+v", got, want)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStore_RefusesNewerSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s := open(t, path)
+	if _, err := s.db.Exec("UPDATE schema_version SET version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "newer than this binary") {
+		t.Fatalf("err = %v, want a newer schema error", err)
+	}
+}
+
+func TestStore_LibraryMaxRoundTrip(t *testing.T) {
+	s := newStore(t)
+	libs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Max: 50}}
+	if err := s.PutLibraries(t.Context(), "a", libs); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(s.Libraries(t.Context(), "a")).must(t); !reflect.DeepEqual(got, libs) {
+		t.Fatalf("libraries: got %+v, want %+v", got, libs)
 	}
 }
