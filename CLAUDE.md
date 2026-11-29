@@ -12,7 +12,8 @@ nix build   # only sees git-tracked files: `git add` new files first
 
 The Go version comes from `go.mod` (mise reads it); do not pin it in `mise.toml`.
 
-Local stack (real Readeck and reader-hub, for clients' integration tests): `dev/stack/README.md`.
+Local stack (real Readeck, Miniflux with PostgreSQL in Docker, and reader-hub, for clients'
+integration tests): `dev/stack/README.md`.
 
 ## Layout
 
@@ -31,5 +32,6 @@ Local stack (real Readeck and reader-hub, for clients' integration tests): `dev/
 
 ## Design
 
-`docs/superpowers/specs/2026-11-28-reader-hub-design.md` (spec) and
-`docs/superpowers/plans/2026-11-29-first-slice-readeck.md` (plan of the first slice).
+`docs/superpowers/specs/2026-11-28-reader-hub-design.md` (spec),
+`docs/superpowers/plans/2026-11-29-first-slice-readeck.md` (plan of the first slice) and
+`docs/superpowers/plans/2026-11-30-slice-2-miniflux.md` (plan of the second slice).
