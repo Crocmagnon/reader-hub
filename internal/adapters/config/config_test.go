@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
@@ -42,27 +41,15 @@ func TestConfig_Load(t *testing.T) {
 	}
 }
 
-func TestConfig_DuplicateLibraryID(t *testing.T) {
-	_, err := Load(write(t, `{"state_dir":"/s","users":[{"id":"a","readeck":{"url":"http://r","token_file":"t"},"libraries":[
-		{"id":"readeck","name":"One","sources":["readeck"]},
-		{"id":"readeck","name":"Two","sources":["readeck"]}]}]}`))
-	if err == nil || !strings.Contains(err.Error(), "readeck") {
-		t.Errorf("err = %v, want a duplicate library error", err)
-	}
-}
-
 func TestConfig_Invalid(t *testing.T) {
 	for name, content := range map[string]string{
 		"duplicate user":      `{"state_dir":"/s","users":[{"id":"a"},{"id":"a"}]}`,
 		"no state_dir":        `{"users":[{"id":"a"}]}`,
-		"bad status":          `{"state_dir":"/s","users":[{"id":"a","libraries":[{"id":"l","status":"done"}]}]}`,
-		"bad sort":            `{"state_dir":"/s","users":[{"id":"a","libraries":[{"id":"l","sort":[{"field":"size"}]}]}]}`,
 		"unknown field":       `{"state_dir":"/s","user":[]}`,
 		"miniflux no url":     `{"state_dir":"/s","users":[{"id":"a","miniflux":{"token_file":"t"}}]}`,
 		"miniflux no token":   `{"state_dir":"/s","users":[{"id":"a","miniflux":{"url":"http://m"}}]}`,
 		"relative public_url": `{"state_dir":"/s","users":[{"id":"a","miniflux":{"url":"http://m","token_file":"t","public_url":"reader"}}]}`,
 		"ftp public_url":      `{"state_dir":"/s","users":[{"id":"a","miniflux":{"url":"http://m","token_file":"t","public_url":"ftp://reader"}}]}`,
-		"negative max_count":  `{"state_dir":"/s","users":[{"id":"a","libraries":[{"id":"l","max_count":-1}]}]}`,
 	} {
 		if _, err := Load(write(t, content)); err == nil {
 			t.Errorf("%s: no error", name)
@@ -100,10 +87,69 @@ func TestConfig_MaxCount(t *testing.T) {
 	}
 }
 
-func TestConfig_LibrarySourceNotConfigured(t *testing.T) {
-	_, err := Load(write(t, `{"state_dir":"/s","users":[{"id":"a","readeck":{"url":"http://r","token_file":"t"},
-		"libraries":[{"id":"flux","sources":["miniflux"]}]}]}`))
-	if err == nil || err.Error() != `library flux: source "miniflux" not configured for user a` {
-		t.Errorf("err = %v, want a source not configured error", err)
+func TestConfig_LibrariesNotValidated(t *testing.T) {
+	cfg, err := Load(write(t, `{"state_dir":"/s","users":[{"id":"a","readeck":{"url":"http://r","token_file":"t"},"libraries":[
+		{"id":"x","sources":["readeck"]},
+		{"id":"x","sources":["miniflux"],"max_count":-1,"status":"bogus","sort":[{"field":"author"}]}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	libs := cfg.Users[0].Libraries
+	if len(libs) != 2 || libs[1].Status != hub.StatusFilter(-1) || libs[1].Sort[0].Field != hub.SortField("author") ||
+		libs[1].Max != -1 || libs[1].Sources[0] != "miniflux" {
+		t.Errorf("libraries = %+v", libs)
+	}
+	if got := cfg.Users[0].Sources(); len(got) != 1 || got[0] != "readeck" {
+		t.Errorf("sources = %v", got)
+	}
+}
+
+func TestConfig_Login(t *testing.T) {
+	cfg, err := Load(write(t, `{"state_dir":"/s","users":[{"id":"a","login":"alice"},{"id":"b"}]}`))
+	if err != nil || cfg.Users[0].Login != "alice" || cfg.Users[1].Login != "" {
+		t.Fatalf("cfg = %+v, err = %v", cfg, err)
+	}
+	_, err = Load(write(t, `{"state_dir":"/s","users":[{"id":"a","login":"x"},{"id":"b","login":"x"}]}`))
+	if err == nil || err.Error() != `login "x" used by users a and b` {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func webJSON(url, deviceURL, clientID, issuer, secret string) string {
+	return `{"state_dir":"/s","web":{"url":"` + url + `","device_url":"` + deviceURL + `","oidc":{"issuer":"` + issuer +
+		`","client_id":"` + clientID + `","client_secret_file":"` + secret + `"}}}`
+}
+
+func TestConfig_Web(t *testing.T) {
+	t.Setenv("CREDENTIALS_DIRECTORY", "/creds")
+	cfg, err := Load(write(t, webJSON("https://h", "https://d:8443", "id", "https://auth/path", "secret")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Web{URL: "https://h", DeviceURL: "https://d:8443", Issuer: "https://auth/path", ClientID: "id",
+		ClientSecretFile: "/creds/secret"}
+	if cfg.Web == nil || *cfg.Web != want {
+		t.Errorf("web = %+v, want %+v", cfg.Web, want)
+	}
+	cfg, err = Load(write(t, webJSON("https://h", "https://d", "id", "https://auth", "/abs/none")))
+	if err != nil || cfg.Web.ClientSecretFile != "/abs/none" {
+		t.Errorf("abs: %+v, %v", cfg.Web, err)
+	}
+	if cfg, err = Load(write(t, `{"state_dir":"/s"}`)); err != nil || cfg.Web != nil {
+		t.Errorf("absent: %+v, %v", cfg.Web, err)
+	}
+	for _, bad := range []string{"https://h/", "https://h/web", "https://h?x=1", "https://h#f", "http://h", "https://"} {
+		if _, err := Load(write(t, webJSON(bad, "https://d", "id", "https://auth", "s"))); err == nil {
+			t.Errorf("url %q accepted", bad)
+		}
+		if _, err := Load(write(t, webJSON("https://h", bad, "id", "https://auth", "s"))); err == nil {
+			t.Errorf("device_url %q accepted", bad)
+		}
+	}
+	if _, err := Load(write(t, webJSON("https://h", "https://d", "", "https://auth", "s"))); err == nil {
+		t.Error("missing client_id accepted")
+	}
+	if _, err := Load(write(t, webJSON("https://h", "https://d", "id", "http://auth", "s"))); err == nil {
+		t.Error("http issuer accepted")
 	}
 }

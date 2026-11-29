@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -20,13 +21,33 @@ type Config struct {
 	Listen   string
 	StateDir string
 	Users    []User
+	Web      *Web // nil: no web UI configured
+}
+
+// Web is the web UI's section. URL and DeviceURL are https origins, Issuer an
+// https URL; ClientSecretFile resolves like token_file and is never read by Load.
+type Web struct {
+	URL, DeviceURL, Issuer, ClientID, ClientSecretFile string
 }
 
 type User struct {
 	ID        reading.UserID
+	Login     string    // the Authelia login; empty: no web access
 	Readeck   *Readeck  // nil: the user has no Readeck
 	Miniflux  *Miniflux // nil: the user has no Miniflux
 	Libraries []hub.Library
+}
+
+// Sources returns the names of the user's configured sources.
+func (u User) Sources() []string {
+	var s []string
+	if u.Readeck != nil {
+		s = append(s, "readeck")
+	}
+	if u.Miniflux != nil {
+		s = append(s, "miniflux")
+	}
+	return s
 }
 
 type Readeck struct {
@@ -51,8 +72,18 @@ type source struct {
 type file struct {
 	Listen   string `json:"listen"`
 	StateDir string `json:"state_dir"`
-	Users    []struct {
+	Web      *struct {
+		URL       string `json:"url"`
+		DeviceURL string `json:"device_url"`
+		OIDC      struct {
+			Issuer           string `json:"issuer"`
+			ClientID         string `json:"client_id"`
+			ClientSecretFile string `json:"client_secret_file"`
+		} `json:"oidc"`
+	} `json:"web"`
+	Users []struct {
 		ID       string  `json:"id"`
+		Login    string  `json:"login"`
 		Readeck  *source `json:"readeck"`
 		Miniflux *struct {
 			source
@@ -75,7 +106,10 @@ type file struct {
 
 var statuses = map[string]hub.StatusFilter{"": hub.Any, "any": hub.Any, "not_read": hub.NotRead}
 
-// Load reads and validates the configuration at path. A relative token_file
+// unknownStatus is what an unrecognised status decodes to; hub.ValidateLibraries rejects it.
+const unknownStatus = hub.StatusFilter(-1)
+
+// Load reads and validates the configuration (libraries excepted: see hub.ValidateLibraries) at path. A relative token_file
 // resolves against $CREDENTIALS_DIRECTORY (systemd LoadCredential).
 func Load(path string) (Config, error) {
 	raw, err := os.ReadFile(path)
@@ -95,21 +129,33 @@ func Load(path string) (Config, error) {
 	if cfg.Listen == "" {
 		cfg.Listen = defaultListen
 	}
+	if w := f.Web; w != nil {
+		web, err := parseWeb(w.URL, w.DeviceURL, w.OIDC.Issuer, w.OIDC.ClientID, w.OIDC.ClientSecretFile)
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.Web = &web
+	}
 	users := map[string]bool{}
+	logins := map[string]string{}
 	for _, fu := range f.Users {
 		if fu.ID == "" || users[fu.ID] {
 			return Config{}, fmt.Errorf("user ID %q: empty or duplicate", fu.ID)
 		}
 		users[fu.ID] = true
-		u := User{ID: reading.UserID(fu.ID)}
-		configured := map[string]bool{}
+		if fu.Login != "" {
+			if other, ok := logins[fu.Login]; ok {
+				return Config{}, fmt.Errorf("login %q used by users %s and %s", fu.Login, other, fu.ID)
+			}
+			logins[fu.Login] = fu.ID
+		}
+		u := User{ID: reading.UserID(fu.ID), Login: fu.Login}
 		if r := fu.Readeck; r != nil {
 			tf, err := r.tokenFile(fu.ID, "readeck")
 			if err != nil {
 				return Config{}, err
 			}
 			u.Readeck = &Readeck{URL: r.URL, TokenFile: tf}
-			configured["readeck"] = true
 		}
 		if m := fu.Miniflux; m != nil {
 			tf, err := m.tokenFile(fu.ID, "miniflux")
@@ -122,34 +168,16 @@ func Load(path string) (Config, error) {
 				}
 			}
 			u.Miniflux = &Miniflux{URL: m.URL, TokenFile: tf, PublicURL: m.PublicURL}
-			configured["miniflux"] = true
 		}
-		libs := map[string]bool{}
 		for _, fl := range fu.Libraries {
-			if fl.ID == "" || libs[fl.ID] {
-				return Config{}, fmt.Errorf("user %s: library ID %q: empty or duplicate", fu.ID, fl.ID)
-			}
-			libs[fl.ID] = true
 			status, ok := statuses[fl.Status]
 			if !ok {
-				return Config{}, fmt.Errorf("library %s: unknown status %q", fl.ID, fl.Status)
-			}
-			if fl.MaxCount < 0 {
-				return Config{}, fmt.Errorf("library %s: max_count %d is negative", fl.ID, fl.MaxCount)
-			}
-			for _, src := range fl.Sources {
-				if !configured[src] {
-					return Config{}, fmt.Errorf("library %s: source %q not configured for user %s", fl.ID, src, fu.ID)
-				}
+				status = unknownStatus
 			}
 			lib := hub.Library{ID: hub.LibraryID(fl.ID), Name: fl.Name, Sources: fl.Sources, Labels: fl.Labels,
 				Status: status, Max: fl.MaxCount}
 			for _, s := range fl.Sort {
-				field := hub.SortField(s.Field)
-				if field != hub.SortAdded && field != hub.SortTitle {
-					return Config{}, fmt.Errorf("library %s: unknown sort field %q", fl.ID, s.Field)
-				}
-				lib.Sort = append(lib.Sort, hub.SortKey{Field: field, Desc: s.Desc})
+				lib.Sort = append(lib.Sort, hub.SortKey{Field: hub.SortField(s.Field), Desc: s.Desc})
 			}
 			u.Libraries = append(u.Libraries, lib)
 		}
@@ -158,14 +186,42 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// tokenFile checks that both fields are set and resolves a relative token_file
-// against $CREDENTIALS_DIRECTORY.
+// tokenFile checks that both fields are set and resolves token_file.
 func (s source) tokenFile(user, name string) (string, error) {
 	if s.URL == "" || s.TokenFile == "" {
 		return "", fmt.Errorf("user %s: %s needs url and token_file", user, name)
 	}
-	if filepath.IsAbs(s.TokenFile) {
-		return s.TokenFile, nil
+	return credentialFile(s.TokenFile), nil
+}
+
+// credentialFile resolves a relative path against $CREDENTIALS_DIRECTORY.
+func credentialFile(path string) string {
+	if filepath.IsAbs(path) {
+		return path
 	}
-	return filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), s.TokenFile), nil
+	return filepath.Join(os.Getenv("CREDENTIALS_DIRECTORY"), path)
+}
+
+func parseWeb(rawURL, deviceURL, issuer, clientID, secretFile string) (Web, error) {
+	if clientID == "" || secretFile == "" {
+		return Web{}, errors.New("web: oidc.client_id and oidc.client_secret_file are required")
+	}
+	if !isOrigin(rawURL) {
+		return Web{}, fmt.Errorf("web.url %q is not an https origin", rawURL)
+	}
+	if !isOrigin(deviceURL) {
+		return Web{}, fmt.Errorf("web.device_url %q is not an https origin", deviceURL)
+	}
+	if u, err := url.Parse(issuer); err != nil || u.Scheme != "https" || u.Host == "" {
+		return Web{}, fmt.Errorf("web.oidc.issuer %q is not an https URL", issuer)
+	}
+	return Web{URL: rawURL, DeviceURL: deviceURL, Issuer: issuer, ClientID: clientID,
+		ClientSecretFile: credentialFile(secretFile)}, nil
+}
+
+// isOrigin reports whether s is an https scheme://host[:port] with nothing else.
+func isOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.Path == "" && u.RawQuery == "" &&
+		u.Fragment == "" && u.Opaque == "" && u.User == nil && !strings.Contains(s, "?") && !strings.Contains(s, "#")
 }
