@@ -37,10 +37,10 @@ commands:
 The configuration file is read from $READER_HUB_CONFIG.
 `
 
-const (
-	readeckTimeout = 30 * time.Second
-	cycleTimeout   = 50 * time.Second // the poll timer fires every minute
-)
+// readeckTimeout bounds each request to Readeck. A cycle has no overall
+// deadline: the timer starts a oneshot, which never overlaps itself, and a first
+// import of hundreds of bookmarks takes longer than the timer's period.
+const readeckTimeout = 30 * time.Second
 
 var log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 
@@ -179,8 +179,6 @@ func cycle(ctx context.Context, poller *hub.Poller, hc *http.Client, u config.Us
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, cycleTimeout)
-	defer cancel()
 	return poller.Cycle(ctx, u.ID, readeck.New(u.Readeck.URL, strings.TrimSpace(string(token)), hc))
 }
 

@@ -598,3 +598,18 @@ func TestE2E_OfflineDeviceVsReadeckWeb(t *testing.T) {
 		t.Fatalf("state = %v, %v; want read", st.Status(), err)
 	}
 }
+
+func TestE2E_FirstImportOfManyBookmarks(t *testing.T) {
+	e := newEnv(t)
+	for i := range 300 {
+		e.rd.add(fmt.Sprint("b", i), "Title", epub(fmt.Sprint(i)))
+	}
+	e.poll()
+	cur, retry, err := e.app.store.Cursor(t.Context(), e2eUser, "readeck")
+	if err != nil || !cur.Equal(e.rd.now) || len(retry) != 0 {
+		t.Fatalf("cursor = %v, retry %v, %v; want %v and no retry", cur, retry, err, e.rd.now)
+	}
+	if n := len(e.kobo.sync().Documents); n != 300 {
+		t.Fatalf("%d documents, want 300", n)
+	}
+}

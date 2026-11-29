@@ -84,10 +84,12 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 		}
 	}
 	// The cursor always moves on: a record that keeps failing is retried by ID,
-	// without holding back the window.
+	// without holding back the window. Written even if ctx ended meanwhile, so
+	// the records already reconciled are not fetched again.
 	slices.Sort(failedIDs)
 	failedIDs = slices.Compact(failedIDs)
-	err = p.tx(ctx, func(tx PollerStore) error { return tx.PutCursor(ctx, user, src.Name(), latest, failedIDs) })
+	cursorCtx := context.WithoutCancel(ctx)
+	err = p.tx(cursorCtx, func(tx PollerStore) error { return tx.PutCursor(cursorCtx, user, src.Name(), latest, failedIDs) })
 	if err != nil {
 		errs = append(errs, err)
 	}

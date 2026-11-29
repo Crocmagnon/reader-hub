@@ -93,7 +93,10 @@ func (d *fakeData) clone() *fakeData {
 
 // tx returns the SyncTx of the fake.
 func (f *fakeStore) tx() SyncTx {
-	return func(_ context.Context, fn func(SyncStore) error) error {
+	return func(ctx context.Context, fn func(SyncStore) error) error {
+		if err := ctx.Err(); err != nil {
+			return err // like sql.DB.BeginTx
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		tx := &fakeStore{mu: &sync.Mutex{}, data: f.data.clone()}

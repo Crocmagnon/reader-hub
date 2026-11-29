@@ -394,3 +394,44 @@ func TestPoller_EchoStable(t *testing.T) {
 		t.Fatalf("pushes %v, pending %v", src.pushes, pending(t, store, "alice"))
 	}
 }
+
+// expiringSource ends the cycle's context after n items, like a deadline would.
+type expiringSource struct {
+	*fakeSource
+	n      int
+	cancel context.CancelFunc
+}
+
+func (s *expiringSource) Item(ctx context.Context, id string) (Item, error) {
+	if s.n == 0 {
+		s.cancel()
+	}
+	s.n--
+	if err := ctx.Err(); err != nil {
+		return Item{}, err
+	}
+	return s.fakeSource.Item(ctx, id)
+}
+
+func TestPoller_CursorStoredWhenContextEnds(t *testing.T) {
+	store, src, p := pollerFixture()
+	for i := range 10 {
+		src.set(fmt.Sprint(i), bookmark{})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := p.Cycle(ctx, "alice", &expiringSource{fakeSource: src, n: 4, cancel: cancel}); err == nil {
+		t.Fatal("no error")
+	}
+	cur, retry := cursorOf(t, store)
+	if !cur.Equal(src.clock) || !slices.Equal(retry, []string{"4", "5", "6", "7", "8", "9"}) {
+		t.Fatalf("cursor %v, retry %v", cur, retry)
+	}
+	cycle(t, p, src) // the next cycle catches up by ID
+	if docs, _ := store.Documents(t.Context(), "alice"); len(docs) != 10 {
+		t.Fatalf("%d documents", len(docs))
+	}
+	if _, retry := cursorOf(t, store); len(retry) != 0 {
+		t.Fatalf("retry %v", retry)
+	}
+}
