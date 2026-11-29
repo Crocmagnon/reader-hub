@@ -12,6 +12,8 @@ nix build   # only sees git-tracked files: `git add` new files first
 
 The Go version comes from `go.mod` (mise reads it); do not pin it in `mise.toml`.
 
+Local stack (real Readeck and reader-hub, for clients' integration tests): `dev/stack/README.md`.
+
 ## Layout
 
 - `cmd/reader-hub/`: the entry point. It reads the configuration, builds the adapters and hands

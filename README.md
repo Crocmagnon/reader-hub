@@ -14,3 +14,5 @@ mise run build   # also: mise run test, mise run lint
 ```
 
 The Go version is read from `go.mod`. Commits run lint and tests through prek.
+
+Local stack (real Readeck and reader-hub, for clients' integration tests): `dev/stack/README.md`.
