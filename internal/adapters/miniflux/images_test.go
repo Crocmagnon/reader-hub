@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,4 +132,50 @@ func TestFetchImage_SizeAndType(t *testing.T) {
 			t.Errorf("%s: got %d bytes, %q, want an error", u, len(data), mt)
 		}
 	}
+}
+
+func TestRefuseLocal(t *testing.T) {
+	for _, ip := range []string{
+		"::ffff:127.0.0.1", "fe80::1%lo", "fd7a:115c:a1e0::1", "169.254.169.254", "0.0.0.0", "0.1.2.3", "::",
+		"224.0.0.1", "100.64.0.1", "64:ff9b::7f00:1", "2002:7f00:1::1",
+	} {
+		if err := refuseLocal("tcp", net.JoinHostPort(ip, "80"), nil); !errors.Is(err, errLocalAddress) {
+			t.Errorf("%s: err %v, want errLocalAddress", ip, err)
+		}
+	}
+	for _, ip := range []string{"1.1.1.1", "2606:4700:4700::1111"} {
+		if err := refuseLocal("tcp", net.JoinHostPort(ip, "80"), nil); err != nil {
+			t.Errorf("%s: %v", ip, err)
+		}
+	}
+}
+
+// The host's own public addresses and their on-link neighbours reach
+// services bound to 0.0.0.0/::.
+func TestRefuseLocal_InterfaceAddresses(t *testing.T) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip, _ := netip.AddrFromSlice(n.IP)
+		ip = ip.Unmap()
+		if !ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(refusedPrefixes, func(p netip.Prefix) bool { return p.Contains(ip) }) {
+			continue
+		}
+		for _, target := range []netip.Addr{ip, ip.Next()} {
+			if !n.Contains(target.AsSlice()) {
+				continue
+			}
+			if err := refuseLocal("tcp", netip.AddrPortFrom(target, 80).String(), nil); !errors.Is(err, errLocalAddress) {
+				t.Errorf("%s: err %v, want errLocalAddress", target, err)
+			}
+		}
+		return
+	}
+	t.Skip("no global non-private interface address")
 }

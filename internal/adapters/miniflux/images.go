@@ -19,8 +19,14 @@ const maxImageBytes = 2 << 20
 
 var errLocalAddress = errors.New("refusing to dial a local address")
 
-// cgnat is 100.64.0.0/10 (carrier-grade NAT, Tailscale).
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+// refusedPrefixes are refused outright: "this network", CGNAT (Tailscale),
+// NAT64 and 6to4, the last two because they can embed a local IPv4 address.
+var refusedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("2002::/16"),
+}
 
 // newImageFetcher fetches entry images from the Internet and from Miniflux at
 // apiURL, never from any other local address. Image URLs under publicURL
@@ -43,15 +49,14 @@ func newImageFetcher(timeout time.Duration, apiURL, publicURL string) func(ctx c
 		},
 	}
 	return func(ctx context.Context, rawURL string) ([]byte, string, error) {
-		rawURL = rewriteImageURL(rawURL, apiURL, publicURL)
-		u, err := url.Parse(rawURL)
+		u, err := url.Parse(rewriteImageURL(rawURL, apiURL, publicURL))
 		if err != nil {
 			return nil, "", err
 		}
 		if u.Scheme != "http" && u.Scheme != "https" {
-			return nil, "", fmt.Errorf("image %s: scheme %q not allowed", rawURL, u.Scheme)
+			return nil, "", fmt.Errorf("image %s: scheme %q not allowed", u.Redacted(), u.Scheme)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 		if err != nil {
 			return nil, "", err
 		}
@@ -61,20 +66,20 @@ func newImageFetcher(timeout time.Duration, apiURL, publicURL string) func(ctx c
 		}
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
-			return nil, "", fmt.Errorf("image %s: status %d", rawURL, resp.StatusCode)
+			return nil, "", fmt.Errorf("image %s: status %d", u.Redacted(), resp.StatusCode)
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
 		if err != nil {
 			return nil, "", err
 		}
 		if len(data) > maxImageBytes {
-			return nil, "", fmt.Errorf("image %s: larger than %d bytes", rawURL, maxImageBytes)
+			return nil, "", fmt.Errorf("image %s: larger than %d bytes", u.Redacted(), maxImageBytes)
 		}
 		switch mt := http.DetectContentType(data); mt {
 		case "image/jpeg", "image/png", "image/gif", "image/webp":
 			return data, mt, nil
 		default:
-			return nil, "", fmt.Errorf("image %s: media type %q not allowed", rawURL, mt)
+			return nil, "", fmt.Errorf("image %s: media type %q not allowed", u.Redacted(), mt)
 		}
 	}
 }
@@ -105,15 +110,32 @@ func allowedHostPort(apiURL string) string {
 	return net.JoinHostPort(u.Hostname(), port)
 }
 
+// refuseLocal refuses the IP being dialled when it is local: special ranges,
+// and the host's own addresses and on-link subnets, read at each dial because
+// IPv6 privacy addresses rotate. Those would reach services bound to 0.0.0.0/::.
 func refuseLocal(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return err
 	}
-	ip := ap.Addr().Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || cgnat.Contains(ip) || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+	ip := ap.Addr().Unmap().WithZone("")
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() || ip.IsMulticast() {
 		return fmt.Errorf("%w: %s", errLocalAddress, ip)
+	}
+	for _, p := range refusedPrefixes {
+		if p.Contains(ip) {
+			return fmt.Errorf("%w: %s", errLocalAddress, ip)
+		}
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return fmt.Errorf("%w: listing interface addresses: %w", errLocalAddress, err)
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.Contains(ip.AsSlice()) {
+			return fmt.Errorf("%w: %s is on a local network", errLocalAddress, ip)
+		}
 	}
 	return nil
 }
