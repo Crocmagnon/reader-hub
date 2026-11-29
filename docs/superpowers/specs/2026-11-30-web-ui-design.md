@@ -63,9 +63,12 @@ designs that page, and nothing of stage B.
   `github.com/go-jose/go-jose/v4`) as an explicit, documented exception *(Gabriel's decision)*: login
   security is a place for mature, widely reviewed code, not a reimplementation. `CLAUDE.md` says so;
   no other dependency comes with this slice, and `vendorHash` in `flake.nix` changes once, for them.
-- **Simple frontend** *(Gabriel's decision)*: server-rendered HTML with `html/template`; the CSS and
-  any other asset embedded in the Go binary with `embed`; no Node or any other frontend build stack,
-  no JavaScript framework. French UI strings, accessible forms.
+- **Simple frontend** *(Gabriel's decision)*: server-rendered HTML with `html/template` and CSS, no
+  Node or any other frontend build stack, no JavaScript framework. htmx and/or a pinch of vanilla
+  JavaScript are allowed where they add real value (a confirmation before revoking, an inline
+  update), never as a requirement: **every page works without JavaScript**. Every asset (CSS, and any
+  JS or vendored htmx file) is embedded in the Go binary with `embed`; no CDN, no build step. French
+  UI strings, accessible forms.
 - The database is at schema version 2 on srv-1: every change is a numbered migration
   (`internal/adapters/sqlite/store.go`, `migrations`), `schema.sql` stays the v1 baseline.
 - Deployment through nixos-config: Authelia client registration in `authelia.nix`, client secret as
@@ -298,7 +301,10 @@ nixos-config's `restartTriggers` gives).
 ### Web stack
 
 - Package `internal/adapters/web`: handlers, `html/template` templates and one CSS file, embedded
-  with `embed`. No JavaScript. Plain semantic HTML (`<main>`, `<nav>`, `<table>` with `<th scope>`,
+  with `embed`. **This slice uses no JavaScript** *(designer's call)*: each destructive action has
+  its own confirmation page, which works without JS and needs no `confirm()`, and no page gains
+  from inline updates at this size. htmx stays available under the constraint above if a later
+  page needs it (`script-src 'self'` already allows an embedded file). Plain semantic HTML (`<main>`, `<nav>`, `<table>` with `<th scope>`,
   `<label for>`, `<fieldset>`/`<legend>` for checkbox and radio groups), validation errors next to
   their field with `aria-invalid` and `aria-describedby`.
   Minimal CSS (a readable column, system font, visible focus), light and dark through
