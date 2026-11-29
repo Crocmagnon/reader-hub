@@ -204,6 +204,28 @@ func TestPoller_DeleteMarksDeleted(t *testing.T) {
 	}
 }
 
+func TestPoller_ReadableAgainAfterDelete(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{progress: 40})
+	cycle(t, p, src)
+	src.remove("1") // a spurious 404 would do the same
+	cycle(t, p, src)
+	src.set("1", bookmark{progress: 40})
+	cycle(t, p, src)
+	d, _, _ := store.Document(t.Context(), "alice", docID("1"))
+	if d.Deleted {
+		t.Fatal("still deleted")
+	}
+	if s := stateOf(t, store, "alice", docID("1")); s.Status() != reading.Reading || s.Position().Fraction() != 0.4 {
+		t.Fatalf("%v at %v", s.Status(), s.Position().Fraction())
+	}
+	docs, err := store.Documents(t.Context(), "alice")
+	must(t, err)
+	if members := Members(Library{Sources: []string{"src"}}, docs, nil); len(members) != 1 {
+		t.Fatalf("members %v", members)
+	}
+}
+
 func TestPoller_ArchiveInReadeckMarksRead(t *testing.T) {
 	store, src, p := pollerFixture()
 	src.set("1", bookmark{progress: 30})

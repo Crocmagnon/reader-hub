@@ -168,6 +168,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 			}
 			d = Document{ID: id, User: user, Source: src.Name(), UpstreamID: it.ID, AddedAt: it.Created, File: file, FileSize: size}
 		}
+		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
 		d.Authors, d.Labels = it.Authors, it.Labels
 		if err := tx.PutDocument(ctx, d); err != nil {
