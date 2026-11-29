@@ -1,0 +1,173 @@
+package httpapi
+
+import (
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+// The JSON the devices send and receive, converted to and from domain types.
+
+type syncRequest struct {
+	Updates []update          `json:"updates"`
+	Held    map[string]string `json:"held"` // document ID → file version
+}
+
+type update struct {
+	ID            string    `json:"id"`
+	DocumentID    string    `json:"document_id"`
+	Cycle         int       `json:"cycle"`       // exactly one of cycle
+	CycleToken    string    `json:"cycle_token"` // and cycle_token
+	Kind          string    `json:"kind"`
+	Position      *position `json:"position"` // set_position
+	NewCycleToken string    `json:"new_cycle_token"`
+	BaseRev       int64     `json:"base_rev"`
+	PrevWriteID   string    `json:"prev_write_id"`
+}
+
+type position struct {
+	Format      int     `json:"format"`
+	File        string  `json:"file"`
+	Spine       int     `json:"spine"`
+	Fraction    float64 `json:"fraction"`
+	Approximate bool    `json:"approximate"`
+}
+
+var kinds = map[string]reading.UpdateKind{
+	"set_position": reading.SetPosition,
+	"mark_read":    reading.MarkRead,
+	"mark_unread":  reading.MarkUnread,
+}
+
+func (r syncRequest) domain() hub.SyncRequest {
+	req := hub.SyncRequest{Held: map[reading.DocumentID]reading.FileVersion{}}
+	for doc, v := range r.Held {
+		req.Held[reading.DocumentID(doc)] = reading.FileVersion(v)
+	}
+	for _, u := range r.Updates {
+		req.Updates = append(req.Updates, u.domain())
+	}
+	return req
+}
+
+// domain converts u. A malformed update still reaches the domain, which marks
+// it applied without effect: an unknown kind, or a set_position without a valid
+// position, becomes the invalid zero kind.
+func (u update) domain() hub.DeviceUpdate {
+	du := hub.DeviceUpdate{
+		ID:            reading.UpdateID(u.ID),
+		DocumentID:    reading.DocumentID(u.DocumentID),
+		Cycle:         reading.CycleRef{Number: u.Cycle, Token: reading.CycleToken(u.CycleToken)},
+		Kind:          kinds[u.Kind],
+		NewCycleToken: reading.CycleToken(u.NewCycleToken),
+		BaseRev:       u.BaseRev,
+		PrevWriteID:   reading.UpdateID(u.PrevWriteID),
+	}
+	if du.Kind == reading.SetPosition {
+		var err error
+		if u.Position == nil {
+			du.Kind = 0
+		} else if du.Position, err = reading.NewPosition(u.Position.Format, reading.FileVersion(u.Position.File),
+			u.Position.Spine, u.Position.Fraction, u.Position.Approximate); err != nil {
+			du.Kind = 0
+		}
+	}
+	return du
+}
+
+// manifest's field order is the JSON key order: complete comes last, so a
+// truncated reply never contains it.
+type manifest struct {
+	Libraries []library                  `json:"libraries"`
+	Documents []document                 `json:"documents"`
+	Tokens    map[reading.CycleToken]int `json:"tokens"`
+	Count     int                        `json:"count"`
+	Complete  bool                       `json:"complete"`
+}
+
+type library struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Sources []string  `json:"sources"`
+	Labels  []string  `json:"labels"`
+	Status  string    `json:"status"`
+	Sort    []sortKey `json:"sort"`
+}
+
+type sortKey struct {
+	Field string `json:"field"`
+	Desc  bool   `json:"desc"`
+}
+
+type document struct {
+	ID          string         `json:"id"`
+	Source      string         `json:"source"`
+	Title       string         `json:"title"`
+	Site        string         `json:"site"`
+	Lang        string         `json:"lang"`
+	Description string         `json:"description"`
+	Authors     []string       `json:"authors"`
+	Labels      []string       `json:"labels"`
+	AddedAt     time.Time      `json:"added_at"`
+	File        string         `json:"file"`
+	FileSize    int64          `json:"file_size"`
+	State       state          `json:"state"`
+	Ranks       map[string]int `json:"ranks"` // library ID → rank
+}
+
+type state struct {
+	Cycle           int      `json:"cycle"`
+	Status          string   `json:"status"`
+	Position        position `json:"position"`
+	PositionRev     int64    `json:"position_rev"`
+	PositionWriteID string   `json:"position_write_id"`
+}
+
+var statusFilters = map[hub.StatusFilter]string{hub.Any: "any", hub.NotRead: "not_read"}
+
+// list keeps empty lists as [] rather than null.
+func list[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func toManifest(m hub.Manifest) manifest {
+	out := manifest{Libraries: []library{}, Documents: []document{}, Tokens: m.Tokens, Count: m.Count, Complete: m.Complete}
+	if out.Tokens == nil {
+		out.Tokens = map[reading.CycleToken]int{}
+	}
+	for _, l := range m.Libraries {
+		lib := library{ID: string(l.ID), Name: l.Name, Sources: list(l.Sources), Labels: list(l.Labels),
+			Status: statusFilters[l.Status], Sort: []sortKey{}}
+		for _, k := range l.Sort {
+			lib.Sort = append(lib.Sort, sortKey{Field: string(k.Field), Desc: k.Desc})
+		}
+		out.Libraries = append(out.Libraries, lib)
+	}
+	for _, md := range m.Documents {
+		d, s := md.Doc, md.State
+		p := s.Position()
+		doc := document{
+			ID: string(d.ID), Source: d.Source, Title: d.Title, Site: d.Site, Lang: d.Lang,
+			Description: d.Description, Authors: list(d.Authors), Labels: list(d.Labels),
+			AddedAt: d.AddedAt, File: string(d.File), FileSize: d.FileSize,
+			State: state{
+				Cycle:  s.Cycle(),
+				Status: s.Status().String(),
+				Position: position{Format: 1, File: string(p.File()), Spine: p.Spine(),
+					Fraction: p.Fraction(), Approximate: p.Approximate()},
+				PositionRev:     s.PositionRev(),
+				PositionWriteID: string(s.PositionWriteID()),
+			},
+			Ranks: map[string]int{},
+		}
+		for lib, rank := range md.Ranks {
+			doc.Ranks[string(lib)] = rank
+		}
+		out.Documents = append(out.Documents, doc)
+	}
+	return out
+}
