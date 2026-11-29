@@ -1,0 +1,296 @@
+package hub
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
+)
+
+// fakeStore is an in-memory Store. WithTx works on a copy that replaces the
+// data only when the callback succeeds; user-scoped methods only see the
+// records reachable from that user's documents and devices.
+type fakeStore struct {
+	mu   *sync.Mutex // held by WithTx, like SQLite's immediate transactions
+	data *fakeData
+}
+
+type fakeData struct {
+	users     map[reading.UserID]string
+	libraries map[reading.UserID][]Library
+	docs      map[reading.DocumentID]Document
+	states    map[reading.DocumentID]reading.State
+	tokens    map[reading.DocumentID]reading.Tokens
+	echoes    map[reading.DocumentID]upstream.Echo
+	outbound  map[reading.DocumentID]int64
+	seq       int64
+	applied   map[appliedKey]bool
+	devices   map[string]fakeDevice // by token hash
+	cursors   map[cursorKey]time.Time
+}
+
+type appliedKey struct {
+	device reading.DeviceID
+	id     reading.UpdateID
+}
+
+type cursorKey struct {
+	user   reading.UserID
+	source string
+}
+
+type fakeDevice struct {
+	user             reading.UserID
+	id               reading.DeviceID
+	name, clientType string
+}
+
+var _ Store = (*fakeStore)(nil)
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{mu: &sync.Mutex{}, data: &fakeData{
+		users:     map[reading.UserID]string{},
+		libraries: map[reading.UserID][]Library{},
+		docs:      map[reading.DocumentID]Document{},
+		states:    map[reading.DocumentID]reading.State{},
+		tokens:    map[reading.DocumentID]reading.Tokens{},
+		echoes:    map[reading.DocumentID]upstream.Echo{},
+		outbound:  map[reading.DocumentID]int64{},
+		applied:   map[appliedKey]bool{},
+		devices:   map[string]fakeDevice{},
+		cursors:   map[cursorKey]time.Time{},
+	}}
+}
+
+// clone copies every map; stored values are never mutated in place.
+func (d *fakeData) clone() *fakeData {
+	c := *d
+	c.users = maps.Clone(d.users)
+	c.libraries = maps.Clone(d.libraries)
+	c.docs = maps.Clone(d.docs)
+	c.states = maps.Clone(d.states)
+	c.tokens = maps.Clone(d.tokens)
+	c.echoes = maps.Clone(d.echoes)
+	c.outbound = maps.Clone(d.outbound)
+	c.applied = maps.Clone(d.applied)
+	c.devices = maps.Clone(d.devices)
+	c.cursors = maps.Clone(d.cursors)
+	return &c
+}
+
+func (f *fakeStore) WithTx(_ context.Context, fn func(Store) error) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tx := &fakeStore{mu: &sync.Mutex{}, data: f.data.clone()} // nested WithTx must not deadlock
+	if err := fn(tx); err != nil {
+		return err
+	}
+	f.data = tx.data
+	return nil
+}
+
+// owned reports whether doc exists and belongs to user.
+func (f *fakeStore) owned(user reading.UserID, doc reading.DocumentID) bool {
+	d, ok := f.data.docs[doc]
+	return ok && d.User == user
+}
+
+func (f *fakeStore) mustOwn(user reading.UserID, doc reading.DocumentID) error {
+	if !f.owned(user, doc) {
+		return fmt.Errorf("document %s of user %s: %w", doc, user, ErrNotFound)
+	}
+	return nil
+}
+
+func (f *fakeStore) PutUser(_ context.Context, user reading.UserID, oidcSubject string) error {
+	f.data.users[user] = oidcSubject
+	return nil
+}
+
+func (f *fakeStore) Libraries(_ context.Context, user reading.UserID) ([]Library, error) {
+	return slices.Clone(f.data.libraries[user]), nil
+}
+
+func (f *fakeStore) PutLibraries(_ context.Context, user reading.UserID, libs []Library) error {
+	f.data.libraries[user] = slices.Clone(libs)
+	return nil
+}
+
+func (f *fakeStore) Documents(_ context.Context, user reading.UserID) ([]Document, error) {
+	var out []Document
+	for _, d := range f.data.docs {
+		if d.User == user {
+			out = append(out, d)
+		}
+	}
+	slices.SortFunc(out, func(a, b Document) int { return cmp.Compare(a.ID, b.ID) })
+	return out, nil
+}
+
+func (f *fakeStore) Document(_ context.Context, user reading.UserID, id reading.DocumentID) (Document, bool, error) {
+	if !f.owned(user, id) {
+		return Document{}, false, nil
+	}
+	return f.data.docs[id], true, nil
+}
+
+func (f *fakeStore) PutDocument(_ context.Context, d Document) error {
+	if old, ok := f.data.docs[d.ID]; ok && old.User != d.User {
+		return fmt.Errorf("document %s belongs to another user", d.ID)
+	}
+	f.data.docs[d.ID] = d
+	return nil
+}
+
+func (f *fakeStore) State(_ context.Context, user reading.UserID, doc reading.DocumentID) (reading.State, error) {
+	if err := f.mustOwn(user, doc); err != nil {
+		return reading.State{}, err
+	}
+	s, ok := f.data.states[doc]
+	if !ok {
+		return reading.State{}, fmt.Errorf("state of %s: %w", doc, ErrNotFound)
+	}
+	return s, nil
+}
+
+func (f *fakeStore) PutState(_ context.Context, user reading.UserID, doc reading.DocumentID, s reading.State) error {
+	if err := f.mustOwn(user, doc); err != nil {
+		return err
+	}
+	f.data.states[doc] = s
+	return nil
+}
+
+func (f *fakeStore) Tokens(_ context.Context, user reading.UserID, doc reading.DocumentID) (reading.Tokens, error) {
+	if !f.owned(user, doc) {
+		return reading.Tokens{}, nil
+	}
+	return maps.Clone(f.data.tokens[doc]), nil
+}
+
+func (f *fakeStore) PutTokens(_ context.Context, user reading.UserID, doc reading.DocumentID, t reading.Tokens) error {
+	if err := f.mustOwn(user, doc); err != nil {
+		return err
+	}
+	f.data.tokens[doc] = maps.Clone(t)
+	return nil
+}
+
+func (f *fakeStore) UpdateApplied(_ context.Context, device reading.DeviceID, id reading.UpdateID) (bool, error) {
+	return f.data.applied[appliedKey{device, id}], nil
+}
+
+func (f *fakeStore) MarkUpdateApplied(_ context.Context, device reading.DeviceID, id reading.UpdateID) error {
+	f.data.applied[appliedKey{device, id}] = true
+	return nil
+}
+
+func (f *fakeStore) Echo(_ context.Context, user reading.UserID, doc reading.DocumentID) (upstream.Echo, error) {
+	if err := f.mustOwn(user, doc); err != nil {
+		return upstream.Echo{}, err
+	}
+	e, ok := f.data.echoes[doc]
+	if !ok {
+		return upstream.Echo{}, fmt.Errorf("echo of %s: %w", doc, ErrNotFound)
+	}
+	return e, nil
+}
+
+func (f *fakeStore) PutEcho(_ context.Context, user reading.UserID, doc reading.DocumentID, e upstream.Echo) error {
+	if err := f.mustOwn(user, doc); err != nil {
+		return err
+	}
+	f.data.echoes[doc] = e
+	return nil
+}
+
+func (f *fakeStore) QueueOutbound(_ context.Context, user reading.UserID, doc reading.DocumentID) error {
+	if err := f.mustOwn(user, doc); err != nil {
+		return err
+	}
+	f.data.seq++
+	f.data.outbound[doc] = f.data.seq
+	return nil
+}
+
+func (f *fakeStore) PendingOutbound(_ context.Context, user reading.UserID) ([]OutboundEntry, error) {
+	var out []OutboundEntry
+	for doc, seq := range f.data.outbound {
+		if f.owned(user, doc) {
+			out = append(out, OutboundEntry{Doc: doc, Seq: seq})
+		}
+	}
+	slices.SortFunc(out, func(a, b OutboundEntry) int { return cmp.Compare(a.Seq, b.Seq) })
+	return out, nil
+}
+
+func (f *fakeStore) DoneOutbound(_ context.Context, user reading.UserID, e OutboundEntry) error {
+	if f.owned(user, e.Doc) && f.data.outbound[e.Doc] == e.Seq {
+		delete(f.data.outbound, e.Doc)
+	}
+	return nil
+}
+
+func (f *fakeStore) DropOutbound(_ context.Context, user reading.UserID, doc reading.DocumentID) error {
+	if f.owned(user, doc) {
+		delete(f.data.outbound, doc)
+	}
+	return nil
+}
+
+func (f *fakeStore) DeviceUser(_ context.Context, tokenHash string) (reading.UserID, reading.DeviceID, error) {
+	d, ok := f.data.devices[tokenHash]
+	if !ok {
+		return "", "", ErrNotFound
+	}
+	return d.user, d.id, nil
+}
+
+func (f *fakeStore) PutDevice(_ context.Context, user reading.UserID, device reading.DeviceID, name, clientType, tokenHash string) error {
+	f.data.devices[tokenHash] = fakeDevice{user: user, id: device, name: name, clientType: clientType}
+	return nil
+}
+
+func (f *fakeStore) Cursor(_ context.Context, user reading.UserID, source string) (time.Time, error) {
+	return f.data.cursors[cursorKey{user, source}], nil
+}
+
+func (f *fakeStore) PutCursor(_ context.Context, user reading.UserID, source string, t time.Time) error {
+	f.data.cursors[cursorKey{user, source}] = t
+	return nil
+}
+
+// fakeFiles is an in-memory Files.
+type fakeFiles map[reading.FileVersion][]byte
+
+var _ Files = fakeFiles(nil)
+
+func (f fakeFiles) Put(r io.Reader) (reading.FileVersion, int64, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return "", 0, err
+	}
+	v := reading.FileVersion(fmt.Sprintf("v%d", len(f)+1))
+	f[v] = b
+	return v, int64(len(b)), nil
+}
+
+type nopCloser struct{ *bytes.Reader }
+
+func (nopCloser) Close() error { return nil }
+
+func (f fakeFiles) Open(v reading.FileVersion) (io.ReadSeekCloser, error) {
+	b, ok := f[v]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return nopCloser{bytes.NewReader(b)}, nil
+}

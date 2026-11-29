@@ -1,0 +1,186 @@
+package hub
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+// DeviceUpdate is a reading.Update queued by a device, for one document. Its
+// writer is always the device that sends it.
+type DeviceUpdate struct {
+	ID            reading.UpdateID
+	DocumentID    reading.DocumentID
+	Cycle         reading.CycleRef
+	Kind          reading.UpdateKind
+	Position      reading.Position
+	NewCycleToken reading.CycleToken
+	BaseRev       int64
+	PrevWriteID   reading.UpdateID
+}
+
+// SyncRequest is a device's queue, and the file version it holds per document.
+type SyncRequest struct {
+	Updates []DeviceUpdate
+	// Held is not used yet: positions in the held version come later.
+	Held map[reading.DocumentID]reading.FileVersion
+}
+
+// Manifest is everything a device must hold.
+type Manifest struct {
+	Libraries []Library
+	Documents []ManifestDoc              // members of at least one library
+	Tokens    map[reading.CycleToken]int // the tokens cited in the request that are mapped
+	Count     int                        // len(Documents)
+	Complete  bool
+}
+
+type ManifestDoc struct {
+	Doc   Document
+	State reading.State
+	Ranks map[LibraryID]int
+}
+
+type SyncService struct {
+	store Store
+	files Files
+}
+
+func NewSyncService(store Store, files Files) *SyncService {
+	return &SyncService{store: store, files: files}
+}
+
+// Sync applies the device's updates in order, then returns the user's manifest.
+func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device reading.DeviceID, req SyncRequest) (Manifest, error) {
+	tokens := map[reading.CycleToken]int{}
+	for _, du := range req.Updates {
+		if du.ID == "" { // cannot be deduplicated: never applied
+			continue
+		}
+		err := s.store.WithTx(ctx, func(tx Store) error {
+			t, err := applyUpdate(ctx, tx, user, device, du)
+			if err != nil {
+				return err
+			}
+			for _, cited := range []reading.CycleToken{du.Cycle.Token, du.NewCycleToken} {
+				if n, ok := t[cited]; ok && cited != "" {
+					tokens[cited] = n
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return Manifest{}, fmt.Errorf("update %s: %w", du.ID, err)
+		}
+	}
+	m, err := s.manifest(ctx, user)
+	m.Tokens = tokens
+	return m, err
+}
+
+// applyUpdate applies du once per device, and returns the document's tokens.
+func applyUpdate(ctx context.Context, tx Store, user reading.UserID, device reading.DeviceID, du DeviceUpdate) (reading.Tokens, error) {
+	done, err := tx.UpdateApplied(ctx, device, du.ID)
+	if err != nil {
+		return nil, err
+	}
+	doc, found, err := tx.Document(ctx, user, du.DocumentID)
+	if err != nil {
+		return nil, err
+	}
+	if !found { // unknown, or another user's: ignored, but never retried
+		return nil, tx.MarkUpdateApplied(ctx, device, du.ID)
+	}
+	tokens, err := tx.Tokens(ctx, user, doc.ID)
+	if err != nil || done {
+		return tokens, err
+	}
+	state, err := tx.State(ctx, user, doc.ID)
+	if err != nil {
+		return nil, err
+	}
+	state, tokens, outcome := reading.Apply(state, tokens, reading.Update{
+		ID:            du.ID,
+		Writer:        reading.Writer{Kind: reading.Device, ID: string(device)},
+		Cycle:         du.Cycle,
+		Kind:          du.Kind,
+		Position:      du.Position,
+		NewCycleToken: du.NewCycleToken,
+		BaseRev:       du.BaseRev,
+		PrevWriteID:   du.PrevWriteID,
+	})
+	if outcome == reading.Applied || outcome == reading.Absorbed {
+		if err := tx.PutTokens(ctx, user, doc.ID, tokens); err != nil {
+			return nil, err
+		}
+	}
+	if outcome == reading.Applied {
+		if err := tx.PutState(ctx, user, doc.ID, state); err != nil {
+			return nil, err
+		}
+		if !doc.Deleted {
+			if err := tx.QueueOutbound(ctx, user, doc.ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return tokens, tx.MarkUpdateApplied(ctx, device, du.ID)
+}
+
+func (s *SyncService) manifest(ctx context.Context, user reading.UserID) (Manifest, error) {
+	libs, err := s.store.Libraries(ctx, user)
+	if err != nil {
+		return Manifest{}, err
+	}
+	all, err := s.store.Documents(ctx, user)
+	if err != nil {
+		return Manifest{}, err
+	}
+	var docs []Document
+	states := map[reading.DocumentID]reading.State{}
+	for _, d := range all {
+		if d.Deleted {
+			continue
+		}
+		st, err := s.store.State(ctx, user, d.ID)
+		if err != nil {
+			return Manifest{}, fmt.Errorf("state of %s: %w", d.ID, err)
+		}
+		docs = append(docs, d)
+		states[d.ID] = st
+	}
+	ranks := map[reading.DocumentID]map[LibraryID]int{}
+	for _, lib := range libs {
+		for rank, id := range Members(lib, docs, states) {
+			if ranks[id] == nil {
+				ranks[id] = map[LibraryID]int{}
+			}
+			ranks[id][lib.ID] = rank
+		}
+	}
+	m := Manifest{Libraries: libs, Documents: []ManifestDoc{}, Complete: true}
+	for _, d := range docs {
+		if r, ok := ranks[d.ID]; ok {
+			m.Documents = append(m.Documents, ManifestDoc{Doc: d, State: states[d.ID], Ranks: r})
+		}
+	}
+	m.Count = len(m.Documents)
+	return m, nil
+}
+
+// File opens v if it is the current file of one of the user's documents still
+// in its source, and returns ErrNotFound otherwise.
+func (s *SyncService) File(ctx context.Context, user reading.UserID, v reading.FileVersion) (io.ReadSeekCloser, error) {
+	docs, err := s.store.Documents(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		if d.File == v && !d.Deleted {
+			return s.files.Open(v)
+		}
+	}
+	return nil, ErrNotFound
+}
