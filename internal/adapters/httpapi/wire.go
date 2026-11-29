@@ -55,15 +55,14 @@ func (r syncRequest) domain() hub.SyncRequest {
 // it applied without effect: an unknown kind, or a set_position without a valid
 // position, becomes the invalid zero kind.
 func (u update) domain() hub.DeviceUpdate {
-	du := hub.DeviceUpdate{
+	du := hub.DeviceUpdate{DocumentID: reading.DocumentID(u.DocumentID), Update: reading.Update{
 		ID:            reading.UpdateID(u.ID),
-		DocumentID:    reading.DocumentID(u.DocumentID),
 		Cycle:         reading.CycleRef{Number: u.Cycle, Token: reading.CycleToken(u.CycleToken)},
 		Kind:          kinds[u.Kind],
 		NewCycleToken: reading.CycleToken(u.NewCycleToken),
 		BaseRev:       u.BaseRev,
 		PrevWriteID:   reading.UpdateID(u.PrevWriteID),
-	}
+	}}
 	if du.Kind == reading.SetPosition {
 		var err error
 		if u.Position == nil {

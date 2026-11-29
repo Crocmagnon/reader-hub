@@ -44,8 +44,8 @@ func pos(t *testing.T, f float64) reading.Position {
 
 func setPosition(t *testing.T, id reading.UpdateID, d reading.DocumentID, f float64, base int64, prev reading.UpdateID) DeviceUpdate {
 	t.Helper()
-	return DeviceUpdate{ID: id, DocumentID: d, Cycle: reading.CycleRef{Number: 1}, Kind: reading.SetPosition,
-		Position: pos(t, f), BaseRev: base, PrevWriteID: prev}
+	return DeviceUpdate{DocumentID: d, Update: reading.Update{ID: id, Cycle: reading.CycleRef{Number: 1},
+		Kind: reading.SetPosition, Position: pos(t, f), BaseRev: base, PrevWriteID: prev}}
 }
 
 func doSync(t *testing.T, svc *SyncService, user reading.UserID, device reading.DeviceID, updates ...DeviceUpdate) Manifest {
@@ -73,9 +73,11 @@ func TestSync_AppliesInOrderAndBuildsManifest(t *testing.T) {
 	store, svc := syncFixture(t)
 	addDoc(t, store, doc("d2", "Second", 1))
 
+	u1 := setPosition(t, "u1", "d1", 0.5, 0, "")
+	u1.Writer = reading.Writer{Kind: reading.Source, ID: "readeck"} // a client-declared writer is never trusted
 	m := doSync(t, svc, "alice", "kobo",
-		setPosition(t, "u1", "d1", 0.5, 0, ""),
-		DeviceUpdate{ID: "u2", DocumentID: "d1", Cycle: reading.CycleRef{Number: 1}, Kind: reading.MarkRead},
+		u1,
+		DeviceUpdate{DocumentID: "d1", Update: reading.Update{ID: "u2", Cycle: reading.CycleRef{Number: 1}, Kind: reading.MarkRead}},
 	)
 
 	s := stateOf(t, store, "alice", "d1")
@@ -205,8 +207,8 @@ func TestSync_FileOnlyForOwner(t *testing.T) {
 func TestSync_TokensReturned(t *testing.T) {
 	_, svc := syncFixture(t)
 
-	m := doSync(t, svc, "alice", "kobo", DeviceUpdate{ID: "u1", DocumentID: "d1",
-		Cycle: reading.CycleRef{Number: 1}, Kind: reading.MarkUnread, NewCycleToken: "T"})
+	m := doSync(t, svc, "alice", "kobo", DeviceUpdate{DocumentID: "d1", Update: reading.Update{ID: "u1",
+		Cycle: reading.CycleRef{Number: 1}, Kind: reading.MarkUnread, NewCycleToken: "T"}})
 
 	if len(m.Tokens) != 1 || m.Tokens["T"] != 2 {
 		t.Fatalf("tokens = %v, want T: 2", m.Tokens)
