@@ -15,6 +15,14 @@ import (
 // source dated just before its latest one are not missed.
 const cursorOverlap = 5 * time.Second
 
+// A full comparison refuses to delete more than massDeleteMin documents that
+// are not read when they are also more than massDeleteShare of the source's
+// live documents that are not read: an empty or partial ID list looks like that.
+const (
+	massDeleteMin   = 10
+	massDeleteShare = 0.2
+)
+
 // PollerStore is what Poller uses of the store.
 type PollerStore interface {
 	Documents
@@ -31,6 +39,8 @@ type PollerTx func(ctx context.Context, fn func(PollerStore) error) error
 type Poller struct {
 	tx    PollerTx
 	files Files
+	// ConfirmDeletions lets a full comparison delete past the mass-deletion guard.
+	ConfirmDeletions bool
 }
 
 func NewPoller(tx PollerTx, files Files) *Poller {
@@ -93,6 +103,11 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 	if err != nil {
 		errs = append(errs, err)
 	}
+	if l, ok := src.(Lister); ok {
+		if err := p.compare(ctx, user, src, l); err != nil {
+			errs = append(errs, err)
+		}
+	}
 
 	var entries []OutboundEntry
 	err = p.tx(ctx, func(tx PollerStore) (err error) {
@@ -121,29 +136,20 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source, c Change) error {
 	id := reading.DocumentIDFor(user, src.Name(), c.ID)
 	if c.Deleted {
-		return p.tx(ctx, func(tx PollerStore) error {
-			d, found, err := tx.Document(ctx, user, id)
-			if err != nil || !found || d.Deleted {
-				return err
-			}
-			d.Deleted = true
-			if err := tx.PutDocument(ctx, d); err != nil {
-				return err
-			}
-			return tx.DropOutbound(ctx, user, id)
-		})
+		return p.softDelete(ctx, user, id)
 	}
 
 	it, err := src.Item(ctx, c.ID)
 	if errors.Is(err, ErrNotFound) {
-		return p.reconcile(ctx, user, src, Change{ID: c.ID, Deleted: true})
+		return p.softDelete(ctx, user, id)
 	}
 	if err != nil || !it.Readable {
 		return err
 	}
-	var known bool
+	var known Document
+	var found bool
 	err = p.tx(ctx, func(tx PollerStore) (err error) {
-		_, known, err = tx.Document(ctx, user, id)
+		known, found, err = tx.Document(ctx, user, id)
 		return err
 	})
 	if err != nil {
@@ -151,7 +157,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 	}
 	var file reading.FileVersion
 	var size int64
-	if !known {
+	if !found || known.Deleted && !p.stored(known.File) {
 		if file, size, err = p.download(ctx, src, c.ID); err != nil {
 			return err
 		}
@@ -166,7 +172,10 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 			if file == "" {
 				return fmt.Errorf("document %s appeared without its file", id)
 			}
-			d = Document{ID: id, User: user, Source: src.Name(), UpstreamID: it.ID, AddedAt: it.Created, File: file, FileSize: size}
+			d = Document{ID: id, User: user, Source: src.Name(), UpstreamID: it.ID, AddedAt: it.Created}
+		}
+		if file != "" { // new, or restored after its file was freed
+			d.File, d.FileSize = file, size
 		}
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
@@ -183,6 +192,101 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		}
 		return inbound(ctx, tx, user, d, it.Raw, src)
 	})
+}
+
+// stored tells whether the file of version v is still there.
+func (p *Poller) stored(v reading.FileVersion) bool {
+	f, err := p.files.Open(v)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
+
+// softDelete marks a document deleted, drops its queued push and frees its
+// file once no live document of any user uses it.
+func (p *Poller) softDelete(ctx context.Context, user reading.UserID, id reading.DocumentID) error {
+	var unused reading.FileVersion
+	err := p.tx(ctx, func(tx PollerStore) error {
+		d, found, err := tx.Document(ctx, user, id)
+		if err != nil || !found || d.Deleted {
+			return err
+		}
+		d.Deleted = true
+		if err := tx.PutDocument(ctx, d); err != nil {
+			return err
+		}
+		if err := tx.DropOutbound(ctx, user, id); err != nil {
+			return err
+		}
+		used, err := tx.FileInUse(ctx, d.File) // after PutDocument: d no longer counts
+		if !used {
+			unused = d.File
+		}
+		return err
+	})
+	if err != nil || unused == "" {
+		return err
+	}
+	// ponytail: a document taking the same bytes between the commit and this
+	// Remove loses its file; only a restore downloads it again.
+	return p.files.Remove(unused)
+}
+
+// compare soft-deletes the user's documents of src that src no longer holds,
+// unless too many of them are not read and ConfirmDeletions is off.
+func (p *Poller) compare(ctx context.Context, user reading.UserID, src Source, l Lister) error {
+	ids, err := l.IDs(ctx)
+	if err != nil {
+		return fmt.Errorf("ids of %s: %w", src.Name(), err)
+	}
+	held := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		held[id] = true
+	}
+	var missing []reading.DocumentID
+	var notRead, missingNotRead int
+	err = p.tx(ctx, func(tx PollerStore) error {
+		docs, err := tx.Documents(ctx, user)
+		if err != nil {
+			return err
+		}
+		for _, d := range docs {
+			if d.Deleted || d.Source != src.Name() {
+				continue
+			}
+			s, err := tx.State(ctx, user, d.ID)
+			if err != nil {
+				return err
+			}
+			read := s.Status() == reading.Read
+			if !read {
+				notRead++
+			}
+			if !held[d.UpstreamID] {
+				missing = append(missing, d.ID)
+				if !read {
+					missingNotRead++
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !p.ConfirmDeletions && missingNotRead > massDeleteMin && float64(missingNotRead) > massDeleteShare*float64(notRead) {
+		return fmt.Errorf("refusing to delete %d of %d unread %s documents; run poll --confirm-deletions if this is expected",
+			missingNotRead, notRead, src.Name())
+	}
+	var errs []error
+	for _, id := range missing {
+		if err := p.softDelete(ctx, user, id); err != nil {
+			errs = append(errs, fmt.Errorf("delete %s: %w", id, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // inbound applies a known document's new raw value.

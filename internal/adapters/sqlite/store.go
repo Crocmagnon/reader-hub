@@ -252,6 +252,12 @@ func (s *Store) PutDocument(ctx context.Context, d hub.Document) error {
 	return nil
 }
 
+func (s *Store) FileInUse(ctx context.Context, v reading.FileVersion) (bool, error) {
+	var used bool
+	err := s.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents WHERE file = ? AND deleted = 0)`, v).Scan(&used)
+	return used, err
+}
+
 func (s *Store) State(ctx context.Context, user reading.UserID, doc reading.DocumentID) (reading.State, error) {
 	var (
 		cycle, format, spine int

@@ -285,7 +285,16 @@ func (f *fakeStore) PutCursor(_ context.Context, user reading.UserID, source str
 	return nil
 }
 
-// fakeFiles is an in-memory Files.
+func (f *fakeStore) FileInUse(_ context.Context, v reading.FileVersion) (bool, error) {
+	for _, d := range f.data.docs {
+		if d.File == v && !d.Deleted {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// fakeFiles is an in-memory Files, addressed by content like the real one.
 type fakeFiles map[reading.FileVersion][]byte
 
 var _ Files = fakeFiles(nil)
@@ -295,9 +304,14 @@ func (f fakeFiles) Put(r io.Reader) (reading.FileVersion, int64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	v := reading.FileVersion(fmt.Sprintf("v%d", len(f)+1))
+	v := reading.FileVersion("f:" + string(b))
 	f[v] = b
 	return v, int64(len(b)), nil
+}
+
+func (f fakeFiles) Remove(v reading.FileVersion) error {
+	delete(f, v)
+	return nil
 }
 
 type nopCloser struct{ *bytes.Reader }

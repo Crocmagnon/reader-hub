@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +79,7 @@ type fakeSource struct {
 	pushes    []push
 	failItem  map[string]int // remaining failures per ID
 	failPush  int
+	downloads int
 }
 
 func newFakeSource() *fakeSource {
@@ -126,6 +128,7 @@ func (s *fakeSource) Item(_ context.Context, id string) (Item, error) {
 }
 
 func (s *fakeSource) File(_ context.Context, id string) (io.ReadCloser, error) {
+	s.downloads++
 	return io.NopCloser(strings.NewReader("epub " + id)), nil
 }
 
@@ -145,7 +148,7 @@ func pollerFixture() (*fakeStore, *fakeSource, *Poller) {
 	return store, newFakeSource(), NewPoller(store.pollerTx(), fakeFiles{})
 }
 
-func cycle(t *testing.T, p *Poller, src *fakeSource) {
+func cycle(t *testing.T, p *Poller, src Source) {
 	t.Helper()
 	must(t, p.Cycle(t.Context(), "alice", src))
 }
@@ -482,5 +485,245 @@ func TestPoller_CursorStoredWhenContextEnds(t *testing.T) {
 	}
 	if _, retry := cursorOf(t, store); len(retry) != 0 {
 		t.Fatalf("retry %v", retry)
+	}
+}
+
+// listerSource is a fakeSource that also lists its records, like Miniflux. A
+// record deleted from bookmarks without remove() leaves no trace in the log.
+type listerSource struct {
+	*fakeSource
+	idsErr error
+}
+
+func newListerSource(name string) *listerSource {
+	s := newFakeSource()
+	s.name = name
+	return &listerSource{fakeSource: s}
+}
+
+func (s *listerSource) IDs(context.Context) ([]string, error) {
+	if s.idsErr != nil {
+		return nil, s.idsErr
+	}
+	return slices.Collect(maps.Keys(s.bookmarks)), nil
+}
+
+func listerFixture() (*fakeStore, fakeFiles, *listerSource, *Poller) {
+	store, files := newFakeStore(), fakeFiles{}
+	return store, files, newListerSource("src"), NewPoller(store.pollerTx(), files)
+}
+
+func docOf(t *testing.T, store *fakeStore, user reading.UserID, id reading.DocumentID) Document {
+	t.Helper()
+	d, found, err := store.Document(t.Context(), user, id)
+	must(t, err)
+	if !found {
+		t.Fatalf("document %s not found", id)
+	}
+	return d
+}
+
+func TestPoller_FullComparisonSoftDeletes(t *testing.T) {
+	store, files, src, p := listerFixture()
+	for _, id := range []string{"1", "2", "3"} {
+		src.set(id, bookmark{})
+	}
+	cycle(t, p, src)
+	deviceReads(t, store, docID("2"), 0.5)
+	file := docOf(t, store, "alice", docID("2")).File
+	delete(src.bookmarks, "2")
+	cycle(t, p, src)
+
+	if d := docOf(t, store, "alice", docID("2")); !d.Deleted {
+		t.Fatal("2 not deleted")
+	}
+	if len(pending(t, store, "alice")) != 0 || len(src.pushes) != 0 {
+		t.Fatalf("pending %v, pushes %v", pending(t, store, "alice"), src.pushes)
+	}
+	if s := stateOf(t, store, "alice", docID("2")); s.Position().Fraction() != 0.5 {
+		t.Fatalf("state lost: %v", s.Position().Fraction())
+	}
+	if _, ok := files[file]; ok {
+		t.Fatal("file of 2 kept")
+	}
+	for _, id := range []string{"1", "3"} {
+		if d := docOf(t, store, "alice", docID(id)); d.Deleted || files[d.File] == nil {
+			t.Fatalf("%s: %+v", id, d)
+		}
+	}
+}
+
+func TestPoller_FullComparisonRefusesMassDelete(t *testing.T) {
+	store, files, src, p := listerFixture()
+	for i := range 40 {
+		src.set(fmt.Sprint(i), bookmark{})
+	}
+	src.set("kept", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("kept"), 0.5)
+	for i := range 40 {
+		delete(src.bookmarks, fmt.Sprint(i))
+	}
+
+	err := p.Cycle(t.Context(), "alice", src)
+	if err == nil || !strings.Contains(err.Error(), "refusing to delete 40 of 41 unread src documents") {
+		t.Fatalf("error %v", err)
+	}
+	docs, _ := store.Documents(t.Context(), "alice")
+	for _, d := range docs {
+		if d.Deleted || files[d.File] == nil {
+			t.Fatalf("%+v deleted or its file removed", d)
+		}
+	}
+	if len(src.pushes) != 1 || src.pushes[0].id != "kept" {
+		t.Fatalf("pushes %v", src.pushes)
+	}
+
+	p.ConfirmDeletions = true
+	cycle(t, p, src)
+	docs, _ = store.Documents(t.Context(), "alice")
+	for _, d := range docs {
+		if d.Deleted != (d.UpstreamID != "kept") {
+			t.Fatalf("%+v", d)
+		}
+	}
+	if len(files) != 1 {
+		t.Fatalf("%d files kept", len(files))
+	}
+}
+
+func TestPoller_FullComparisonReadNeverTrips(t *testing.T) {
+	store, _, src, p := listerFixture()
+	for i := range 40 {
+		src.set(fmt.Sprint("r", i), bookmark{archived: true, progress: 100})
+	}
+	for i := range 5 {
+		src.set(fmt.Sprint("u", i), bookmark{})
+	}
+	cycle(t, p, src)
+	for i := range 40 {
+		delete(src.bookmarks, fmt.Sprint("r", i))
+	}
+	cycle(t, p, src)
+	docs, _ := store.Documents(t.Context(), "alice")
+	for _, d := range docs {
+		if d.Deleted != strings.HasPrefix(d.UpstreamID, "r") {
+			t.Fatalf("%+v", d)
+		}
+	}
+}
+
+func TestPoller_FullComparisonScopedToSource(t *testing.T) {
+	store, files := newFakeStore(), fakeFiles{}
+	p := NewPoller(store.pollerTx(), files)
+	p.ConfirmDeletions = true
+	readeck := newFakeSource()
+	readeck.name = "readeck"
+	other := newListerSource("other")
+	for i := range 5 {
+		readeck.set(fmt.Sprint("r", i), bookmark{progress: 30})
+	}
+	for i := range 3 {
+		other.set(fmt.Sprint("o", i), bookmark{})
+	}
+	cycle(t, p, readeck)
+	cycle(t, p, other)
+	other.bookmarks = map[string]bookmark{}
+	cycle(t, p, other)
+
+	docs, _ := store.Documents(t.Context(), "alice")
+	if len(docs) != 8 {
+		t.Fatalf("%d documents", len(docs))
+	}
+	for _, d := range docs {
+		if d.Deleted != (d.Source == "other") {
+			t.Fatalf("%+v", d)
+		}
+		if d.Source == "readeck" {
+			if files[d.File] == nil {
+				t.Fatalf("file of %s removed", d.UpstreamID)
+			}
+			if s := stateOf(t, store, "alice", d.ID); s.Status() != reading.Reading || s.Position().Fraction() != 0.3 {
+				t.Fatalf("%s: %v at %v", d.UpstreamID, s.Status(), s.Position().Fraction())
+			}
+		}
+	}
+	if len(files) != 5 {
+		t.Fatalf("%d files", len(files))
+	}
+}
+
+func TestPoller_FullComparisonIDsFailure(t *testing.T) {
+	store, _, src, p := listerFixture()
+	p.ConfirmDeletions = true
+	src.set("1", bookmark{})
+	src.set("2", bookmark{}) // keeps "1" out of the next window
+	cycle(t, p, src)
+	delete(src.bookmarks, "1")
+	src.idsErr = errors.New("boom")
+	if err := p.Cycle(t.Context(), "alice", src); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("error %v", err)
+	}
+	if docOf(t, store, "alice", docID("1")).Deleted {
+		t.Fatal("deleted")
+	}
+}
+
+func TestPoller_DeletedFileKeptWhileShared(t *testing.T) {
+	store, files, src, p := listerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	must(t, p.Cycle(t.Context(), "bob", src))
+	bobDoc := reading.DocumentIDFor("bob", "src", "1")
+	file := docOf(t, store, "alice", docID("1")).File
+	if docOf(t, store, "bob", bobDoc).File != file {
+		t.Fatal("files not shared")
+	}
+
+	src.remove("1")
+	cycle(t, p, src)
+	if !docOf(t, store, "alice", docID("1")).Deleted || files[file] == nil {
+		t.Fatal("alice's deleted, file must stay for bob")
+	}
+	must(t, p.Cycle(t.Context(), "bob", src))
+	if !docOf(t, store, "bob", bobDoc).Deleted {
+		t.Fatal("bob's not deleted")
+	}
+	if _, ok := files[file]; ok {
+		t.Fatal("unused file kept")
+	}
+}
+
+func TestPoller_RestoredDocumentRedownloads(t *testing.T) {
+	store, files, src, p := listerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	src.remove("1")
+	cycle(t, p, src)
+	if len(files) != 0 {
+		t.Fatal("file kept")
+	}
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	d := docOf(t, store, "alice", docID("1"))
+	if d.Deleted || src.downloads != 2 {
+		t.Fatalf("%+v, %d downloads", d, src.downloads)
+	}
+	f, err := NewSyncService(store.tx(), files).File(t.Context(), "alice", d.File)
+	must(t, err)
+	b, err := io.ReadAll(f)
+	must(t, err)
+	if string(b) != "epub 1" || int64(len(b)) != d.FileSize {
+		t.Fatalf("file %q, size %d", b, d.FileSize)
+	}
+
+	// Still stored for bob: alice's restored document keeps it, no download.
+	must(t, p.Cycle(t.Context(), "bob", src))
+	src.remove("1")
+	cycle(t, p, src)
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	if d := docOf(t, store, "alice", docID("1")); d.Deleted || src.downloads != 3 || files[d.File] == nil {
+		t.Fatalf("%+v, %d downloads", d, src.downloads)
 	}
 }
