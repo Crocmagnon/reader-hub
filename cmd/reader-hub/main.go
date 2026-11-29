@@ -92,20 +92,62 @@ func open(ctx context.Context, cfg config.Config) (*sqlite.Store, *files.Store, 
 	return store, files.New(filepath.Join(cfg.StateDir, "files")), nil
 }
 
+// app is the wiring serve, poll and the end-to-end tests share.
+type app struct {
+	store   *sqlite.Store
+	handler http.Handler // the device API
+	poller  *hub.Poller
+	users   []config.User
+	hc      *http.Client // for Readeck
+}
+
+func newApp(ctx context.Context, cfg config.Config, hc *http.Client) (*app, error) {
+	store, fs, err := open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	syncTx := func(ctx context.Context, fn func(hub.SyncStore) error) error {
+		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
+	}
+	pollTx := func(ctx context.Context, fn func(hub.PollerStore) error) error {
+		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
+	}
+	return &app{
+		store:   store,
+		handler: httpapi.New(store, hub.NewSyncService(syncTx, fs), log),
+		poller:  hub.NewPoller(pollTx, fs),
+		users:   cfg.Users,
+		hc:      hc,
+	}, nil
+}
+
+func (a *app) Close() error { return a.store.Close() }
+
+// pollOnce runs one poll cycle for each user with a Readeck.
+func (a *app) pollOnce(ctx context.Context) error {
+	var errs []error
+	for _, u := range a.users {
+		if u.Readeck == nil {
+			continue
+		}
+		if err := cycle(ctx, a.poller, a.hc, u); err != nil {
+			errs = append(errs, fmt.Errorf("user %s: %w", u.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func serve(cfg config.Config, _ []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	store, fs, err := open(ctx, cfg)
+	a, err := newApp(ctx, cfg, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = store.Close() }()
-	tx := func(ctx context.Context, fn func(hub.SyncStore) error) error {
-		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
-	}
+	defer func() { _ = a.Close() }()
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           httpapi.New(store, hub.NewSyncService(tx, fs), log),
+		Handler:           a.handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -124,26 +166,12 @@ func serve(cfg config.Config, _ []string) error {
 
 func poll(cfg config.Config, _ []string) error {
 	ctx := context.Background()
-	store, fs, err := open(ctx, cfg)
+	a, err := newApp(ctx, cfg, &http.Client{Timeout: readeckTimeout})
 	if err != nil {
 		return err
 	}
-	defer func() { _ = store.Close() }()
-	tx := func(ctx context.Context, fn func(hub.PollerStore) error) error {
-		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
-	}
-	poller := hub.NewPoller(tx, fs)
-	hc := &http.Client{Timeout: readeckTimeout}
-	var errs []error
-	for _, u := range cfg.Users {
-		if u.Readeck == nil {
-			continue
-		}
-		if err := cycle(ctx, poller, hc, u); err != nil {
-			errs = append(errs, fmt.Errorf("user %s: %w", u.ID, err))
-		}
-	}
-	return errors.Join(errs...)
+	defer func() { _ = a.Close() }()
+	return a.pollOnce(ctx)
 }
 
 func cycle(ctx context.Context, poller *hub.Poller, hc *http.Client, u config.User) error {
@@ -180,16 +208,22 @@ func deviceAdd(cfg config.Config, args []string) error {
 		return err
 	}
 	defer func() { _ = store.Close() }()
+	token, device, err := addDevice(ctx, store, reading.UserID(*user), *name, *client)
+	if err != nil {
+		return err
+	}
+	log.Info("device added", "user", *user, "device", device, "name", *name)
+	fmt.Println(token) // shown once: only its hash is stored
+	return nil
+}
+
+// addDevice registers a device and returns its token: only its hash is stored.
+func addDevice(ctx context.Context, store *sqlite.Store, user reading.UserID, name, client string) (string, reading.DeviceID, error) {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // never fails
 	token := base64.RawURLEncoding.EncodeToString(secret)
 	id := make([]byte, 8)
 	_, _ = rand.Read(id)
 	device := reading.DeviceID(hex.EncodeToString(id))
-	if err := store.PutDevice(ctx, reading.UserID(*user), device, *name, *client, hub.TokenHash(token)); err != nil {
-		return err
-	}
-	log.Info("device added", "user", *user, "device", device, "name", *name)
-	fmt.Println(token) // shown once: only its hash is stored
-	return nil
+	return token, device, store.PutDevice(ctx, user, device, name, client, hub.TokenHash(token))
 }
