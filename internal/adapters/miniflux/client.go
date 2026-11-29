@@ -114,7 +114,9 @@ func (c *Client) Changes(ctx context.Context, since time.Time) ([]hub.Change, er
 	var start time.Time
 	for {
 		var page struct {
-			Entries []entry `json:"entries"`
+			Entries []struct {
+				ID int64 `json:"id"`
+			} `json:"entries"`
 		}
 		h, err := c.do(ctx, http.MethodGet, "/v1/entries?"+q.Encode(), nil, &page)
 		if err != nil {
@@ -131,7 +133,11 @@ func (c *Client) Changes(ctx context.Context, since time.Time) ([]hub.Change, er
 		if len(page.Entries) < pageSize {
 			return out, nil
 		}
-		q.Set("after_entry_id", strconv.FormatInt(page.Entries[len(page.Entries)-1].ID, 10))
+		last := page.Entries[len(page.Entries)-1].ID
+		if prev, _ := strconv.ParseInt(q.Get("after_entry_id"), 10, 64); last <= prev {
+			return nil, fmt.Errorf("miniflux GET /v1/entries: page ends at entry %d, not after %d", last, prev)
+		}
+		q.Set("after_entry_id", strconv.FormatInt(last, 10))
 	}
 }
 
