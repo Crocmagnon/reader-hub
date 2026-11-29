@@ -35,6 +35,9 @@ type Documents interface {
 	Documents(ctx context.Context, user reading.UserID) ([]Document, error) // deleted included
 	Document(ctx context.Context, user reading.UserID, id reading.DocumentID) (Document, bool, error)
 	PutDocument(ctx context.Context, d Document) error // d.User owns it
+	// FileInUse tells whether a non-deleted document of any user has File v:
+	// files are shared between users.
+	FileInUse(ctx context.Context, v reading.FileVersion) (bool, error)
 }
 
 // States holds the reading state and cycle tokens of documents.
@@ -95,6 +98,8 @@ type Cursors interface {
 type Files interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
+	// Remove deletes the file of version v; a missing file is not an error.
+	Remove(v reading.FileVersion) error
 }
 
 // Change is a record changed in a source, dated by the source's clock.
@@ -124,4 +129,11 @@ type Source interface {
 	File(ctx context.Context, id string) (io.ReadCloser, error)
 	// Push moves the record from confirmed to target.
 	Push(ctx context.Context, id string, confirmed, target upstream.Raw) error
+}
+
+// Lister is an optional companion of Source, for sources whose change listing
+// does not report deletions: the poller compares its documents with IDs.
+type Lister interface {
+	// IDs lists every record the source still holds.
+	IDs(ctx context.Context) ([]string, error)
 }

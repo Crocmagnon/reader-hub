@@ -50,12 +50,22 @@ func (s *Store) Put(r io.Reader) (reading.FileVersion, int64, error) {
 	return reading.FileVersion(v), n, nil
 }
 
+// path returns where the file of version v lives, or hub.ErrNotFound for a
+// version that is not a hash.
+func (s *Store) path(v reading.FileVersion) (string, error) {
+	if b, err := hex.DecodeString(string(v)); err != nil || len(b) != sha256.Size {
+		return "", fmt.Errorf("file version %q: %w", v, hub.ErrNotFound)
+	}
+	return filepath.Join(s.dir, string(v)), nil
+}
+
 // Open returns the file of version v, or hub.ErrNotFound.
 func (s *Store) Open(v reading.FileVersion) (io.ReadSeekCloser, error) {
-	if b, err := hex.DecodeString(string(v)); err != nil || len(b) != sha256.Size {
-		return nil, fmt.Errorf("file version %q: %w", v, hub.ErrNotFound)
+	p, err := s.path(v)
+	if err != nil {
+		return nil, err
 	}
-	f, err := os.Open(filepath.Join(s.dir, string(v)))
+	f, err := os.Open(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("file version %s: %w", v, hub.ErrNotFound)
 	}
@@ -63,4 +73,16 @@ func (s *Store) Open(v reading.FileVersion) (io.ReadSeekCloser, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// Remove deletes the file of version v; a missing file is not an error.
+func (s *Store) Remove(v reading.FileVersion) error {
+	p, err := s.path(v)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

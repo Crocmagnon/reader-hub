@@ -48,3 +48,23 @@ func TestFiles_OpenRejectsBadVersion(t *testing.T) {
 		t.Fatal("want error for a non-hash version")
 	}
 }
+
+func TestFiles_RemoveMissingIsNotError(t *testing.T) {
+	s := New(t.TempDir())
+	v, _, err := s.Put(strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove(v); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Open(v); err == nil {
+		t.Fatal("file still there")
+	}
+	if err := s.Remove(v); err != nil {
+		t.Fatalf("missing file: %v", err)
+	}
+	if err := s.Remove("../etc/passwd"); err == nil {
+		t.Fatal("want error for a non-hash version")
+	}
+}

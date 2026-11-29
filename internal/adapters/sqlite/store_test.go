@@ -465,3 +465,25 @@ func TestStore_LibraryMaxRoundTrip(t *testing.T) {
 		t.Fatalf("libraries: got %+v, want %+v", got, libs)
 	}
 }
+
+func TestStore_FileInUse(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	put := func(id reading.DocumentID, user reading.UserID, deleted bool) {
+		t.Helper()
+		if err := s.PutDocument(ctx, hub.Document{ID: id, User: user, Source: "miniflux", File: "f1", Deleted: deleted}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("doc-a", "a", true)
+	if get(s.FileInUse(ctx, "f1")).must(t) {
+		t.Fatal("a deleted document counts")
+	}
+	put("doc-b", "b", false)
+	if !get(s.FileInUse(ctx, "f1")).must(t) {
+		t.Fatal("another user's live document does not count")
+	}
+	if get(s.FileInUse(ctx, "f2")).must(t) {
+		t.Fatal("unknown file in use")
+	}
+}
