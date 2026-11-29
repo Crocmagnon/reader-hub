@@ -401,20 +401,31 @@ func (s *Store) PutDevice(ctx context.Context, user reading.UserID, device readi
 	return nil
 }
 
-func (s *Store) Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, error) {
-	var v string
-	err := s.q.QueryRowContext(ctx, `SELECT time FROM cursors WHERE user_id = ? AND source = ?`, user, source).Scan(&v)
+func (s *Store) Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, []string, error) {
+	var v, retry string
+	err := s.q.QueryRowContext(ctx, `SELECT time, retry FROM cursors WHERE user_id = ? AND source = ?`, user, source).Scan(&v, &retry)
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, nil
+		return time.Time{}, nil, nil
 	}
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, nil, err
 	}
-	return time.Parse(time.RFC3339Nano, v)
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	var ids []string
+	if err := json.Unmarshal([]byte(retry), &ids); err != nil {
+		return time.Time{}, nil, err
+	}
+	return t, ids, nil
 }
 
-func (s *Store) PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time) error {
-	_, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO cursors (user_id, source, time) VALUES (?, ?, ?)`,
-		user, source, t.Format(time.RFC3339Nano))
+func (s *Store) PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time, retry []string) error {
+	if retry == nil {
+		retry = []string{}
+	}
+	_, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO cursors (user_id, source, time, retry) VALUES (?, ?, ?, ?)`,
+		user, source, t.Format(time.RFC3339Nano), toJSON(retry))
 	return err
 }

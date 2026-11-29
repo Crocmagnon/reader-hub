@@ -119,7 +119,7 @@ func (s *fakeSource) Item(_ context.Context, id string) (Item, error) {
 	}
 	b, ok := s.bookmarks[id]
 	if !ok {
-		return Item{}, errors.New("no such item")
+		return Item{}, ErrNotFound
 	}
 	return Item{ID: id, Title: "T " + id, Readable: !b.notLoaded, Raw: encode(b.archived, b.progress)}, nil
 }
@@ -281,7 +281,7 @@ func TestPoller_CursorUsesReadeckTime(t *testing.T) {
 	src.set("1", bookmark{})
 	src.set("2", bookmark{})
 	cycle(t, p, src)
-	cur, err := store.Cursor(t.Context(), "alice", "src")
+	cur, _, err := store.Cursor(t.Context(), "alice", "src")
 	must(t, err)
 	if !cur.Equal(src.clock) {
 		t.Fatalf("cursor %v, want %v", cur, src.clock)
@@ -292,23 +292,63 @@ func TestPoller_CursorUsesReadeckTime(t *testing.T) {
 	}
 }
 
-func TestPoller_FetchFailureKeepsCursor(t *testing.T) {
+func cursorOf(t *testing.T, store *fakeStore) (time.Time, []string) {
+	t.Helper()
+	cur, retry, err := store.Cursor(t.Context(), "alice", "src")
+	must(t, err)
+	return cur, retry
+}
+
+func TestPoller_FailedItemRetriedByID(t *testing.T) {
 	store, src, p := pollerFixture()
 	src.set("1", bookmark{})
 	src.set("2", bookmark{archived: true})
+	src.failItem["1"] = 2
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("no error")
+	}
+	if cur, retry := cursorOf(t, store); !cur.Equal(src.clock) || !slices.Equal(retry, []string{"1"}) {
+		t.Fatalf("cursor %v, retry %v", cur, retry)
+	}
+	if _, found, _ := store.Document(t.Context(), "alice", docID("2")); !found {
+		t.Fatal("the other change was not processed")
+	}
+	// Out of the window from now on: retried by ID, still failing.
+	src.clock = src.clock.Add(time.Hour)
+	src.set("3", bookmark{})
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("no error")
+	}
+	if _, retry := cursorOf(t, store); !slices.Equal(retry, []string{"1"}) {
+		t.Fatalf("retry %v", retry)
+	}
+	cycle(t, p, src)
+	if _, found, _ := store.Document(t.Context(), "alice", docID("1")); !found {
+		t.Fatal("retried change not processed")
+	}
+	if cur, retry := cursorOf(t, store); !cur.Equal(src.clock) || len(retry) != 0 {
+		t.Fatalf("cursor %v, retry %v", cur, retry)
+	}
+}
+
+func TestPoller_RetryNotFoundMeansDeleted(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	must(t, store.QueueOutbound(t.Context(), "alice", docID("1")))
+	src.set("1", bookmark{progress: 10})
+	src.clock = src.clock.Add(time.Hour) // "1" leaves the next window
+	src.set("2", bookmark{})
 	src.failItem["1"] = 1
 	if err := p.Cycle(t.Context(), "alice", src); err == nil {
 		t.Fatal("no error")
 	}
-	if cur, _ := store.Cursor(t.Context(), "alice", "src"); !cur.IsZero() {
-		t.Fatalf("cursor moved to %v", cur)
-	}
+	// Gone from the source, with no deletion logged.
+	delete(src.bookmarks, "1")
 	cycle(t, p, src)
-	if _, found, _ := store.Document(t.Context(), "alice", docID("1")); !found {
-		t.Fatal("change not processed on retry")
-	}
-	if cur, _ := store.Cursor(t.Context(), "alice", "src"); !cur.Equal(src.clock) {
-		t.Fatalf("cursor %v", cur)
+	d, _, _ := store.Document(t.Context(), "alice", docID("1"))
+	if _, retry := cursorOf(t, store); !d.Deleted || len(retry) != 0 || len(pending(t, store, "alice")) != 0 {
+		t.Fatalf("%+v, retry %v, pending %v", d, retry, pending(t, store, "alice"))
 	}
 }
 

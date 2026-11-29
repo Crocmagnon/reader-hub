@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -57,9 +58,18 @@ func (c *Client) do(ctx context.Context, method, path, accept string, body any) 
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("readeck %s %s: status %d", method, path, resp.StatusCode)
+		return nil, statusError{method, path, resp.StatusCode}
 	}
 	return resp, nil
+}
+
+type statusError struct {
+	method, path string
+	code         int
+}
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("readeck %s %s: status %d", e.method, e.path, e.code)
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, v any) error {
@@ -115,6 +125,10 @@ func (c *Client) Item(ctx context.Context, id string) (hub.Item, error) {
 		Created      time.Time `json:"created"`
 	}
 	if err := c.getJSON(ctx, bookmarkPath(id), &b); err != nil {
+		var se statusError
+		if errors.As(err, &se) && se.code == http.StatusNotFound {
+			err = fmt.Errorf("%w: %w", hub.ErrNotFound, err)
+		}
 		return hub.Item{}, err
 	}
 	return hub.Item{

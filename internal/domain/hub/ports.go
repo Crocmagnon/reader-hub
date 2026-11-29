@@ -74,11 +74,13 @@ type Outbox interface {
 	DropOutbound(ctx context.Context, user reading.UserID, doc reading.DocumentID) error
 }
 
-// Cursors holds the polling position of each source.
+// Cursors holds the polling position of each source, and the IDs of the
+// source records whose processing failed, to retry by ID.
 type Cursors interface {
-	// Cursor returns the zero time when the source was never polled.
-	Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, error)
-	PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time) error
+	// Cursor returns the zero time and no IDs when the source was never polled.
+	Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, []string, error)
+	// PutCursor replaces the position and the retry list.
+	PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time, retry []string) error
 }
 
 // Files stores document files by content.
@@ -109,6 +111,7 @@ type Source interface {
 	Name() string // stored as Document.Source
 	// Changes lists the records changed since a time, inclusive; zero means all.
 	Changes(ctx context.Context, since time.Time) ([]Change, error)
+	// Item returns ErrNotFound if the record does not exist.
 	Item(ctx context.Context, id string) (Item, error)
 	File(ctx context.Context, id string) (io.ReadCloser, error)
 	// Push moves the record from confirmed to target.

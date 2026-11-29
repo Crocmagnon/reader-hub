@@ -88,5 +88,6 @@ CREATE TABLE IF NOT EXISTS cursors (
     user_id TEXT NOT NULL REFERENCES users(id),
     source  TEXT NOT NULL,
     time    TEXT NOT NULL, -- RFC 3339
+    retry   TEXT NOT NULL, -- JSON list of upstream IDs to retry
     PRIMARY KEY (user_id, source)
 );

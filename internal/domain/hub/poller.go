@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -40,8 +42,9 @@ func NewPoller(tx PollerTx, files Files) *Poller {
 // doing everything that did not depend on it.
 func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) error {
 	var cursor time.Time
+	var retry []string
 	err := p.tx(ctx, func(tx PollerStore) (err error) {
-		cursor, err = tx.Cursor(ctx, user, src.Name())
+		cursor, retry, err = tx.Cursor(ctx, user, src.Name())
 		return err
 	})
 	if err != nil {
@@ -57,22 +60,36 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 	}
 
 	var errs []error
+	var failedIDs []string                  // retried by ID next cycle
 	failed := map[reading.DocumentID]bool{} // not reconciled: not pushed either
+	seen := map[string]bool{}
 	latest := cursor
+	reconcile := func(c Change) {
+		seen[c.ID] = true
+		if err := p.reconcile(ctx, user, src, c); err != nil {
+			errs = append(errs, fmt.Errorf("%s %s: %w", src.Name(), c.ID, err))
+			failedIDs = append(failedIDs, c.ID)
+			failed[reading.DocumentIDFor(user, src.Name(), c.ID)] = true
+		}
+	}
 	for _, c := range changes {
 		if c.Time.After(latest) {
 			latest = c.Time
 		}
-		if err := p.reconcile(ctx, user, src, c); err != nil {
-			errs = append(errs, fmt.Errorf("%s %s: %w", src.Name(), c.ID, err))
-			failed[reading.DocumentIDFor(user, src.Name(), c.ID)] = true
+		reconcile(c)
+	}
+	for _, id := range retry {
+		if !seen[id] {
+			reconcile(Change{ID: id})
 		}
 	}
-	if len(errs) == 0 && latest.After(cursor) {
-		err := p.tx(ctx, func(tx PollerStore) error { return tx.PutCursor(ctx, user, src.Name(), latest) })
-		if err != nil {
-			errs = append(errs, err)
-		}
+	// The cursor always moves on: a record that keeps failing is retried by ID,
+	// without holding back the window.
+	slices.Sort(failedIDs)
+	failedIDs = slices.Compact(failedIDs)
+	err = p.tx(ctx, func(tx PollerStore) error { return tx.PutCursor(ctx, user, src.Name(), latest, failedIDs) })
+	if err != nil {
+		errs = append(errs, err)
 	}
 
 	var entries []OutboundEntry
@@ -116,6 +133,9 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 	}
 
 	it, err := src.Item(ctx, c.ID)
+	if errors.Is(err, ErrNotFound) {
+		return p.reconcile(ctx, user, src, Change{ID: c.ID, Deleted: true})
+	}
 	if err != nil || !it.Readable {
 		return err
 	}

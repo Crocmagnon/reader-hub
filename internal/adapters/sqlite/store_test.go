@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -167,15 +168,18 @@ func TestStore_RoundTrip(t *testing.T) {
 		}
 	}
 
-	if c := get(s.Cursor(ctx, "a", "readeck")).must(t); !c.IsZero() {
-		t.Fatalf("cursor: %v", c)
+	if c, retry, err := s.Cursor(ctx, "a", "readeck"); err != nil || !c.IsZero() || len(retry) != 0 {
+		t.Fatalf("cursor: %v %v %v", c, retry, err)
 	}
 	when := time.Date(2026, 11, 29, 11, 0, 0, 5, time.FixedZone("x", 3600))
-	if err := s.PutCursor(ctx, "a", "readeck", when); err != nil {
-		t.Fatal(err)
-	}
-	if c := get(s.Cursor(ctx, "a", "readeck")).must(t); !c.Equal(when) {
-		t.Fatalf("cursor: got %v, want %v", c, when)
+	for _, retry := range [][]string{{"b1", "b2"}, nil} {
+		if err := s.PutCursor(ctx, "a", "readeck", when, retry); err != nil {
+			t.Fatal(err)
+		}
+		c, got, err := s.Cursor(ctx, "a", "readeck")
+		if err != nil || !c.Equal(when) || !slices.Equal(got, retry) {
+			t.Fatalf("cursor: got %v %v %v, want %v %v", c, got, err, when, retry)
+		}
 	}
 
 	libs := []hub.Library{

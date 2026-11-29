@@ -2,6 +2,7 @@ package readeck
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -112,12 +113,21 @@ func TestClient_PushSendsOnlyChangedFields(t *testing.T) {
 	}
 }
 
+func TestClient_ItemServerErrorIsNotNotFound(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	if _, err := c.Item(t.Context(), "x1"); err == nil || errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestClient_Non2xxIsError(t *testing.T) {
 	c := server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
-	if _, err := c.Item(t.Context(), "x1"); err == nil {
-		t.Fatal("no error")
+	if _, err := c.Item(t.Context(), "x1"); !errors.Is(err, hub.ErrNotFound) {
+		t.Fatalf("got %v, want ErrNotFound", err)
 	}
 	if _, err := c.File(t.Context(), "x1"); err == nil {
 		t.Fatal("no error")
