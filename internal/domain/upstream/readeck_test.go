@@ -174,3 +174,32 @@ func TestOutbound_ReadAndUnread(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+func TestOutbound_NoopClearsStalePending(t *testing.T) {
+	read, _ := FirstSight(ReadeckRaw{Archived: true, Progress: 100}, f)
+	e := Echo{Confirmed: ReadeckRaw{Archived: true, Progress: 100}}
+	// device marks unread, push fails: Pending stays
+	_, e, needed := Outbound(e, reading.NewState(f))
+	if !needed || e.Pending == nil {
+		t.Fatalf("%+v", e)
+	}
+	// marked read again before the retry: no push, Pending cleared
+	_, e, needed = Outbound(e, read)
+	if needed || e.Pending != nil {
+		t.Fatalf("%+v", e)
+	}
+	// user unarchives and resets in Readeck: a real gesture
+	_, us := inbound(e, ReadeckRaw{}, read)
+	if len(us) != 1 || us[0].Kind != reading.MarkUnread {
+		t.Fatalf("%+v", us)
+	}
+}
+
+func TestInbound_DifferentRawClearsPending(t *testing.T) {
+	p := ReadeckRaw{Archived: true, Progress: 100}
+	e := Echo{Confirmed: ReadeckRaw{Progress: 10}, Pending: &p}
+	e2, _ := inbound(e, ReadeckRaw{Progress: 20}, reading.NewState(f))
+	if e2.Pending != nil || e2.Confirmed != (ReadeckRaw{Progress: 20}) {
+		t.Fatalf("%+v", e2)
+	}
+}

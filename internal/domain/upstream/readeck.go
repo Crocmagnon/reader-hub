@@ -70,7 +70,8 @@ func Inbound(e Echo, raw ReadeckRaw, s reading.State, file reading.FileVersion) 
 	if raw == c {
 		return e, nil
 	}
-	e.Confirmed = raw
+	// Readeck holds neither Confirmed nor Pending: a Pending still around did not land.
+	e = Echo{Confirmed: raw}
 	switch {
 	case !c.Archived && raw.Archived:
 		return e, []reading.Update{sourceUpdate(reading.MarkRead, s)}
@@ -103,7 +104,7 @@ func target(s reading.State) ReadeckRaw {
 func Outbound(e Echo, s reading.State) (patch ReadeckPatch, e2 Echo, needed bool) {
 	t := target(s)
 	if t == e.Confirmed {
-		return patch, e, false
+		return patch, Echo{Confirmed: e.Confirmed}, false // a stale Pending would swallow a real gesture
 	}
 	if t.Progress != e.Confirmed.Progress {
 		patch.Progress = &t.Progress
