@@ -302,3 +302,13 @@ func (f fakeFiles) Open(v reading.FileVersion) (io.ReadSeekCloser, error) {
 	}
 	return nopCloser{bytes.NewReader(b)}, nil
 }
+
+var _ PollerStore = (*fakeStore)(nil)
+
+// pollerTx returns the PollerTx of the fake.
+func (f *fakeStore) pollerTx() PollerTx {
+	tx := f.tx()
+	return func(ctx context.Context, fn func(PollerStore) error) error {
+		return tx(ctx, func(s SyncStore) error { return fn(s.(*fakeStore)) })
+	}
+}

@@ -86,3 +86,31 @@ type Files interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
 }
+
+// Change is a record changed in a source, dated by the source's clock.
+type Change struct {
+	ID      string
+	Time    time.Time
+	Deleted bool
+}
+
+// Item is a source record. Readable tells whether it can be a document.
+type Item struct {
+	ID, Title, Site, Lang, Description string
+	Authors, Labels                    []string
+	Created                            time.Time
+	Readable                           bool
+	Raw                                upstream.Raw
+}
+
+// Source is a service documents come from, and reading state is pushed back to.
+type Source interface {
+	upstream.Translator
+	Name() string // stored as Document.Source
+	// Changes lists the records changed since a time, inclusive; zero means all.
+	Changes(ctx context.Context, since time.Time) ([]Change, error)
+	Item(ctx context.Context, id string) (Item, error)
+	File(ctx context.Context, id string) (io.ReadCloser, error)
+	// Push moves the record from confirmed to target.
+	Push(ctx context.Context, id string, confirmed, target upstream.Raw) error
+}
