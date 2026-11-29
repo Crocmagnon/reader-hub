@@ -67,7 +67,7 @@ func setup(t *testing.T) fixture {
 		AddedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), File: v, FileSize: size,
 	}))
 	must(store.PutState(ctx, user, doc, reading.NewState(v)))
-	must(store.PutDevice(ctx, user, "d1", "Kobo", "kobo", hub.TokenHash(token)))
+	must(store.PutDevice(ctx, user, "d1", "Kobo", hub.Kobo, hub.TokenHash(token), time.Time{}))
 
 	tx := func(ctx context.Context, fn func(hub.SyncStore) error) error {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })

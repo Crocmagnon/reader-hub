@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"time"
 
@@ -28,6 +29,9 @@ type Users interface {
 	Libraries(ctx context.Context, user reading.UserID) ([]Library, error)
 	// PutLibraries replaces the user's libraries.
 	PutLibraries(ctx context.Context, user reading.UserID, libs []Library) error
+	// LibrariesSeeded tells whether the user's configured libraries were seeded once.
+	LibrariesSeeded(ctx context.Context, user reading.UserID) (bool, error)
+	MarkLibrariesSeeded(ctx context.Context, user reading.UserID) error
 }
 
 // Documents holds the documents.
@@ -57,7 +61,56 @@ type Devices interface {
 	MarkUpdateApplied(ctx context.Context, device reading.DeviceID, id reading.UpdateID) error
 	// DeviceUser returns ErrNotFound for an unknown token.
 	DeviceUser(ctx context.Context, tokenHash string) (reading.UserID, reading.DeviceID, error)
-	PutDevice(ctx context.Context, user reading.UserID, device reading.DeviceID, name, clientType, tokenHash string) error
+	// PutDevice stores added on insert only; a zero added is unknown.
+	PutDevice(ctx context.Context, user reading.UserID, device reading.DeviceID, name string, client ClientType, tokenHash string, added time.Time) error
+	// UserDevices lists the user's devices by Added, then ID.
+	UserDevices(ctx context.Context, user reading.UserID) ([]DeviceInfo, error)
+	// DeleteDevice deletes the device and its applied updates; ErrNotFound
+	// for a missing device or another user's.
+	DeleteDevice(ctx context.Context, user reading.UserID, device reading.DeviceID) error
+	// TouchDevice records a sync at t; a missing device is not an error (a
+	// revoke can race a sync).
+	TouchDevice(ctx context.Context, device reading.DeviceID, t time.Time) error
+}
+
+// ClientType is the kind of client a device runs.
+type ClientType string
+
+const (
+	Kobo       ClientType = "kobo"
+	CrossPoint ClientType = "crosspoint"
+)
+
+func ParseClientType(s string) (ClientType, error) {
+	switch c := ClientType(s); c {
+	case Kobo, CrossPoint:
+		return c, nil
+	}
+	return "", fmt.Errorf("unknown client type %q", s)
+}
+
+// DeviceInfo describes a device. A zero time is unknown.
+type DeviceInfo struct {
+	ID              reading.DeviceID
+	Name            string
+	Client          ClientType
+	Added, LastSync time.Time
+}
+
+// Sessions holds the web sessions, by token hash.
+type Sessions interface {
+	PutSession(ctx context.Context, tokenHash string, user reading.UserID, expires time.Time) error
+	// SessionUser returns ErrNotFound for a missing session or one expired at now.
+	SessionUser(ctx context.Context, tokenHash string, now time.Time) (reading.UserID, error)
+	// DeleteSession deletes the session; an unknown hash is not an error.
+	DeleteSession(ctx context.Context, tokenHash string) error
+	DeleteExpiredSessions(ctx context.Context, now time.Time) error
+}
+
+// ManageStore is what the web UI's management uses of the store.
+type ManageStore interface {
+	SyncStore
+	Sessions
 }
 
 // TokenHash is how a device token is stored and looked up: never in clear.

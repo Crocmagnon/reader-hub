@@ -243,5 +243,5 @@ func addDevice(ctx context.Context, store *sqlite.Store, user reading.UserID, na
 	id := make([]byte, 8)
 	_, _ = rand.Read(id)
 	device := reading.DeviceID(hex.EncodeToString(id))
-	return token, device, store.PutDevice(ctx, user, device, name, client, hub.TokenHash(token))
+	return token, device, store.PutDevice(ctx, user, device, name, hub.ClientType(client), hub.TokenHash(token), time.Now())
 }

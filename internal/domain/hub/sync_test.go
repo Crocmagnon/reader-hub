@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -212,5 +213,18 @@ func TestSync_TokensReturned(t *testing.T) {
 
 	if len(m.Tokens) != 1 || m.Tokens["T"] != 2 {
 		t.Fatalf("tokens = %v, want T: 2", m.Tokens)
+	}
+}
+
+func TestSync_TouchesDevice(t *testing.T) {
+	store, svc := syncFixture(t)
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	must(t, store.PutDevice(t.Context(), "alice", "kobo", "Kobo", Kobo, "h", time.Time{}))
+	doSync(t, svc, "alice", "kobo")
+	devs, err := store.UserDevices(t.Context(), "alice")
+	must(t, err)
+	if len(devs) != 1 || !devs[0].LastSync.Equal(now) {
+		t.Fatalf("devices = %+v, want last sync %v", devs, now)
 	}
 }

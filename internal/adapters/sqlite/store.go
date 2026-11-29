@@ -24,6 +24,15 @@ var schema string
 // migrations[i] takes the database from version i+1 to i+2. Append only.
 var migrations = []string{
 	/* v2 */ "ALTER TABLE libraries ADD COLUMN max_count INTEGER NOT NULL DEFAULT 0",
+	/* v3 */ `ALTER TABLE users ADD COLUMN libraries_seeded INTEGER NOT NULL DEFAULT 0;
+	UPDATE users SET libraries_seeded = 1;
+	ALTER TABLE devices ADD COLUMN created_at INTEGER;
+	ALTER TABLE devices ADD COLUMN last_seen_at INTEGER;
+	CREATE TABLE web_sessions (
+	    token_hash TEXT PRIMARY KEY,
+	    user_id    TEXT NOT NULL REFERENCES users(id),
+	    expires_at INTEGER NOT NULL
+	);`,
 }
 
 // Several processes write the database: transactions take the write lock when
@@ -186,6 +195,20 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 		}
 		return nil
 	})
+}
+
+func (s *Store) LibrariesSeeded(ctx context.Context, user reading.UserID) (bool, error) {
+	var seeded bool
+	err := s.q.QueryRowContext(ctx, `SELECT libraries_seeded FROM users WHERE id = ?`, user).Scan(&seeded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("user %s: %w", user, hub.ErrNotFound)
+	}
+	return seeded, err
+}
+
+func (s *Store) MarkLibrariesSeeded(ctx context.Context, user reading.UserID) error {
+	_, err := s.q.ExecContext(ctx, `UPDATE users SET libraries_seeded = 1 WHERE id = ?`, user)
+	return err
 }
 
 const documentColumns = `id, user_id, source, upstream_id, title, site, lang, description,
@@ -418,12 +441,24 @@ func (s *Store) DeviceUser(ctx context.Context, tokenHash string) (reading.UserI
 	return user, device, err
 }
 
-func (s *Store) PutDevice(ctx context.Context, user reading.UserID, device reading.DeviceID, name, clientType, tokenHash string) error {
-	res, err := s.q.ExecContext(ctx, `INSERT INTO devices (id, user_id, name, client_type, token_hash)
-		VALUES (?, ?, ?, ?, ?)
+// unixOrNull stores a zero time as NULL.
+func unixOrNull(t time.Time) sql.NullInt64 {
+	return sql.NullInt64{Int64: t.Unix(), Valid: !t.IsZero()}
+}
+
+func timeOrZero(v sql.NullInt64) time.Time {
+	if !v.Valid {
+		return time.Time{}
+	}
+	return time.Unix(v.Int64, 0)
+}
+
+func (s *Store) PutDevice(ctx context.Context, user reading.UserID, device reading.DeviceID, name string, client hub.ClientType, tokenHash string, added time.Time) error {
+	res, err := s.q.ExecContext(ctx, `INSERT INTO devices (id, user_id, name, client_type, token_hash, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, client_type = excluded.client_type,
 			token_hash = excluded.token_hash
-		WHERE devices.user_id = excluded.user_id`, device, user, name, clientType, tokenHash)
+		WHERE devices.user_id = excluded.user_id`, device, user, name, client, tokenHash, unixOrNull(added))
 	if err != nil {
 		return err
 	}
@@ -431,6 +466,74 @@ func (s *Store) PutDevice(ctx context.Context, user reading.UserID, device readi
 		return cmpErr(err, fmt.Errorf("device %s belongs to another user", device))
 	}
 	return nil
+}
+
+func (s *Store) UserDevices(ctx context.Context, user reading.UserID) ([]hub.DeviceInfo, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, client_type, created_at, last_seen_at
+		FROM devices WHERE user_id = ? ORDER BY created_at, id`, user)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []hub.DeviceInfo
+	for rows.Next() {
+		var d hub.DeviceInfo
+		var added, seen sql.NullInt64
+		if err := rows.Scan(&d.ID, &d.Name, &d.Client, &added, &seen); err != nil {
+			return nil, err
+		}
+		d.Added, d.LastSync = timeOrZero(added), timeOrZero(seen)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteDevice(ctx context.Context, user reading.UserID, device reading.DeviceID) error {
+	return s.WithTx(ctx, func(tx *Store) error {
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM applied_updates WHERE device_id IN
+			(SELECT id FROM devices WHERE id = ? AND user_id = ?)`, device, user); err != nil {
+			return err
+		}
+		res, err := tx.q.ExecContext(ctx, `DELETE FROM devices WHERE id = ? AND user_id = ?`, device, user)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return cmpErr(err, fmt.Errorf("device %s of user %s: %w", device, user, hub.ErrNotFound))
+		}
+		return nil
+	})
+}
+
+func (s *Store) TouchDevice(ctx context.Context, device reading.DeviceID, t time.Time) error {
+	_, err := s.q.ExecContext(ctx, `UPDATE devices SET last_seen_at = ? WHERE id = ?`, t.Unix(), device)
+	return err
+}
+
+func (s *Store) PutSession(ctx context.Context, tokenHash string, user reading.UserID, expires time.Time) error {
+	_, err := s.q.ExecContext(ctx, `INSERT INTO web_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`,
+		tokenHash, user, expires.Unix())
+	return err
+}
+
+func (s *Store) SessionUser(ctx context.Context, tokenHash string, now time.Time) (reading.UserID, error) {
+	var user reading.UserID
+	err := s.q.QueryRowContext(ctx, `SELECT user_id FROM web_sessions WHERE token_hash = ? AND expires_at > ?`,
+		tokenHash, now.Unix()).Scan(&user)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", hub.ErrNotFound
+	}
+	return user, err
+}
+
+func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
+	_, err := s.q.ExecContext(ctx, `DELETE FROM web_sessions WHERE token_hash = ?`, tokenHash)
+	return err
+}
+
+func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) error {
+	_, err := s.q.ExecContext(ctx, `DELETE FROM web_sessions WHERE expires_at <= ?`, now.Unix())
+	return err
 }
 
 func (s *Store) Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, []string, error) {

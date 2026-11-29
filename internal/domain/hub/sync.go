@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -52,10 +53,11 @@ type SyncTx func(ctx context.Context, fn func(SyncStore) error) error
 type SyncService struct {
 	tx    SyncTx
 	files Files
+	now   func() time.Time
 }
 
 func NewSyncService(tx SyncTx, files Files) *SyncService {
-	return &SyncService{tx: tx, files: files}
+	return &SyncService{tx: tx, files: files, now: time.Now}
 }
 
 // Sync applies the device's updates in order, then returns the user's manifest.
@@ -81,7 +83,14 @@ func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device read
 			return Manifest{}, fmt.Errorf("update %s: %w", du.ID, err)
 		}
 	}
-	m, err := s.manifest(ctx, user)
+	var m Manifest
+	err := s.tx(ctx, func(tx SyncStore) (err error) {
+		if err := tx.TouchDevice(ctx, device, s.now()); err != nil {
+			return err
+		}
+		m, err = buildManifest(ctx, tx, user)
+		return err
+	})
 	m.Tokens = tokens
 	return m, err
 }
@@ -129,14 +138,6 @@ func applyUpdate(ctx context.Context, tx SyncStore, user reading.UserID, device 
 		}
 	}
 	return tokens, tx.MarkUpdateApplied(ctx, device, du.ID)
-}
-
-func (s *SyncService) manifest(ctx context.Context, user reading.UserID) (m Manifest, err error) {
-	err = s.tx(ctx, func(tx SyncStore) error {
-		m, err = buildManifest(ctx, tx, user)
-		return err
-	})
-	return m, err
 }
 
 func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Manifest, error) {
