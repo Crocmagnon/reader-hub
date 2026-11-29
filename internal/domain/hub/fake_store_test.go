@@ -15,11 +15,11 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
 )
 
-// fakeStore is an in-memory Store. WithTx works on a copy that replaces the
-// data only when the callback succeeds; user-scoped methods only see the
+// fakeStore is an in-memory store for every role. tx() works on a copy that
+// replaces the data only when the callback succeeds; user-scoped methods only see the
 // records reachable from that user's documents and devices.
 type fakeStore struct {
-	mu   *sync.Mutex // held by WithTx, like SQLite's immediate transactions
+	mu   *sync.Mutex // held by tx(), like SQLite's immediate transactions
 	data *fakeData
 }
 
@@ -53,7 +53,7 @@ type fakeDevice struct {
 	name, clientType string
 }
 
-var _ Store = (*fakeStore)(nil)
+var _ SyncStore = (*fakeStore)(nil)
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{mu: &sync.Mutex{}, data: &fakeData{
@@ -86,15 +86,18 @@ func (d *fakeData) clone() *fakeData {
 	return &c
 }
 
-func (f *fakeStore) WithTx(_ context.Context, fn func(Store) error) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	tx := &fakeStore{mu: &sync.Mutex{}, data: f.data.clone()} // nested WithTx must not deadlock
-	if err := fn(tx); err != nil {
-		return err
+// tx returns the SyncTx of the fake.
+func (f *fakeStore) tx() SyncTx {
+	return func(_ context.Context, fn func(SyncStore) error) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		tx := &fakeStore{mu: &sync.Mutex{}, data: f.data.clone()}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		f.data = tx.data
+		return nil
 	}
-	f.data = tx.data
-	return nil
 }
 
 // owned reports whether doc exists and belongs to user.

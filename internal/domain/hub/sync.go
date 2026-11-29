@@ -43,13 +43,25 @@ type ManifestDoc struct {
 	Ranks map[LibraryID]int
 }
 
+// SyncStore is what SyncService uses of the store.
+type SyncStore interface {
+	Documents
+	States
+	Devices
+	Outbox
+	Users
+}
+
+// SyncTx runs fn in a transaction: if fn fails, nothing it wrote is kept.
+type SyncTx func(ctx context.Context, fn func(SyncStore) error) error
+
 type SyncService struct {
-	store Store
+	tx    SyncTx
 	files Files
 }
 
-func NewSyncService(store Store, files Files) *SyncService {
-	return &SyncService{store: store, files: files}
+func NewSyncService(tx SyncTx, files Files) *SyncService {
+	return &SyncService{tx: tx, files: files}
 }
 
 // Sync applies the device's updates in order, then returns the user's manifest.
@@ -59,7 +71,7 @@ func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device read
 		if du.ID == "" { // cannot be deduplicated: never applied
 			continue
 		}
-		err := s.store.WithTx(ctx, func(tx Store) error {
+		err := s.tx(ctx, func(tx SyncStore) error {
 			t, err := applyUpdate(ctx, tx, user, device, du)
 			if err != nil {
 				return err
@@ -81,7 +93,7 @@ func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device read
 }
 
 // applyUpdate applies du once per device, and returns the document's tokens.
-func applyUpdate(ctx context.Context, tx Store, user reading.UserID, device reading.DeviceID, du DeviceUpdate) (reading.Tokens, error) {
+func applyUpdate(ctx context.Context, tx SyncStore, user reading.UserID, device reading.DeviceID, du DeviceUpdate) (reading.Tokens, error) {
 	done, err := tx.UpdateApplied(ctx, device, du.ID)
 	if err != nil {
 		return nil, err
@@ -132,12 +144,20 @@ func applyUpdate(ctx context.Context, tx Store, user reading.UserID, device read
 	return tokens, tx.MarkUpdateApplied(ctx, device, du.ID)
 }
 
-func (s *SyncService) manifest(ctx context.Context, user reading.UserID) (Manifest, error) {
-	libs, err := s.store.Libraries(ctx, user)
+func (s *SyncService) manifest(ctx context.Context, user reading.UserID) (m Manifest, err error) {
+	err = s.tx(ctx, func(tx SyncStore) error {
+		m, err = buildManifest(ctx, tx, user)
+		return err
+	})
+	return m, err
+}
+
+func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Manifest, error) {
+	libs, err := tx.Libraries(ctx, user)
 	if err != nil {
 		return Manifest{}, err
 	}
-	all, err := s.store.Documents(ctx, user)
+	all, err := tx.Documents(ctx, user)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -147,7 +167,7 @@ func (s *SyncService) manifest(ctx context.Context, user reading.UserID) (Manife
 		if d.Deleted {
 			continue
 		}
-		st, err := s.store.State(ctx, user, d.ID)
+		st, err := tx.State(ctx, user, d.ID)
 		if err != nil {
 			return Manifest{}, fmt.Errorf("state of %s: %w", d.ID, err)
 		}
@@ -176,7 +196,11 @@ func (s *SyncService) manifest(ctx context.Context, user reading.UserID) (Manife
 // File opens v if it is the current file of one of the user's documents still
 // in its source, and returns ErrNotFound otherwise.
 func (s *SyncService) File(ctx context.Context, user reading.UserID, v reading.FileVersion) (io.ReadSeekCloser, error) {
-	docs, err := s.store.Documents(ctx, user)
+	var docs []Document
+	err := s.tx(ctx, func(tx SyncStore) (err error) {
+		docs, err = tx.Documents(ctx, user)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

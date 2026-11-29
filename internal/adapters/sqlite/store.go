@@ -1,4 +1,4 @@
-// Package sqlite implements the hub's Store on SQLite (modernc.org/sqlite, no cgo).
+// Package sqlite implements the hub's ports on SQLite (modernc.org/sqlite, no cgo).
 package sqlite
 
 import (
@@ -29,7 +29,7 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// Store is a hub.Store on a SQLite database. Inside WithTx, q is the transaction.
+// Store implements the hub ports on a SQLite database. Inside WithTx, q is the transaction.
 type Store struct {
 	db *sql.DB
 	q  querier
@@ -55,8 +55,9 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) WithTx(ctx context.Context, fn func(hub.Store) error) error {
-	return s.tx(ctx, func(tx *Store) error { return fn(tx) })
+// WithTx runs fn in a transaction: if fn fails, nothing it wrote is kept.
+func (s *Store) WithTx(ctx context.Context, fn func(*Store) error) error {
+	return s.tx(ctx, fn)
 }
 
 // tx runs fn in a transaction, or in the current one if s is bound to one.

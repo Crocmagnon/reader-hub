@@ -14,7 +14,16 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
 )
 
-var _ hub.Store = (*Store)(nil)
+var (
+	_ hub.Users     = (*Store)(nil)
+	_ hub.Documents = (*Store)(nil)
+	_ hub.States    = (*Store)(nil)
+	_ hub.Devices   = (*Store)(nil)
+	_ hub.Echoes    = (*Store)(nil)
+	_ hub.Outbox    = (*Store)(nil)
+	_ hub.Cursors   = (*Store)(nil)
+	_ hub.SyncStore = (*Store)(nil)
+)
 
 func open(t *testing.T, path string) *Store {
 	t.Helper()
@@ -263,11 +272,11 @@ func TestStore_TxRollback(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	boom := errors.New("boom")
-	err := s.WithTx(ctx, func(tx hub.Store) error {
+	err := s.WithTx(ctx, func(tx *Store) error {
 		if err := tx.PutEcho(ctx, "a", "doc-a", upstream.Echo{}); err != nil {
 			return err
 		}
-		return tx.WithTx(ctx, func(tx hub.Store) error { // nested: same transaction
+		return tx.WithTx(ctx, func(tx *Store) error { // nested: same transaction
 			if err := tx.QueueOutbound(ctx, "a", "doc-a"); err != nil {
 				return err
 			}
@@ -345,7 +354,7 @@ func TestStore_ConcurrentProcesses(t *testing.T) {
 	for _, s := range stores {
 		wg.Go(func() {
 			for range n {
-				errs <- s.WithTx(ctx, func(tx hub.Store) error { return increment(ctx, tx) })
+				errs <- s.WithTx(ctx, func(tx *Store) error { return increment(ctx, tx) })
 			}
 		})
 	}
@@ -361,7 +370,7 @@ func TestStore_ConcurrentProcesses(t *testing.T) {
 	}
 }
 
-func increment(ctx context.Context, tx hub.Store) error {
+func increment(ctx context.Context, tx *Store) error {
 	toks, err := tx.Tokens(ctx, "a", "d")
 	if err != nil {
 		return err
@@ -378,10 +387,10 @@ func TestStore_TxPanicReleasesLock(t *testing.T) {
 	ctx := t.Context()
 	func() {
 		defer func() { _ = recover() }()
-		_ = s.WithTx(ctx, func(hub.Store) error { panic("boom") })
+		_ = s.WithTx(ctx, func(*Store) error { panic("boom") })
 	}()
 	start := time.Now()
-	if err := other.WithTx(ctx, func(tx hub.Store) error { return tx.PutUser(ctx, "a", "") }); err != nil {
+	if err := other.WithTx(ctx, func(tx *Store) error { return tx.PutUser(ctx, "a", "") }); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > time.Second {
