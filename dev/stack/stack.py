@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Helpers for the local stack: Readeck's API, reader-hub's device API, waiting.
+"""Helpers for the local stack: Readeck's and Miniflux's APIs, reader-hub's device API, waiting.
 
 Usable as a library (import stack) or as a CLI:
 
@@ -8,16 +8,27 @@ Usable as a library (import stack) or as a CLI:
     stack.py readeck get <id>                        print the bookmark as JSON
     stack.py readeck archive <id>
     stack.py readeck progress <id> <0-100>
+    stack.py miniflux key <url> <user> <password>    print a new API key
+    stack.py miniflux entries                        one line per entry: id, status, title
+    stack.py miniflux read <id>
+    stack.py miniflux unread <id>
+    stack.py miniflux flush                          delete the read entries (flush history)
+    stack.py miniflux refresh                        refresh every feed
     stack.py hub count                               number of documents a device sees
+    stack.py feed <template> <articles-dir> <articles-url>   print the articles' RSS feed
     stack.py wait-url <url>                          wait until something answers at the URL
 
-Except `readeck token`, the commands read URLs and tokens from run/env.
+Except `readeck token`, `miniflux key` and `feed`, the commands read URLs and tokens from run/env.
 Standard library only.
 """
 
+import base64
+import glob
+import html
 import http.cookiejar
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -59,9 +70,9 @@ def answers(url):
     return True
 
 
-def request(method, url, token=None, body=None, form=None, opener=None):
+def request(method, url, token=None, body=None, form=None, opener=None, headers=None):
     """Sends a request; returns (status, headers, decoded JSON or text). 4xx/5xx raise."""
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(headers or {})}
     data = None
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -135,6 +146,56 @@ def readeck_from_env(env=None):
     return Readeck(env["READECK_URL"], env["READECK_TOKEN"])
 
 
+class Miniflux:
+    def __init__(self, url, token):
+        self.url, self.token = url, token
+
+    def _call(self, method, path, body=None):
+        return request(method, self.url + "/v1" + path, body=body, headers={"X-Auth-Token": self.token})[2]
+
+    def entries(self):
+        return self._call("GET", "/entries?order=id&direction=asc&limit=1000")["entries"]
+
+    def set_status(self, eid, status):
+        self._call("PUT", "/entries", {"entry_ids": [int(eid)], "status": status})
+
+    def flush(self):
+        self._call("PUT", "/flush-history")
+
+    def refresh(self):
+        self._call("PUT", "/feeds/refresh")
+
+
+def miniflux_key(url, user, password):
+    """Creates an API key for the user (Basic auth) and returns its token."""
+    basic = base64.b64encode(f"{user}:{password}".encode()).decode()
+    _, _, key = request("POST", url + "/v1/api-keys", body={"description": "reader-hub dev stack"},
+                        headers={"Authorization": "Basic " + basic})
+    return key["token"]
+
+
+def miniflux_from_env(env=None):
+    env = env or read_env()
+    return Miniflux(env["MINIFLUX_URL"], env["MINIFLUX_TOKEN"])
+
+
+def feed(template, articles_dir, articles_url):
+    """The RSS feed of the articles: each one's <article> inline, its images by absolute URL."""
+    items = []
+    for path in sorted(glob.glob(os.path.join(articles_dir, "*.html"))):
+        with open(path) as f:
+            page = f.read()
+        name = os.path.basename(path)
+        title = re.search(r"<title>(.*?)</title>", page, re.S).group(1)
+        body = re.search(r"<article>(.*?)</article>", page, re.S).group(1)
+        body = re.sub(r'src="(?!https?:)', f'src="{articles_url}/', body)
+        link = html.escape(f"{articles_url}/{name}")
+        items.append(f"<item><title>{title}</title><link>{link}</link><guid>{link}</guid>"
+                     f"<description>{html.escape(body)}</description></item>")
+    with open(template) as f:
+        return f.read().replace("@ARTICLES_URL@", articles_url).replace("@ITEMS@", "\n".join(items))
+
+
 def hub_sync(env=None):
     """An empty sync as the stack's device: the manifest it gets."""
     env = env or read_env()
@@ -154,6 +215,19 @@ def main(args):
             readeck_from_env().archive(bid)
         case ["readeck", "progress", bid, progress]:
             readeck_from_env().set_progress(bid, int(progress))
+        case ["miniflux", "key", url, user, password]:
+            print(miniflux_key(url, user, password))
+        case ["miniflux", "entries"]:
+            for e in miniflux_from_env().entries():
+                print(e["id"], e["status"], e["title"], sep="\t")
+        case ["miniflux", ("read" | "unread") as status, eid]:
+            miniflux_from_env().set_status(eid, status)
+        case ["miniflux", "flush"]:
+            miniflux_from_env().flush()
+        case ["miniflux", "refresh"]:
+            miniflux_from_env().refresh()
+        case ["feed", template, articles_dir, articles_url]:
+            print(feed(template, articles_dir, articles_url))
         case ["hub", "count"]:
             print(hub_sync()["count"])
         case ["wait-url", url]:

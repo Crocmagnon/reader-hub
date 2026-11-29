@@ -6,6 +6,10 @@ umask 077 # run/ holds throwaway credentials
 READECK_VERSION=0.23.6
 # From codeberg.org/readeck/readeck/releases/download/0.23.6/readeck-0.23.6-linux-amd64.sha256
 READECK_SHA256=247d8f8c8423c7103df3838660ca2e2405f9ed961391c5318286b25935cca038
+MINIFLUX_VERSION=2.3.5
+# From github.com/miniflux/v2/releases/download/2.3.5/miniflux-linux-amd64.sha256
+MINIFLUX_SHA256=19cddcf53c9a052ee5c1855b4204b53719f89a51143f69f1a264388e98e08cfd
+POSTGRES_IMAGE=postgres:18-alpine
 POLL_EVERY=2 # seconds between reader-hub poll cycles (systemd's timer in production)
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -38,10 +42,13 @@ on_error() {
 trap on_error ERR
 trap 'on_error; exit 1' INT TERM
 
-# --- Test articles, served locally for the sources to fetch.
+# --- Test articles and their RSS feed, served locally for the sources to fetch: a copy of
+# articles/ plus feed.xml, from run/www/.
 articles_port=$(free_port)
-start articles python3 -m http.server --bind 127.0.0.1 --directory "$here/articles" "$articles_port"
 ARTICLES_URL=http://127.0.0.1:$articles_port
+cp -r "$here/articles" "$run/www"
+stack feed "$here/feed.xml.tmpl" "$here/articles" "$ARTICLES_URL" >"$run/www/feed.xml"
+start articles python3 -m http.server --bind 127.0.0.1 --directory "$run/www" "$articles_port"
 record ARTICLES_URL "$ARTICLES_URL"
 stack wait-url "$ARTICLES_URL/"
 
@@ -75,10 +82,64 @@ for a in "${articles[@]}"; do
 	stack readeck add "$ARTICLES_URL/$(basename "$a")" >/dev/null
 done
 
+# --- Miniflux on PostgreSQL (in Docker): one user, an API key, the articles' feed.
+pg_port=$(free_port)
+pg_password=$(secret)
+pg_container=reader-hub-dev-pg-$pg_port
+# PostgreSQL 18 images keep their data under /var/lib/postgresql/18/: the tmpfs is its parent.
+# Attached: docker run forwards down.sh's SIGTERM, and --rm removes the container. The label puts
+# $here/ in the command line, for down.sh's ours check (and its leftover-container sweep).
+start postgres docker run --rm --name "$pg_container" --label "stack=$here/" \
+	-p "127.0.0.1:$pg_port:5432" --tmpfs /var/lib/postgresql \
+	-e POSTGRES_PASSWORD="$pg_password" "$POSTGRES_IMAGE"
+# Over TCP: the image's init server listens on the socket only, then restarts.
+for _ in {1..120}; do
+	docker exec "$pg_container" pg_isready -q -h 127.0.0.1 2>/dev/null && break
+	sleep 0.5
+done
+docker exec "$pg_container" pg_isready -q -h 127.0.0.1
+miniflux=$cache/miniflux-$MINIFLUX_VERSION
+if [[ ! -x $miniflux ]]; then
+	curl -fsSL --max-time 300 -o "$miniflux.part" \
+		"https://github.com/miniflux/v2/releases/download/$MINIFLUX_VERSION/miniflux-linux-amd64"
+	echo "$MINIFLUX_SHA256  $miniflux.part" | sha256sum -c --quiet
+	chmod +x "$miniflux.part"
+	mv "$miniflux.part" "$miniflux"
+fi
+miniflux_port=$(free_port)
+MINIFLUX_URL=http://127.0.0.1:$miniflux_port
+MINIFLUX_USER=dev
+MINIFLUX_PASSWORD=$(secret)
+record MINIFLUX_URL "$MINIFLUX_URL"
+record MINIFLUX_USER "$MINIFLUX_USER"
+record MINIFLUX_PASSWORD "$MINIFLUX_PASSWORD"
+# BASE_URL says localhost while reader-hub dials 127.0.0.1, as on srv-1 (public URL vs local
+# one): the media proxy URLs in entries are under BASE_URL, and public_url maps them back.
+start miniflux env DATABASE_URL="postgres://postgres:$pg_password@127.0.0.1:$pg_port/postgres?sslmode=disable" \
+	RUN_MIGRATIONS=1 CREATE_ADMIN=1 ADMIN_USERNAME="$MINIFLUX_USER" ADMIN_PASSWORD="$MINIFLUX_PASSWORD" \
+	LISTEN_ADDR="127.0.0.1:$miniflux_port" BASE_URL="http://localhost:$miniflux_port/" \
+	FETCHER_ALLOW_PRIVATE_NETWORKS=1 MEDIA_PROXY_MODE=all "$miniflux"
+stack wait-url "$MINIFLUX_URL/healthcheck"
+MINIFLUX_TOKEN=$(stack miniflux key "$MINIFLUX_URL" "$MINIFLUX_USER" "$MINIFLUX_PASSWORD")
+record MINIFLUX_TOKEN "$MINIFLUX_TOKEN"
+miniflux_api() { curl -fsS -H "X-Auth-Token: $MINIFLUX_TOKEN" -H 'Content-Type: application/json' "$@"; }
+category_id=$(miniflux_api -d '{"title":"tech"}' "$MINIFLUX_URL/v1/categories" | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+miniflux_api -d "{\"feed_url\":\"$ARTICLES_URL/feed.xml\",\"category_id\":$category_id}" "$MINIFLUX_URL/v1/feeds" >/dev/null
+for _ in {1..60}; do
+	(($(stack miniflux entries | wc -l) == ${#articles[@]})) && break
+	sleep 0.5
+done
+entries=$(stack miniflux entries | wc -l)
+if ((entries != ${#articles[@]})); then
+	echo "Miniflux lists $entries entries, expected ${#articles[@]}" >&2
+	false
+fi
+
 # --- reader-hub, built from this working tree.
 (cd "$repo" && go build -o "$run/reader-hub" ./cmd/reader-hub)
 hub_port=$(free_port)
 echo "$READECK_TOKEN" >"$run/readeck-token"
+echo "$MINIFLUX_TOKEN" >"$run/miniflux-token"
 cat >"$run/config.json" <<EOF
 {
   "listen": "127.0.0.1:$hub_port",
@@ -86,8 +147,12 @@ cat >"$run/config.json" <<EOF
   "users": [{
     "id": "dev",
     "readeck": {"url": "$READECK_URL", "token_file": "$run/readeck-token"},
+    "miniflux": {"url": "$MINIFLUX_URL", "token_file": "$run/miniflux-token",
+      "public_url": "http://localhost:$miniflux_port/"},
     "libraries": [{"id": "readeck", "name": "Readeck", "sources": ["readeck"], "status": "not_read",
-      "sort": [{"field": "added", "desc": true}]}]
+      "sort": [{"field": "added", "desc": true}]},
+      {"id": "flux", "name": "Flux", "sources": ["miniflux"], "status": "not_read",
+      "sort": [{"field": "added", "desc": true}], "max_count": 2}]
   }]
 }
 EOF
@@ -101,8 +166,9 @@ READER_HUB_TOKEN=$("$run/reader-hub" device-add --user dev --name dev --client k
 record READER_HUB_TOKEN "$READER_HUB_TOKEN"
 stack wait-url "$READER_HUB_URL/"
 count=$(stack hub count)
-if [[ $count != "${#articles[@]}" ]]; then
-	echo "reader-hub lists $count documents, expected ${#articles[@]}" >&2
+expected=$((${#articles[@]} + 2)) # Readeck's, and Flux's max_count
+if [[ $count != "$expected" ]]; then
+	echo "reader-hub lists $count documents, expected $expected" >&2
 	false
 fi
 
