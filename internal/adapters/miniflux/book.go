@@ -28,7 +28,6 @@ type entry struct {
 	Content   string    `json:"content"`
 	Language  string    `json:"language"`
 	CreatedAt time.Time `json:"created_at"`
-	ChangedAt time.Time `json:"changed_at"`
 	Feed      feed      `json:"feed"`
 }
 
@@ -90,7 +89,11 @@ func buildEPUB(ctx context.Context, e entry, fetch fetchImage) ([]byte, error) {
 		}
 		data, mediaType, err := fetch(ctx, src)
 		ext, isImage := imageExt[mediaType]
-		if err != nil || !isImage || total+len(data) > maxImageBytesTotal {
+		if err != nil {
+			slog.Warn("miniflux: image dropped", "entry", e.ID, "err", err)
+			return "", false
+		}
+		if !isImage || total+len(data) > maxImageBytesTotal {
 			return "", false
 		}
 		total += len(data)
