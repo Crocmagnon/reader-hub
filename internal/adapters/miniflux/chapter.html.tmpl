@@ -1,0 +1,45 @@
+{{- /*
+SPDX-FileCopyrightText: © 2026 Olivier Meunier <olivier@neokraft.net>
+
+SPDX-License-Identifier: AGPL-3.0-only
+
+Adapted for reader-hub from Readeck 0.23.6's internal/bookmarks/converter/x-epub.templ:
+html/template instead of templ, a Miniflux entry instead of a bookmark, no localised strings,
+no site icon, description, reading time, notes, highlights or QR code. The XML
+declaration is written by buildEPUB: html/template escapes it.
+*/ -}}
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{{.Lang}}">
+<head>
+<title>{{.Title}}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:;"/>
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none';"/>
+<meta http-equiv="Content-Security-Policy" content="script-src 'none';"/>
+<meta http-equiv="Content-Security-Policy" content="style-src 'self' blob:;"/>
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; child-src 'none';"/>
+<meta http-equiv="Content-Security-Policy" content="media-src 'none';"/>
+<link rel="stylesheet" type="text/css" href="../Styles/stylesheet.css"/>
+</head>
+<body>
+<h1 class="title">{{.Title}}</h1>
+<ul class="info">
+<li><strong>{{.Site}}</strong></li>
+{{- if .Date}}
+<li>{{.Date}}</li>
+{{- end}}
+{{- if .Author}}
+<li>{{.Author}}</li>
+{{- end}}
+<li><a href="{{.URL}}">{{.Host}}</a></li>
+</ul>
+<main class="content">
+{{.Content}}
+</main>
+<hr/>
+<table class="info">
+<tr>
+<td><a href="{{.URL}}">{{.URL}}</a></td>
+</tr>
+</table>
+</body>
+</html>
