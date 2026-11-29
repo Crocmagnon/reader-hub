@@ -4,10 +4,12 @@ package main
 // file store, the real poller and Readeck client against a fake Readeck.
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,13 +31,19 @@ const e2eUser = "gabriel"
 type env struct {
 	t        *testing.T
 	app      *app
-	hc       *http.Client // for the fake Readeck
+	hc       *http.Client // for the fake sources
 	rd       *fakeReadeck
+	mf       *fakeMiniflux
+	stateDir string
 	api      *httptest.Server
 	kobo, x4 *device
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, true) }
+
+// newEnvWith builds the environment; without miniflux, the user's configuration
+// has Readeck only, as in production before Miniflux.
+func newEnvWith(t *testing.T, withMiniflux bool) *env {
 	t.Helper()
 	dir := t.TempDir()
 	rd := newFakeReadeck(t)
@@ -42,16 +51,34 @@ func newEnv(t *testing.T) *env {
 	if err := os.WriteFile(tokenFile, []byte(rd.token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	mf := newFakeMiniflux(t)
+	mfTokenFile := filepath.Join(dir, "miniflux-token")
+	if err := os.WriteFile(mfTokenFile, []byte(mf.token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := filepath.Join(dir, "state")
+	mfJSON := fmt.Sprintf(`"miniflux": {"url": %q, "token_file": %q, "public_url": %q},`, mf.srv.URL, mfTokenFile, fakeMinifluxPublic)
+	mfLibs := `,
+				{"id": "flux", "name": "Flux", "sources": ["miniflux"],
+					"status": "not_read", "sort": [{"field": "added", "desc": true}], "max_count": 3},
+				{"id": "tech", "name": "Tech", "sources": ["readeck", "miniflux"], "labels": ["tech"],
+					"status": "not_read"}`
+	if !withMiniflux {
+		mfJSON, mfLibs = "", ""
+	}
 	cfgFile := filepath.Join(dir, "config.json")
 	cfgJSON := fmt.Sprintf(`{
 		"state_dir": %q,
 		"users": [{
 			"id": %q,
 			"readeck": {"url": %q, "token_file": %q},
-			"libraries": [{"id": "unread", "name": "Not read", "sources": ["readeck"],
-				"status": "not_read", "sort": [{"field": "added", "desc": true}]}]
+			%s
+			"libraries": [
+				{"id": "unread", "name": "Not read", "sources": ["readeck"],
+					"status": "not_read", "sort": [{"field": "added", "desc": true}]}%s
+			]
 		}]
-	}`, filepath.Join(dir, "state"), e2eUser, rd.srv.URL, tokenFile)
+	}`, stateDir, e2eUser, rd.srv.URL, tokenFile, mfJSON, mfLibs)
 	if err := os.WriteFile(cfgFile, []byte(cfgJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +93,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { _ = a.Close() })
 	api := httptest.NewServer(a.handler)
 	t.Cleanup(api.Close)
-	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, rd: rd, api: api}
+	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, rd: rd, mf: mf, stateDir: stateDir, api: api}
 	e.kobo = e.newDevice("Kobo", "kobo")
 	e.x4 = e.newDevice("X4", "crosspoint")
 	return e
@@ -106,9 +133,11 @@ func (e *env) wantPatches(want ...map[string]any) {
 	}
 }
 
-func docID(bookmark string) string {
-	return string(reading.DocumentIDFor(e2eUser, "readeck", bookmark))
+func docID(source, upstreamID string) string {
+	return string(reading.DocumentIDFor(e2eUser, source, upstreamID))
 }
+
+func fluxID(entry int64) string { return docID("miniflux", fmt.Sprint(entry)) }
 
 // The device protocol's JSON, as a client sees it.
 
@@ -131,9 +160,11 @@ type wireUpdate struct {
 }
 
 type wireDoc struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	File  string `json:"file"`
+	ID    string         `json:"id"`
+	Title string         `json:"title"`
+	Site  string         `json:"site"`
+	File  string         `json:"file"`
+	Ranks map[string]int `json:"ranks"`
 	State struct {
 		Cycle           int          `json:"cycle"`
 		Status          string       `json:"status"`
@@ -147,6 +178,22 @@ type wireManifest struct {
 	Documents []wireDoc `json:"documents"`
 	Count     int       `json:"count"`
 	Complete  bool      `json:"complete"`
+}
+
+// library lists the IDs of the documents in lib, by rank.
+func (m wireManifest) library(lib string) []string {
+	var docs []wireDoc
+	for _, d := range m.Documents {
+		if _, ok := d.Ranks[lib]; ok {
+			docs = append(docs, d)
+		}
+	}
+	slices.SortFunc(docs, func(a, b wireDoc) int { return a.Ranks[lib] - b.Ranks[lib] })
+	ids := make([]string, len(docs))
+	for i, d := range docs {
+		ids[i] = d.ID
+	}
+	return ids
 }
 
 func (m wireManifest) doc(id string) (wireDoc, bool) {
@@ -331,7 +378,7 @@ func TestE2E_ReadeckToDevice(t *testing.T) {
 	if !bytes.HasSuffix(bytes.TrimSpace(raw), []byte(`"complete":true}`)) {
 		t.Fatalf("complete is not the last key: %s", raw)
 	}
-	d := wantDoc(t, m, docID("b1"))
+	d := wantDoc(t, m, docID("readeck", "b1"))
 	if d.Title != "First" {
 		t.Errorf("title = %q", d.Title)
 	}
@@ -349,16 +396,16 @@ func TestE2E_DeviceToReadeck(t *testing.T) {
 	e.poll()
 	e.kobo.sync()
 
-	e.kobo.setPosition(docID("b1"), 0.5)
+	e.kobo.setPosition(docID("readeck", "b1"), 0.5)
 	m := e.kobo.sync()
-	rev := wantDoc(t, m, docID("b1")).State.PositionRev
+	rev := wantDoc(t, m, docID("readeck", "b1")).State.PositionRev
 	e.poll()
 	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
 
 	e.rd.advance(time.Minute)
 	e.poll() // reads our own push back
 	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
-	d := wantDoc(t, e.kobo.sync(), docID("b1"))
+	d := wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	wantState(t, d, "reading", 0.5)
 	if d.State.PositionRev != rev || d.State.Position.Approximate {
 		t.Fatalf("the echo changed the state: %+v", d.State)
@@ -371,8 +418,8 @@ func TestE2E_ReadOnDevice(t *testing.T) {
 	e.poll()
 	e.kobo.sync()
 
-	e.kobo.markRead(docID("b1"))
-	wantNoDoc(t, e.kobo.sync(), docID("b1"))
+	e.kobo.markRead(docID("readeck", "b1"))
+	wantNoDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	e.poll()
 	e.wantPatches(map[string]any{"read_progress": 100, "is_archived": true, "read_anchor": ""})
 	if b := e.rd.bookmark("b1"); !b.IsArchived || b.ReadProgress != 100 {
@@ -380,7 +427,7 @@ func TestE2E_ReadOnDevice(t *testing.T) {
 	}
 	e.poll()
 	e.wantPatches(map[string]any{"read_progress": 100, "is_archived": true, "read_anchor": ""})
-	wantNoDoc(t, e.kobo.sync(), docID("b1"))
+	wantNoDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 }
 
 func TestE2E_ArchiveAndUnarchiveInReadeck(t *testing.T) {
@@ -388,17 +435,17 @@ func TestE2E_ArchiveAndUnarchiveInReadeck(t *testing.T) {
 	e.rd.add("b1", "First", epub("b1"))
 	e.rd.setProgress("b1", 40) // read on the web before reader-hub sees it
 	e.poll()
-	d := wantDoc(t, e.kobo.sync(), docID("b1"))
+	d := wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	wantState(t, d, "reading", 0.4)
 	cycle := d.State.Cycle
 
 	e.rd.setArchived("b1", true)
 	e.poll()
-	wantNoDoc(t, e.kobo.sync(), docID("b1"))
+	wantNoDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 
 	e.rd.setArchived("b1", false)
 	e.poll()
-	d = wantDoc(t, e.kobo.sync(), docID("b1"))
+	d = wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	wantState(t, d, "unread", 0)
 	if d.State.Cycle != cycle+1 {
 		t.Errorf("cycle = %d, want %d", d.State.Cycle, cycle+1)
@@ -428,7 +475,7 @@ func TestE2E_MarkAsReadOnTheWebNotUndone(t *testing.T) {
 	if b := e.rd.bookmark("b1"); b.ReadProgress != 100 {
 		t.Fatalf("read_progress = %d, want 100", b.ReadProgress)
 	}
-	wantState(t, wantDoc(t, e.kobo.sync(), docID("b1")), "reading", 1)
+	wantState(t, wantDoc(t, e.kobo.sync(), docID("readeck", "b1")), "reading", 1)
 }
 
 func TestE2E_Failures(t *testing.T) {
@@ -436,7 +483,7 @@ func TestE2E_Failures(t *testing.T) {
 	e.rd.add("b1", "First", epub("b1"))
 	e.poll()
 	e.kobo.sync()
-	e.kobo.setPosition(docID("b1"), 0.5)
+	e.kobo.setPosition(docID("readeck", "b1"), 0.5)
 	e.kobo.sync()
 
 	e.rd.setFail("PATCH /api/bookmarks/b1", true)
@@ -455,8 +502,8 @@ func TestE2E_Failures(t *testing.T) {
 		t.Fatalf("retry set = %v, %v; want [b2]", retry, err)
 	}
 	m := e.kobo.sync()
-	wantNoDoc(t, m, docID("b2"))
-	wantDoc(t, m, docID("b3"))
+	wantNoDoc(t, m, docID("readeck", "b2"))
+	wantDoc(t, m, docID("readeck", "b3"))
 
 	// A later change moves the cursor a minute past b2, out of the overlap:
 	// from now on only the retry set brings b2 back.
@@ -468,7 +515,7 @@ func TestE2E_Failures(t *testing.T) {
 	}
 	e.rd.setFail("GET /api/bookmarks/b2/article.epub", false)
 	e.poll()
-	d := wantDoc(t, e.kobo.sync(), docID("b2"))
+	d := wantDoc(t, e.kobo.sync(), docID("readeck", "b2"))
 	if status, body := e.kobo.download(d.File); status != http.StatusOK || !bytes.Equal(body, epub("b2")) {
 		t.Fatalf("download = %d %q", status, body)
 	}
@@ -481,8 +528,8 @@ func TestE2E_LostAckEchoRecognised(t *testing.T) {
 	e.kobo.sync()
 	// 0.496 is pushed as 50: read back as a web gesture, 0.50 would be further
 	// and replace the device's exact position with an approximate one.
-	e.kobo.setPosition(docID("b1"), 0.496)
-	before := wantDoc(t, e.kobo.sync(), docID("b1"))
+	e.kobo.setPosition(docID("readeck", "b1"), 0.496)
+	before := wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 
 	e.rd.setLostAck("PATCH /api/bookmarks/b1", true)
 	e.pollFails() // Readeck applied the PATCH, reader-hub saw a 500
@@ -491,7 +538,7 @@ func TestE2E_LostAckEchoRecognised(t *testing.T) {
 
 	e.poll() // sees 50 come back: our pending push, not a web gesture
 	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
-	after := wantDoc(t, e.kobo.sync(), docID("b1"))
+	after := wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	if !reflect.DeepEqual(after.State, before.State) {
 		t.Fatalf("state changed: %+v, want %+v", after.State, before.State)
 	}
@@ -503,12 +550,12 @@ func TestE2E_DeletedWhileDeviceOffline(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
 	e.poll()
-	file := wantDoc(t, e.kobo.sync(), docID("b1")).File
+	file := wantDoc(t, e.kobo.sync(), docID("readeck", "b1")).File
 
-	e.kobo.setPosition(docID("b1"), 0.6) // offline: not sent
+	e.kobo.setPosition(docID("readeck", "b1"), 0.6) // offline: not sent
 	e.rd.remove("b1")
 	e.poll()
-	wantNoDoc(t, e.kobo.sync(), docID("b1"))
+	wantNoDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	e.poll()
 	e.wantPatches()
 	if status, _ := e.kobo.download(file); status != http.StatusNotFound {
@@ -520,16 +567,16 @@ func TestE2E_LostAnswerResend(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
 	e.poll()
-	rev := wantDoc(t, e.kobo.sync(), docID("b1")).State.PositionRev
+	rev := wantDoc(t, e.kobo.sync(), docID("readeck", "b1")).State.PositionRev
 
 	// Applied twice, the first update would win again as the furthest and bump
 	// the revision twice more.
-	e.kobo.setPosition(docID("b1"), 0.8)
-	e.kobo.setPosition(docID("b1"), 0.2)
+	e.kobo.setPosition(docID("readeck", "b1"), 0.8)
+	e.kobo.setPosition(docID("readeck", "b1"), 0.2)
 	e.kobo.syncLostAnswer()
 	e.poll()
 	e.wantPatches(map[string]any{"read_progress": 20, "read_anchor": ""})
-	d := wantDoc(t, e.kobo.sync(), docID("b1"))
+	d := wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 	wantState(t, d, "reading", 0.2)
 	if d.State.PositionRev != rev+2 {
 		t.Fatalf("position_rev = %d, want %d: the replay was applied", d.State.PositionRev, rev+2)
@@ -543,7 +590,7 @@ func TestE2E_TwoOfflineDevicesRace(t *testing.T) {
 	e.rd.add("b1", "First", epub("b1"))
 	e.rd.add("b2", "Second", epub("b2"))
 	e.poll()
-	doc := docID("b1")
+	doc := docID("readeck", "b1")
 	if !reflect.DeepEqual(e.kobo.sync(), e.x4.sync()) {
 		t.Fatal("the devices got different manifests")
 	}
@@ -566,7 +613,7 @@ func TestE2E_TwoOfflineDevicesRace(t *testing.T) {
 
 	// The reverse order: the furthest arrives first and must not be undone by
 	// the nearer one arriving last. The X4 last adopted b2 before the Kobo's write.
-	doc2 := docID("b2")
+	doc2 := docID("readeck", "b2")
 	e.kobo.setPosition(doc2, 0.6)
 	wantState(t, wantDoc(t, e.kobo.sync(), doc2), "reading", 0.6)
 	e.x4.setPosition(doc2, 0.4)
@@ -582,7 +629,7 @@ func TestE2E_OfflineDeviceVsReadeckWeb(t *testing.T) {
 	e := newEnv(t)
 	e.rd.add("b1", "First", epub("b1"))
 	e.poll()
-	doc := docID("b1")
+	doc := docID("readeck", "b1")
 	e.kobo.sync()
 	e.kobo.setPosition(doc, 0.3)
 	e.kobo.sync()
@@ -627,4 +674,344 @@ func TestE2E_FirstImportOfManyBookmarks(t *testing.T) {
 	if n := len(e.kobo.sync().Documents); n != 300 {
 		t.Fatalf("%d documents, want 300", n)
 	}
+}
+
+// Miniflux scenarios.
+
+// wantPuts checks every PUT /v1/entries the fake Miniflux received so far.
+func (e *env) wantPuts(want ...map[string]any) {
+	e.t.Helper()
+	got := e.mf.putLog()
+	if len(want) == 0 && len(got) == 0 {
+		return
+	}
+	if !reflect.DeepEqual(got, want) {
+		e.t.Fatalf("PUT bodies = %v, want %v", got, want)
+	}
+}
+
+func put(entry int64, status string) map[string]any {
+	return map[string]any{"entry_ids": []any{float64(entry)}, "status": status}
+}
+
+func wantLibrary(t *testing.T, m wireManifest, lib string, want ...string) {
+	t.Helper()
+	if got := m.library(lib); !slices.Equal(got, want) {
+		t.Fatalf("library %s = %v, want %v", lib, got, want)
+	}
+}
+
+func TestE2E_MinifluxToDevice(t *testing.T) {
+	e := newEnv(t)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(fakePNG) }))
+	t.Cleanup(other.Close)
+	id := e.mf.add("An entry", "news", `<p>Hello<br>world</p>`+
+		`<img src="`+fakeMinifluxPublic+`/proxy/abc/pic.png" alt="Proxied">`+
+		`<img src="`+other.URL+`/chart.png" alt="Local chart">`)
+	e.poll()
+
+	m := e.kobo.sync()
+	wantLibrary(t, m, "flux", fluxID(id))
+	d := wantDoc(t, m, fluxID(id))
+	if d.Title != "An entry" || d.Site != "News Feed" {
+		t.Errorf("title, site = %q, %q", d.Title, d.Site)
+	}
+	wantState(t, d, "unread", 0)
+	status, body := e.kobo.download(d.File)
+	if status != http.StatusOK {
+		t.Fatalf("download: status %d", status)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatalf("not a zip: %v", err)
+	}
+	var opf, chapter string
+	var images [][]byte
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		switch {
+		case strings.HasSuffix(f.Name, ".opf"):
+			opf = string(b)
+		case strings.HasSuffix(f.Name, ".xhtml") && strings.Contains(f.Name, "entry"):
+			chapter = string(b)
+		case strings.Contains(f.Name, "Images/"):
+			images = append(images, b)
+		}
+	}
+	if n := strings.Count(opf, "<itemref"); n != 1 {
+		t.Errorf("%d itemref, want 1:\n%s", n, opf)
+	}
+	if len(images) != 1 || !bytes.Equal(images[0], fakePNG) {
+		t.Errorf("embedded images = %d, want the proxied PNG only", len(images))
+	}
+	if strings.Count(chapter, "<img") != 1 || !strings.Contains(chapter, "Local chart") {
+		t.Errorf("chapter should keep one image and the dropped one's alt text:\n%s", chapter)
+	}
+	if err := xml.Unmarshal([]byte(chapter), new(struct{})); err != nil {
+		t.Errorf("chapter is not well-formed XML: %v", err)
+	}
+	e.wantPuts()
+}
+
+func TestE2E_MinifluxFirstImportSkipsRead(t *testing.T) {
+	e := newEnv(t)
+	one := e.mf.add("One", "news", "<p>1</p>")
+	two := e.mf.add("Two", "news", "<p>2</p>")
+	e.mf.setStatus(two, "read")
+	// The first poll comes later than the overlap: the next one starts after
+	// entry 2's last change.
+	e.mf.advance(time.Minute)
+	e.poll()
+	m := e.kobo.sync()
+	wantLibrary(t, m, "flux", fluxID(one))
+	if _, found, _ := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(fluxID(two))); found {
+		t.Fatal("the read entry was imported on first sight")
+	}
+
+	e.mf.advance(time.Minute)
+	e.poll() // an unchanged read entry stays out
+	if _, found, _ := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(fluxID(two))); found {
+		t.Fatal("the read entry was imported without a change")
+	}
+
+	e.mf.advance(time.Minute)
+	e.mf.star(two)
+	e.poll()
+	if _, found, err := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(fluxID(two))); !found || err != nil {
+		t.Fatalf("entry 2 not imported once changed: %v", err)
+	}
+	st, err := e.app.store.State(t.Context(), e2eUser, reading.DocumentID(fluxID(two)))
+	if err != nil || st.Status() != reading.Read {
+		t.Fatalf("state = %v, %v; want read", st.Status(), err)
+	}
+	m = e.kobo.sync()
+	wantLibrary(t, m, "flux", fluxID(one))
+	if d, ok := m.doc(fluxID(two)); ok && len(d.Ranks) != 0 {
+		t.Fatalf("read entry in libraries %v", d.Ranks)
+	}
+	e.wantPuts()
+}
+
+func TestE2E_ReadOnDeviceMarksMinifluxRead(t *testing.T) {
+	e := newEnv(t)
+	id := e.mf.add("One", "news", "<p>1</p>")
+	e.poll()
+	e.kobo.sync()
+
+	e.kobo.markRead(fluxID(id))
+	e.kobo.sync()
+	e.poll()
+	e.wantPuts(put(id, "read"))
+	if got := e.mf.entry(id).Status; got != "read" {
+		t.Fatalf("entry status = %s, want read", got)
+	}
+	m := e.kobo.sync()
+	wantLibrary(t, m, "flux")
+	before, _ := e.kobo.post()
+
+	e.mf.advance(time.Minute)
+	e.mf.star(id) // a fresh change past the cursor overlap: the echo is listed again
+	e.poll()
+	e.poll()
+	e.wantPuts(put(id, "read"))
+	after, _ := e.kobo.post()
+	if !reflect.DeepEqual(after, before) {
+		t.Fatalf("the echo changed what devices see: %+v, want %+v", after, before)
+	}
+}
+
+func TestE2E_ReadingNotPushedToMiniflux(t *testing.T) {
+	e := newEnv(t)
+	id := e.mf.add("One", "news", "<p>1</p>")
+	e.poll()
+	e.kobo.sync()
+	e.kobo.setPosition(fluxID(id), 0.5)
+	e.kobo.sync()
+	e.poll()
+	e.poll()
+	e.wantPuts()
+	wantState(t, wantDoc(t, e.kobo.sync(), fluxID(id)), "reading", 0.5)
+}
+
+func TestE2E_MinifluxWebReadAndUnread(t *testing.T) {
+	e := newEnv(t)
+	id := e.mf.add("One", "news", "<p>1</p>")
+	e.poll()
+	cycle := wantDoc(t, e.kobo.sync(), fluxID(id)).State.Cycle
+
+	e.mf.advance(time.Minute)
+	e.mf.setStatus(id, "read") // opened on the web
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), "flux")
+
+	e.mf.advance(time.Minute)
+	e.mf.setStatus(id, "unread")
+	e.poll()
+	m := e.kobo.sync()
+	wantLibrary(t, m, "flux", fluxID(id))
+	d := wantDoc(t, m, fluxID(id))
+	wantState(t, d, "unread", 0)
+	if d.State.Cycle != cycle+1 {
+		t.Errorf("cycle = %d, want %d", d.State.Cycle, cycle+1)
+	}
+	e.poll()
+	e.wantPuts()
+}
+
+func TestE2E_FluxMaxCount(t *testing.T) {
+	e := newEnv(t)
+	a := e.mf.add("A", "news", "<p>A</p>")
+	b := e.mf.add("B", "news", "<p>B</p>")
+	c := e.mf.add("C", "news", "<p>C</p>")
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), "flux", fluxID(c), fluxID(b), fluxID(a))
+
+	e.kobo.setPosition(fluxID(a), 0.3)
+	e.kobo.sync()
+	e.mf.advance(time.Minute)
+	d := e.mf.add("D", "news", "<p>D</p>")
+	ee := e.mf.add("E", "news", "<p>E</p>")
+	e.poll()
+	m := e.kobo.sync()
+	wantLibrary(t, m, "flux", fluxID(ee), fluxID(d), fluxID(c), fluxID(a))
+	if r := wantDoc(t, m, fluxID(a)).Ranks["flux"]; r != 3 {
+		t.Errorf("A's rank = %d, want 3", r)
+	}
+
+	e.kobo.markRead(fluxID(a))
+	wantLibrary(t, e.kobo.sync(), "flux", fluxID(ee), fluxID(d), fluxID(c))
+}
+
+func TestE2E_MinifluxPurge(t *testing.T) {
+	e := newEnv(t)
+	id := e.mf.add("One", "news", "<p>1</p>")
+	e.poll()
+	doc := fluxID(id)
+	file := wantDoc(t, e.kobo.sync(), doc).File
+	e.kobo.markRead(doc)
+	e.kobo.sync()
+	e.poll()
+
+	e.mf.purge(id)
+	e.poll()
+	e.wantLive(doc, false)
+	wantNoDoc(t, e.kobo.sync(), doc)
+	if status, _ := e.kobo.download(file); status != http.StatusNotFound {
+		t.Fatalf("download of a purged document: status %d, want 404", status)
+	}
+	if _, err := os.Stat(filepath.Join(e.stateDir, "files", file)); !os.IsNotExist(err) {
+		t.Fatalf("file still on disk: %v", err)
+	}
+	// A device that still held it sends a late update: accepted, without effect.
+	e.kobo.queue = append(e.kobo.queue, wireUpdate{ID: randomID(), DocumentID: doc, Cycle: 1, Kind: "mark_unread"})
+	e.kobo.sync()
+
+	e.mf.advance(time.Minute)
+	var ids []int64
+	for range 20 {
+		ids = append(ids, e.mf.add("Bulk", "news", "<p>x</p>"))
+	}
+	e.poll()
+	e.mf.purge(ids[:15]...)
+	e.pollFails()
+	for _, i := range ids {
+		e.wantLive(fluxID(i), true)
+	}
+
+	e.app.poller.ConfirmDeletions = true
+	e.poll()
+	for _, i := range ids {
+		e.wantLive(fluxID(i), i > ids[14])
+	}
+}
+
+// wantLive checks the stored document is live (not soft-deleted) or not; flux's
+// max_count keeps most of them out of the manifest.
+func (e *env) wantLive(doc string, live bool) {
+	e.t.Helper()
+	d, found, err := e.app.store.Document(e.t.Context(), e2eUser, reading.DocumentID(doc))
+	if err != nil || !found || d.Deleted == live {
+		e.t.Fatalf("document %s: found %v, deleted %v, %v; want live %v", doc, found, d.Deleted, err, live)
+	}
+}
+
+func TestE2E_TwoSourcesOneLibrary(t *testing.T) {
+	e := newEnv(t)
+	e.rd.add("b1", "Bookmark", epub("b1"))
+	e.rd.change("b1", func(b *fakeBookmark) { b.Labels = []string{"tech"} })
+	id := e.mf.add("Entry", "tech", "<p>1</p>")
+	e.poll()
+	m := e.kobo.sync()
+	if got := m.library("tech"); len(got) != 2 || !slices.Contains(got, docID("readeck", "b1")) || !slices.Contains(got, fluxID(id)) {
+		t.Fatalf("tech = %v, want the bookmark and the entry", got)
+	}
+
+	e.kobo.markRead(docID("readeck", "b1"))
+	e.kobo.markRead(fluxID(id))
+	e.kobo.sync()
+	e.poll()
+	e.wantPatches(map[string]any{"read_progress": 100, "is_archived": true, "read_anchor": ""})
+	e.wantPuts(put(id, "read"))
+	if pending, err := e.app.store.PendingOutbound(t.Context(), e2eUser); err != nil || len(pending) != 0 {
+		t.Fatalf("still queued: %v, %v", pending, err)
+	}
+}
+
+func TestE2E_ReadeckOnlyConfig(t *testing.T) {
+	e := newEnvWith(t, false)
+	e.mf.setDown(true) // any request to it would fail the poll
+	e.rd.add("b1", "First", epub("b1"))
+	e.poll()
+	e.kobo.sync()
+	e.kobo.markRead(docID("readeck", "b1"))
+	wantNoDoc(t, e.kobo.sync(), docID("readeck", "b1"))
+	e.poll()
+	e.wantPatches(map[string]any{"read_progress": 100, "is_archived": true, "read_anchor": ""})
+}
+
+func TestE2E_ReadeckDownDoesNotBlockMiniflux(t *testing.T) {
+	e := newEnv(t)
+	e.rd.setFail("GET /api/bookmarks/sync", true)
+	id := e.mf.add("Entry", "news", "<p>1</p>")
+	err := e.app.pollOnce(t.Context(), e.hc)
+	if err == nil || !strings.Contains(err.Error(), "readeck") || strings.Contains(err.Error(), "miniflux") {
+		t.Fatalf("poll error = %v, want Readeck's failure only", err)
+	}
+	wantLibrary(t, e.kobo.sync(), "flux", fluxID(id))
+}
+
+func TestE2E_MinifluxDownDoesNotBlockReadeck(t *testing.T) {
+	e := newEnv(t)
+	e.mf.setDown(true)
+	e.rd.add("b1", "First", epub("b1"))
+	e.pollFails()
+	wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
+}
+
+func TestE2E_BulkMarkReadOnTheWeb(t *testing.T) {
+	e := newEnv(t)
+	var ids []int64
+	for range 5 {
+		ids = append(ids, e.mf.add("Entry", "news", "<p>x</p>"))
+	}
+	e.poll()
+	if n := len(e.kobo.sync().library("flux")); n != 3 {
+		t.Fatalf("flux holds %d, want 3", n)
+	}
+	e.mf.advance(time.Minute)
+	e.mf.markAllRead()
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), "flux")
+	for _, i := range ids {
+		st, err := e.app.store.State(t.Context(), e2eUser, reading.DocumentID(fluxID(i)))
+		if err != nil || st.Status() != reading.Read {
+			t.Fatalf("entry %d: state %v, %v; want read", i, st.Status(), err)
+		}
+	}
+	e.wantPuts()
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/adapters/config"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/httpapi"
+	"github.com/Crocmagnon/reader-hub/internal/adapters/miniflux"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/readeck"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/sqlite"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
@@ -30,17 +31,19 @@ const usage = `usage: reader-hub <command>
 
 commands:
   serve        run the sync server
-  poll         run one poll cycle per user, then exit
+  poll         run one poll cycle per source and user, then exit
+               --confirm-deletions  let a full comparison delete past
+                                    the mass-deletion guard, for this run
   device-add   register a device and print its token
                --user <id> --name <name> --client <kobo|crosspoint>
 
 The configuration file is read from $READER_HUB_CONFIG.
 `
 
-// readeckTimeout bounds each request to Readeck. A cycle has no overall
+// sourceTimeout bounds each request to a source. A cycle has no overall
 // deadline: the timer starts a oneshot, which never overlaps itself, and a first
 // import of hundreds of bookmarks takes longer than the timer's period.
-const readeckTimeout = 30 * time.Second
+const sourceTimeout = 30 * time.Second
 
 var log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 
@@ -121,22 +124,36 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 
 func (a *app) Close() error { return a.store.Close() }
 
-// pollOnce runs one poll cycle for each user with a Readeck, through hc.
+// pollOnce runs, for each user, one poll cycle per configured source through
+// hc: Readeck first, then Miniflux. One source failing does not skip the other.
 func (a *app) pollOnce(ctx context.Context, hc *http.Client) error {
 	var errs []error
 	for _, u := range a.users {
-		if u.Readeck == nil {
-			continue
+		if r := u.Readeck; r != nil {
+			errs = append(errs, a.cycle(ctx, u.ID, r.TokenFile, func(token string) hub.Source {
+				return readeck.New(r.URL, token, hc)
+			}))
 		}
-		token, err := os.ReadFile(u.Readeck.TokenFile)
-		if err == nil {
-			err = a.poller.Cycle(ctx, u.ID, readeck.New(u.Readeck.URL, strings.TrimSpace(string(token)), hc))
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("user %s: %w", u.ID, err))
+		if m := u.Miniflux; m != nil {
+			errs = append(errs, a.cycle(ctx, u.ID, m.TokenFile, func(token string) hub.Source {
+				return miniflux.New(m.URL, m.PublicURL, token, hc)
+			}))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// cycle reads the token file and runs one cycle on the source built with it.
+func (a *app) cycle(ctx context.Context, user reading.UserID, tokenFile string, src func(token string) hub.Source) error {
+	token, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return fmt.Errorf("user %s: %w", user, err)
+	}
+	s := src(strings.TrimSpace(string(token)))
+	if err := a.poller.Cycle(ctx, user, s); err != nil {
+		return fmt.Errorf("user %s: %s: %w", user, s.Name(), err)
+	}
+	return nil
 }
 
 func serve(cfg config.Config, _ []string) error {
@@ -166,14 +183,23 @@ func serve(cfg config.Config, _ []string) error {
 	return srv.Shutdown(shutCtx)
 }
 
-func poll(cfg config.Config, _ []string) error {
+func poll(cfg config.Config, args []string) error {
+	fl := flag.NewFlagSet("poll", flag.ContinueOnError)
+	confirm := fl.Bool("confirm-deletions", false, "let a full comparison delete past the mass-deletion guard")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() > 0 {
+		return fmt.Errorf("poll: unexpected arguments %q; usage: reader-hub poll [--confirm-deletions]", fl.Args())
+	}
 	ctx := context.Background()
 	a, err := newApp(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = a.Close() }()
-	return a.pollOnce(ctx, &http.Client{Timeout: readeckTimeout})
+	a.poller.ConfirmDeletions = *confirm
+	return a.pollOnce(ctx, &http.Client{Timeout: sourceTimeout})
 }
 
 func deviceAdd(cfg config.Config, args []string) error {
