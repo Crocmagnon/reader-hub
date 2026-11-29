@@ -1,0 +1,266 @@
+package hub
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+var t0 = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+
+func newManage(store *fakeStore, logins map[string]reading.UserID) *ManageService {
+	svc := NewManageService(store.manageTx(),
+		map[reading.UserID][]string{"a": {"src"}, "b": {"src"}, "c": {"src"}}, logins)
+	svc.now = func() time.Time { return t0 }
+	return svc
+}
+
+var abLogins = map[string]reading.UserID{"login-a": "a", "login-b": "b"}
+
+func login(t *testing.T, svc *ManageService, l, previous string) string {
+	t.Helper()
+	tok, _, err := svc.Login(t.Context(), l, previous)
+	must(t, err)
+	return tok
+}
+
+func wantSession(t *testing.T, svc *ManageService, tok string, want reading.UserID) {
+	t.Helper()
+	got, err := svc.SessionUser(t.Context(), tok)
+	if want == "" {
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("SessionUser = %q, %v; want ErrNotFound", got, err)
+		}
+		return
+	}
+	if err != nil || got != want {
+		t.Fatalf("SessionUser = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestManage_Login(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	must(t, store.PutSession(ctx, "stale", "a", t0))
+
+	tok, user, err := svc.Login(ctx, "login-a", "")
+	must(t, err)
+	if user != "a" || len(tok) != 43 {
+		t.Fatalf("Login = %q (len %d), %q", tok, len(tok), user)
+	}
+	wantSession(t, svc, tok, "a")
+	if _, ok := store.data.sessions["stale"]; ok {
+		t.Fatal("expired session not deleted by login")
+	}
+
+	if _, _, err := svc.Login(ctx, "nobody", tok); !errors.Is(err, ErrUnknownLogin) {
+		t.Fatalf("unknown login: %v", err)
+	}
+	wantSession(t, svc, tok, "a")
+
+	tok2 := login(t, svc, "login-a", tok)
+	wantSession(t, svc, tok, "")
+	wantSession(t, svc, tok2, "a")
+}
+
+func TestManage_SessionOfRemovedUser(t *testing.T) {
+	for name, logins := range map[string]map[string]reading.UserID{
+		"user removed":        {"login-a": "a"},
+		"login removed":       {"login-a": "a"}, // b stays in sources
+		"login maps to other": {"login-a": "a", "login-b": "c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newFakeStore()
+			tok := login(t, newManage(store, abLogins), "login-b", "")
+			svc := newManage(store, logins)
+			if name == "user removed" {
+				svc.sources = map[reading.UserID][]string{"a": {"src"}}
+			}
+			wantSession(t, svc, tok, "")
+			if _, ok := store.data.sessions[TokenHash(tok)]; ok {
+				t.Fatal("session of removed user kept")
+			}
+		})
+	}
+}
+
+func TestManage_SessionExpiry(t *testing.T) {
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	tok := login(t, svc, "login-a", "")
+	svc.now = func() time.Time { return t0.Add(sessionLifetime) }
+	wantSession(t, svc, tok, "")
+}
+
+func TestManage_Logout(t *testing.T) {
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	tok := login(t, svc, "login-a", "")
+	must(t, svc.Logout(t.Context(), tok))
+	wantSession(t, svc, tok, "")
+}
+
+func TestManage_LogoutUnknown(t *testing.T) {
+	if err := newManage(newFakeStore(), abLogins).Logout(t.Context(), "unknown"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManage_Devices(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	tok, id, err := svc.AddDevice(ctx, "a", "  Kobo Libra  ", Kobo)
+	must(t, err)
+	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(string(id)) || len(tok) != 43 {
+		t.Fatalf("AddDevice = %q, %q", tok, id)
+	}
+	user, dev, err := store.DeviceUser(ctx, TokenHash(tok))
+	if err != nil || user != "a" || dev != id {
+		t.Fatalf("DeviceUser = %q, %q, %v", user, dev, err)
+	}
+	devs, err := svc.Devices(ctx, "a")
+	must(t, err)
+	want := []DeviceInfo{{ID: id, Name: "Kobo Libra", Client: Kobo, Added: t0}}
+	if !slices.Equal(devs, want) {
+		t.Fatalf("Devices = %+v, want %+v", devs, want)
+	}
+	if _, _, err := svc.AddDevice(ctx, "a", " \t", Kobo); !errors.Is(err, ErrEmptyName) {
+		t.Fatalf("empty name: %v", err)
+	}
+	must(t, svc.RevokeDevice(ctx, "a", id))
+	if _, _, err := store.DeviceUser(ctx, TokenHash(tok)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked device: %v", err)
+	}
+}
+
+func TestManage_ForeignIDs(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	tok, dev, err := svc.AddDevice(ctx, "b", "B's", Kobo)
+	must(t, err)
+	lib, err := svc.CreateLibrary(ctx, "b", Library{Name: "B", Sources: []string{"src"}})
+	must(t, err)
+	before, _ := store.Libraries(ctx, "b")
+
+	if err := svc.RevokeDevice(ctx, "a", dev); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RevokeDevice: %v", err)
+	}
+	if _, err := svc.Library(ctx, "a", lib); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Library: %v", err)
+	}
+	if err := svc.UpdateLibrary(ctx, "a", Library{ID: lib, Name: "Mine", Sources: []string{"src"}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateLibrary: %v", err)
+	}
+	if err := svc.DeleteLibrary(ctx, "a", lib); !errors.Is(err, ErrNotFound) {
+		t.Errorf("DeleteLibrary: %v", err)
+	}
+	if user, _, err := store.DeviceUser(ctx, TokenHash(tok)); err != nil || user != "b" {
+		t.Errorf("b's device: %q, %v", user, err)
+	}
+	if after, _ := store.Libraries(ctx, "b"); !slices.EqualFunc(before, after, libEqual) {
+		t.Errorf("b's libraries changed: %v", after)
+	}
+	if mine, _ := store.Libraries(ctx, "a"); len(mine) != 0 {
+		t.Errorf("a's libraries: %v", mine)
+	}
+}
+
+func libEqual(x, y Library) bool {
+	return x.ID == y.ID && x.Name == y.Name && slices.Equal(x.Sources, y.Sources) &&
+		slices.Equal(x.Labels, y.Labels) && x.Status == y.Status && slices.Equal(x.Sort, y.Sort) && x.Max == y.Max
+}
+
+func libIDs(t *testing.T, store *fakeStore) []LibraryID {
+	t.Helper()
+	libs, err := store.Libraries(t.Context(), "a")
+	must(t, err)
+	var ids []LibraryID
+	for _, l := range libs {
+		ids = append(ids, l.ID)
+	}
+	return ids
+}
+
+func TestManage_Libraries(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	mk := func(name string) Library { return Library{Name: name, Sources: []string{"src"}} }
+	var ids []LibraryID
+	for _, n := range []string{"One", "Two", "Three"} {
+		id, err := svc.CreateLibrary(ctx, "a", mk(n))
+		must(t, err)
+		if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(string(id)) {
+			t.Fatalf("new ID %q", id)
+		}
+		ids = append(ids, id)
+	}
+	if got := libIDs(t, store); !slices.Equal(got, ids) {
+		t.Fatalf("after creates: %v, want %v", got, ids)
+	}
+
+	upd := mk("Deux")
+	upd.ID = ids[1]
+	must(t, svc.UpdateLibrary(ctx, "a", upd))
+	got, err := svc.Library(ctx, "a", ids[1])
+	must(t, err)
+	if got.Name != "Deux" || !slices.Equal(libIDs(t, store), ids) {
+		t.Fatalf("after update: %+v, order %v", got, libIDs(t, store))
+	}
+
+	dup := mk("One")
+	dup.ID = ids[2]
+	var le *LibraryError
+	if err := svc.UpdateLibrary(ctx, "a", dup); !errors.As(err, &le) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	if got, _ := svc.Library(ctx, "a", ids[2]); got.Name != "Three" {
+		t.Fatalf("failed update wrote: %+v", got)
+	}
+
+	must(t, svc.DeleteLibrary(ctx, "a", ids[1]))
+	if got := libIDs(t, store); !slices.Equal(got, []LibraryID{ids[0], ids[2]}) {
+		t.Fatalf("after delete: %v", got)
+	}
+}
+
+func TestManage_LibraryCounts(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	for i, id := range []reading.DocumentID{"d1", "d2", "d3"} {
+		d := doc(id, string(id), i)
+		d.User = "a"
+		addDoc(t, store, d)
+	}
+	must(t, store.PutState(ctx, "a", "d1", statusState(t, reading.Reading)))
+	capped := Library{Name: "Capped", Sources: []string{"src"}, Status: NotRead, Max: 1,
+		Sort: []SortKey{{Field: SortAdded, Desc: true}}}
+	_, err := svc.CreateLibrary(ctx, "a", capped)
+	must(t, err)
+	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "All", Sources: []string{"src"}})
+	must(t, err)
+
+	infos, err := svc.Libraries(ctx, "a")
+	must(t, err)
+	docs, _ := store.Documents(ctx, "a")
+	states := map[reading.DocumentID]reading.State{}
+	for _, d := range docs {
+		states[d.ID] = stateOf(t, store, "a", d.ID)
+	}
+	if len(infos) != 2 || infos[0].Count != 2 || infos[1].Count != 3 {
+		t.Fatalf("Libraries = %+v", infos)
+	}
+	for _, info := range infos {
+		if n := len(Members(info.Library, docs, states)); info.Count != n {
+			t.Errorf("%s: Count %d, Members %d", info.Name, info.Count, n)
+		}
+	}
+}
