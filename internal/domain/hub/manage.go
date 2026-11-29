@@ -1,0 +1,251 @@
+package hub
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+const sessionLifetime = 30 * 24 * time.Hour
+
+var (
+	ErrUnknownLogin = errors.New("unknown login")
+	ErrEmptyName    = errors.New("empty device name")
+)
+
+// ManageTx runs fn in a transaction: if fn fails, nothing it wrote is kept.
+type ManageTx func(ctx context.Context, fn func(ManageStore) error) error
+
+// LibraryInfo is a library and the number of manifest documents in it.
+type LibraryInfo struct {
+	Library
+	Count int
+}
+
+// ManageService is what the web UI does: sessions, devices and libraries.
+// Every method but Login takes the session's user.
+type ManageService struct {
+	tx      ManageTx
+	sources map[reading.UserID][]string
+	logins  map[string]reading.UserID
+	now     func() time.Time
+}
+
+func NewManageService(tx ManageTx, sources map[reading.UserID][]string, logins map[string]reading.UserID) *ManageService {
+	return &ManageService{tx: tx, sources: sources, logins: logins, now: time.Now}
+}
+
+// newToken returns 32 random bytes, base64url: a device or session token.
+func newToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // never fails
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// newID returns 8 random bytes, hex: a device or library ID.
+func newID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Login creates a session for the user mapped to login, replacing
+// previousToken's session if any.
+func (s *ManageService) Login(ctx context.Context, login, previousToken string) (string, reading.UserID, error) {
+	user, ok := s.logins[login]
+	if !ok {
+		return "", "", ErrUnknownLogin
+	}
+	token, now := newToken(), s.now()
+	err := s.tx(ctx, func(tx ManageStore) error {
+		if previousToken != "" {
+			if err := tx.DeleteSession(ctx, TokenHash(previousToken)); err != nil {
+				return err
+			}
+		}
+		if err := tx.DeleteExpiredSessions(ctx, now); err != nil {
+			return err
+		}
+		return tx.PutSession(ctx, TokenHash(token), user, now.Add(sessionLifetime))
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return token, user, nil
+}
+
+// SessionUser returns the session's user, or ErrNotFound if the session is
+// missing, expired, or its user no longer has a login (then it is deleted).
+func (s *ManageService) SessionUser(ctx context.Context, token string) (reading.UserID, error) {
+	var user reading.UserID
+	removed := false
+	err := s.tx(ctx, func(tx ManageStore) error {
+		var err error
+		user, err = tx.SessionUser(ctx, TokenHash(token), s.now())
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(slices.Collect(maps.Values(s.logins)), user) {
+			removed = true // returning nil keeps the deletion
+			return tx.DeleteSession(ctx, TokenHash(token))
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if removed {
+		return "", fmt.Errorf("session of user %s without login: %w", user, ErrNotFound)
+	}
+	return user, nil
+}
+
+// Logout deletes the session; an unknown token is not an error.
+func (s *ManageService) Logout(ctx context.Context, token string) error {
+	return s.tx(ctx, func(tx ManageStore) error { return tx.DeleteSession(ctx, TokenHash(token)) })
+}
+
+func (s *ManageService) Devices(ctx context.Context, user reading.UserID) (devs []DeviceInfo, err error) {
+	err = s.tx(ctx, func(tx ManageStore) error {
+		devs, err = tx.UserDevices(ctx, user)
+		return err
+	})
+	return devs, err
+}
+
+// AddDevice creates a device and returns its token, to show once.
+func (s *ManageService) AddDevice(ctx context.Context, user reading.UserID, name string, client ClientType) (string, reading.DeviceID, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", "", ErrEmptyName
+	}
+	token, id := newToken(), reading.DeviceID(newID())
+	err := s.tx(ctx, func(tx ManageStore) error {
+		return tx.PutDevice(ctx, user, id, name, client, TokenHash(token), s.now())
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return token, id, nil
+}
+
+// RevokeDevice deletes the device; ErrNotFound for a missing or foreign one.
+func (s *ManageService) RevokeDevice(ctx context.Context, user reading.UserID, id reading.DeviceID) error {
+	return s.tx(ctx, func(tx ManageStore) error { return tx.DeleteDevice(ctx, user, id) })
+}
+
+// Sources returns the user's configured sources.
+func (s *ManageService) Sources(user reading.UserID) []string {
+	return slices.Clone(s.sources[user])
+}
+
+// Libraries lists the user's libraries, with the number of documents the
+// manifest puts in each.
+func (s *ManageService) Libraries(ctx context.Context, user reading.UserID) ([]LibraryInfo, error) {
+	var m Manifest
+	err := s.tx(ctx, func(tx ManageStore) (err error) {
+		m, err = buildManifest(ctx, tx, user)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	counts := map[LibraryID]int{}
+	for _, d := range m.Documents {
+		for id := range d.Ranks {
+			counts[id]++
+		}
+	}
+	infos := make([]LibraryInfo, len(m.Libraries))
+	for i, l := range m.Libraries {
+		infos[i] = LibraryInfo{Library: l, Count: counts[l.ID]}
+	}
+	return infos, nil
+}
+
+// Library returns one of the user's libraries; ErrNotFound for a missing or foreign one.
+func (s *ManageService) Library(ctx context.Context, user reading.UserID, id LibraryID) (Library, error) {
+	var lib Library
+	err := s.tx(ctx, func(tx ManageStore) error {
+		libs, err := tx.Libraries(ctx, user)
+		if err != nil {
+			return err
+		}
+		i, err := libraryIndex(libs, user, id)
+		if err != nil {
+			return err
+		}
+		lib = libs[i]
+		return nil
+	})
+	return lib, err
+}
+
+// CreateLibrary appends lib with a new ID.
+func (s *ManageService) CreateLibrary(ctx context.Context, user reading.UserID, lib Library) (LibraryID, error) {
+	lib.ID = LibraryID(newID())
+	err := s.changeLibraries(ctx, user, func(libs []Library) ([]Library, error) {
+		return append(libs, lib), nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return lib.ID, nil
+}
+
+// UpdateLibrary replaces the library of ID lib.ID, in place.
+func (s *ManageService) UpdateLibrary(ctx context.Context, user reading.UserID, lib Library) error {
+	return s.changeLibraries(ctx, user, func(libs []Library) ([]Library, error) {
+		i, err := libraryIndex(libs, user, lib.ID)
+		if err != nil {
+			return nil, err
+		}
+		libs[i] = lib
+		return libs, nil
+	})
+}
+
+func (s *ManageService) DeleteLibrary(ctx context.Context, user reading.UserID, id LibraryID) error {
+	return s.changeLibraries(ctx, user, func(libs []Library) ([]Library, error) {
+		i, err := libraryIndex(libs, user, id)
+		if err != nil {
+			return nil, err
+		}
+		return slices.Delete(libs, i, i+1), nil
+	})
+}
+
+// changeLibraries reads the user's list, changes it, validates the result and
+// writes it, in one transaction.
+func (s *ManageService) changeLibraries(ctx context.Context, user reading.UserID, change func([]Library) ([]Library, error)) error {
+	return s.tx(ctx, func(tx ManageStore) error {
+		libs, err := tx.Libraries(ctx, user)
+		if err != nil {
+			return err
+		}
+		if libs, err = change(libs); err != nil {
+			return err
+		}
+		if err := ValidateLibraries(libs, s.sources[user]); err != nil {
+			return err
+		}
+		return tx.PutLibraries(ctx, user, libs)
+	})
+}
+
+func libraryIndex(libs []Library, user reading.UserID, id LibraryID) (int, error) {
+	i := slices.IndexFunc(libs, func(l Library) bool { return l.ID == id })
+	if i < 0 {
+		return 0, fmt.Errorf("library %s of user %s: %w", id, user, ErrNotFound)
+	}
+	return i, nil
+}

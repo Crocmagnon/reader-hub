@@ -36,6 +36,12 @@ type fakeData struct {
 	applied   map[appliedKey]bool
 	devices   map[string]fakeDevice // by token hash
 	cursors   map[cursorKey]fakeCursor
+	sessions  map[string]fakeSession // by token hash
+}
+
+type fakeSession struct {
+	user    reading.UserID
+	expires time.Time
 }
 
 type fakeCursor struct {
@@ -61,7 +67,7 @@ type fakeDevice struct {
 	added, lastSync time.Time
 }
 
-var _ SyncStore = (*fakeStore)(nil)
+var _ ManageStore = (*fakeStore)(nil)
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{mu: &sync.Mutex{}, data: &fakeData{
@@ -76,6 +82,7 @@ func newFakeStore() *fakeStore {
 		applied:   map[appliedKey]bool{},
 		devices:   map[string]fakeDevice{},
 		cursors:   map[cursorKey]fakeCursor{},
+		sessions:  map[string]fakeSession{},
 	}}
 }
 
@@ -93,6 +100,7 @@ func (d *fakeData) clone() *fakeData {
 	c.applied = maps.Clone(d.applied)
 	c.devices = maps.Clone(d.devices)
 	c.cursors = maps.Clone(d.cursors)
+	c.sessions = maps.Clone(d.sessions)
 	return &c
 }
 
@@ -401,4 +409,35 @@ func (f *fakeStore) pollerTx() PollerTx {
 	return func(ctx context.Context, fn func(PollerStore) error) error {
 		return tx(ctx, func(s SyncStore) error { return fn(s.(*fakeStore)) })
 	}
+}
+
+// manageTx returns the ManageTx of the fake.
+func (f *fakeStore) manageTx() ManageTx {
+	tx := f.tx()
+	return func(ctx context.Context, fn func(ManageStore) error) error {
+		return tx(ctx, func(s SyncStore) error { return fn(s.(*fakeStore)) })
+	}
+}
+
+func (f *fakeStore) PutSession(_ context.Context, tokenHash string, user reading.UserID, expires time.Time) error {
+	f.data.sessions[tokenHash] = fakeSession{user, expires}
+	return nil
+}
+
+func (f *fakeStore) SessionUser(_ context.Context, tokenHash string, now time.Time) (reading.UserID, error) {
+	s, ok := f.data.sessions[tokenHash]
+	if !ok || !s.expires.After(now) {
+		return "", ErrNotFound
+	}
+	return s.user, nil
+}
+
+func (f *fakeStore) DeleteSession(_ context.Context, tokenHash string) error {
+	delete(f.data.sessions, tokenHash)
+	return nil
+}
+
+func (f *fakeStore) DeleteExpiredSessions(_ context.Context, now time.Time) error {
+	maps.DeleteFunc(f.data.sessions, func(_ string, s fakeSession) bool { return !s.expires.After(now) })
+	return nil
 }
