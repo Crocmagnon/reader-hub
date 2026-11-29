@@ -57,14 +57,6 @@ var (
 	chapterTmpl   = template.Must(template.New("chapter").Parse(chapterSource))
 )
 
-// imageExt maps the media types an EPUB may embed to their file extension.
-var imageExt = map[string]string{
-	"image/jpeg": "jpg",
-	"image/png":  "png",
-	"image/gif":  "gif",
-	"image/webp": "webp",
-}
-
 // entryUID identifies an entry across reader-hub databases: Miniflux IDs are only unique
 // within one Miniflux instance, so the feed's site URL takes part.
 func entryUID(siteURL string, id int64) string {
@@ -92,6 +84,9 @@ func buildEPUB(ctx context.Context, e entry, fetch fetchImage) ([]byte, error) {
 			return p, p != ""
 		}
 		local[src] = ""
+		if total >= maxImageBytesTotal {
+			return "", false
+		}
 		data, mediaType, err := fetch(ctx, src)
 		ext, isImage := imageExt[mediaType]
 		if err != nil || !isImage || total+len(data) > maxImageBytesTotal {

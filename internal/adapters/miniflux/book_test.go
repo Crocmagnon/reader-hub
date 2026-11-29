@@ -189,3 +189,15 @@ func keys(m map[string]string) []string {
 	}
 	return ks
 }
+
+func TestBuildEPUB_NoFetchOnceBudgetSpent(t *testing.T) {
+	var fetched []string
+	fetch := func(_ context.Context, url string) ([]byte, string, error) {
+		fetched = append(fetched, url)
+		return append(append([]byte{}, pngHeader...), make([]byte, maxImageBytesTotal-len(pngHeader))...), "image/png", nil
+	}
+	build(t, testEntry(`<img src="a"><img src="b">`), fetch)
+	if len(fetched) != 1 {
+		t.Errorf("fetched %v, want only a", fetched)
+	}
+}

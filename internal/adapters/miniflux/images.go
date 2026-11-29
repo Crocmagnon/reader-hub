@@ -17,6 +17,14 @@ import (
 // maxImageBytes caps one image; the per-entry budget is the EPUB builder's.
 const maxImageBytes = 2 << 20
 
+// imageExt maps the media types an EPUB may embed to their file extension.
+var imageExt = map[string]string{
+	"image/jpeg": "jpg",
+	"image/png":  "png",
+	"image/gif":  "gif",
+	"image/webp": "webp",
+}
+
 var errLocalAddress = errors.New("refusing to dial a local address")
 
 // refusedPrefixes are refused outright: "this network", CGNAT (Tailscale),
@@ -31,7 +39,7 @@ var refusedPrefixes = []netip.Prefix{
 // newImageFetcher fetches entry images from the Internet and from Miniflux at
 // apiURL, never from any other local address. Image URLs under publicURL
 // (Miniflux's BASE_URL, empty when none) are fetched from apiURL instead.
-func newImageFetcher(timeout time.Duration, apiURL, publicURL string) func(ctx context.Context, url string) ([]byte, string, error) {
+func newImageFetcher(timeout time.Duration, apiURL, publicURL string) fetchImage {
 	allowed := allowedHostPort(apiURL)
 	plain := &net.Dialer{}
 	guarded := &net.Dialer{Control: refuseLocal}
@@ -75,12 +83,11 @@ func newImageFetcher(timeout time.Duration, apiURL, publicURL string) func(ctx c
 		if len(data) > maxImageBytes {
 			return nil, "", fmt.Errorf("image %s: larger than %d bytes", u.Redacted(), maxImageBytes)
 		}
-		switch mt := http.DetectContentType(data); mt {
-		case "image/jpeg", "image/png", "image/gif", "image/webp":
-			return data, mt, nil
-		default:
+		mt := http.DetectContentType(data)
+		if _, ok := imageExt[mt]; !ok {
 			return nil, "", fmt.Errorf("image %s: media type %q not allowed", u.Redacted(), mt)
 		}
+		return data, mt, nil
 	}
 }
 
