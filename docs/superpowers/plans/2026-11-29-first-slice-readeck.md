@@ -305,6 +305,32 @@ Inserted at Gabriel's request: the single `Store` interface is too large; each c
 - [ ] **Step 5:** Manual check: run `reader-hub device-add`, `poll`, then `serve` against a local config pointing at a Readeck test token; `curl -H "Authorization: Bearer …" -d '{"updates":[],"held":{}}' localhost:8020/api/v1/sync` returns `complete: true` with the bookmarks.
 - [ ] **Step 6:** Commit `feat: HTTP API, configuration and commands`.
 
+### Task 7b: End-to-end integration tests
+
+Inserted at Gabriel's request: every earlier test uses fakes or one adapter alone; these tests run the real wiring end to end, in both directions (device → API → SQLite → poller → Readeck, and back).
+
+**Files:**
+- Modify: `cmd/reader-hub/` — extract the wiring that `serve` and `poll` share into a function the tests call (e.g. `newApp(cfg config.Config, hc *http.Client) (*app, error)` exposing the HTTP handler and a `pollOnce(ctx)`), so the tests exercise the same code as production
+- Create: `cmd/reader-hub/e2e_test.go` (package `main`), `cmd/reader-hub/fakereadeck_test.go`
+
+**Interfaces:**
+- Consumes: everything from Tasks 1–7.
+- Test harness: a temp state directory (real SQLite and file store); a **fake Readeck** in `httptest` keeping bookmarks in memory (`/api/bookmarks/sync`, `/api/bookmarks/{id}`, `/api/bookmarks/{id}/article.epub`, `PATCH /api/bookmarks/{id}`), recording every PATCH body, able to fail a route on demand, and with a controllable clock for `time`/`updated`; the real HTTP handler in `httptest`; two device tokens from `device-add`'s code path (a Kobo and an X4) on one user and one "not read" library.
+
+- [ ] **Step 1: Write the scenarios** (one test function each, real JSON over HTTP, helpers for "device syncs with queue" and "poll once"):
+  1. `TestE2E_ReadeckToDevice`: a bookmark appears → poll → the device's manifest lists it, `complete: true` last; downloading the file returns exactly the fake's EPUB bytes.
+  2. `TestE2E_DeviceToReadeck`: the device sends reading 0.5 → poll → the fake received `{"read_progress":50,"is_archived":false,"read_anchor":""}`-equivalent fields (only the changed ones) → next poll: the echo is recognised, no new PATCH.
+  3. `TestE2E_ReadOnDevice`: the device marks read → poll → the fake is archived at 100 → the document leaves the device's manifest.
+  4. `TestE2E_ArchiveAndUnarchiveInReadeck`: archive in the fake → poll → gone from the manifest; unarchive → poll → back as unread, and the fake got a PATCH setting `read_progress` 0.
+  5. `TestE2E_Failures`: the fake answers 500 to a PATCH → the next poll pushes it successfully; an EPUB answering 500 puts that bookmark in the retry set while another bookmark still reaches the manifest; once the EPUB works, the bookmark arrives.
+  6. `TestE2E_DeletedWhileDeviceOffline`: the device holds unsent progress, the bookmark is deleted in Readeck → poll → the device's sync succeeds and the document is not in the manifest.
+  7. `TestE2E_LostAnswerResend`: the device sends the same queue twice (same update IDs) → applied once; the fake gets one PATCH.
+  8. `TestE2E_TwoOfflineDevicesRace`: both devices sync (same manifest), go offline; the Kobo reads to 0.6, the X4 to 0.4; the X4 syncs first, then the Kobo → furthest wins (0.6) on both manifests and in Readeck (60); then the X4, now synced, moves back to 0.2 with a current base → applied (backward move by a device that saw the current state).
+  9. `TestE2E_OfflineDeviceVsReadeckWeb`: the device syncs at 0.3 and goes offline; on the web the user reads to 70 % (fake `read_progress` 70) → poll; the device comes back with 0.35 based on the old revision → 0.7 stays; then the web scrolls back to the top (`read_progress` 3, then 0) → poll → ignored, the device still gets 0.7; finally the user archives on the web while the device is offline with a queued position → poll, then device sync → the document stays read and leaves the manifest.
+- [ ] **Step 2:** Run `mise run test` → the scenarios fail until the wiring extraction exists, then fix any real bug they reveal in a separate commit per bug (`fix: …`), never by weakening a scenario.
+- [ ] **Step 3:** `mise run lint && mise run test` → PASS; the e2e tests run in CI with the rest (keep each under a second: no sleeps, controllable clock).
+- [ ] **Step 4:** Commit `test: end-to-end scenarios over real SQLite and a fake Readeck`.
+
 ### Task 8: Deployment on srv-1 (repository `Crocmagnon/nixos-config`)
 
 **Files** (in nixos-config, new branch, worktree via `git wt-add`):
