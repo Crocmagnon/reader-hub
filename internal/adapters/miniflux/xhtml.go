@@ -10,11 +10,11 @@ import (
 
 // Elements dropped with everything inside them: no e-reader plays them, and their
 // fallback content is usually "your browser does not support…".
-var skippedSubtrees = []string{"iframe", "video", "audio", "object", "script", "style", "frame"}
+var skippedSubtrees = []string{"iframe", "video", "audio", "object", "script", "style", "frame", "frameset", "head", "title"}
 
 // Elements whose tags are dropped, keeping their text: void media sources (no subtree to
 // skip), and document-level or interactive elements that have no business in a book.
-var droppedTags = []string{"embed", "source", "track", "link", "meta", "base", "form", "input", "button", "html", "head", "body", "title"}
+var droppedTags = []string{"embed", "source", "track", "link", "meta", "base", "form", "input", "button", "html", "body"}
 
 // maxDepth caps the open elements: deeper start tags are dropped and only their text is
 // kept, so that closing tags scan a bounded stack and hostile nesting stays linear.

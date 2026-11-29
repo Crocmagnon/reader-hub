@@ -80,12 +80,12 @@ func TestXHTML_DropsEmbedsAndScripts(t *testing.T) {
 func TestXHTML_DropsDocumentTags(t *testing.T) {
 	out, _ := toXHTML(`<html><head><title>T</title></head><body><p>x</p><frameset><frame src="f">fb</frame></frameset></body></html>`, keepImg)
 	parseStrict(t, out)
-	for _, bad := range []string{"<html", "<head", "<body", "<title", "<frame ", "fb"} {
+	for _, bad := range []string{"<html", "<head", "<body", "<title", "<frame", "fb", ">T<"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("output keeps %q: %s", bad, out)
 		}
 	}
-	if !strings.Contains(out, "<p>x</p>") || !strings.Contains(out, "T") {
+	if !strings.Contains(out, "<p>x</p>") {
 		t.Errorf("text lost: %s", out)
 	}
 }
