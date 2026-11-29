@@ -108,6 +108,25 @@ Rules to implement (spec "Reading state and reconciliation"), each pinned by a t
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(reading): reconciliation rules`.
 
+### Task 2b: Tooling (mise, prek, golangci-lint, CI)
+
+Inserted at Gabriel's request after Task 2; every later task runs `mise run lint` and `mise run test`.
+
+**Files:**
+- Create: `mise.toml`, `.pre-commit-config.yaml`, `.golangci.yml`
+- Modify: `.github/workflows/test.yml`, `CLAUDE.md`, `README.md` (developer setup), existing Go files only to satisfy the linters (separate commit)
+
+**Interfaces:**
+- Produces: `mise run build`, `mise run test`, `mise run lint`; pre-commit hooks run through prek that call those mise tasks; CI runs the same hooks.
+
+- [ ] **Step 1: mise.** `mise.toml` installs `go`, `prek` and `golangci-lint` (pinned versions; `golangci-lint` v2). **Go stays in sync with `go.mod`**: use mise's support for reading the Go version from `go.mod` if the current mise release offers it (check mise's docs for the Go backend's idiomatic version files); otherwise derive the version from `go.mod` with a mise template, so that `go.mod` remains the single source of truth. Tasks: `build` = `go build ./...` (and `nix build` is not part of it: Nix stays the deployment build), `test` = `go test ./...`, `lint` = `golangci-lint run`.
+- [ ] **Step 2: golangci-lint.** `.golangci.yml` in v2 format with a basic configuration: the default linters plus `gofmt`/`goimports` as formatters, no exotic linters. Run `mise run lint`; fix what it reports in existing code in a separate commit (`style: satisfy golangci-lint`).
+- [ ] **Step 3: prek.** `.pre-commit-config.yaml` with local hooks (`language: system`) running `mise run lint` and `mise run test`, both on Go files, `pass_filenames: false`. Document `mise install && prek install` in `README.md` and `CLAUDE.md`.
+- [ ] **Step 4: CI.** Replace the `go vet` / `go test` steps of `.github/workflows/test.yml` with `jdx/mise-action` (installs the tools from `mise.toml`) followed by `prek run --all-files`.
+- [ ] **Step 5: CLAUDE.md** commands become `mise run build`, `mise run test`, `mise run lint`; mention that `go.mod` drives the Go version.
+- [ ] **Step 6:** Run `mise install && mise run lint && mise run test && prek run --all-files` → all succeed. Push and check that the CI run on the PR is green.
+- [ ] **Step 7:** Commit `chore: mise, prek and golangci-lint`.
+
 ### Task 3: Readeck rules
 
 **Files:**
