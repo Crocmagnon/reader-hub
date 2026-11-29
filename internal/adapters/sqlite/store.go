@@ -316,31 +316,28 @@ func (s *Store) MarkUpdateApplied(ctx context.Context, device reading.DeviceID, 
 
 func (s *Store) Echo(ctx context.Context, user reading.UserID, doc reading.DocumentID) (upstream.Echo, error) {
 	var e upstream.Echo
-	var pArchived sql.NullBool
-	var pProgress sql.NullInt64
-	err := s.q.QueryRowContext(ctx, `SELECT confirmed_archived, confirmed_progress, pending_archived, pending_progress
+	var pending sql.NullString
+	err := s.q.QueryRowContext(ctx, `SELECT echo_confirmed, echo_pending
 		FROM echoes JOIN documents d ON d.id = echoes.doc_id WHERE doc_id = ? AND d.user_id = ?`, doc, user).
-		Scan(&e.Confirmed.Archived, &e.Confirmed.Progress, &pArchived, &pProgress)
+		Scan(&e.Confirmed, &pending)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, fmt.Errorf("echo of %s: %w", doc, hub.ErrNotFound)
 	}
-	if pArchived.Valid {
-		e.Pending = &upstream.ReadeckRaw{Archived: pArchived.Bool, Progress: int(pProgress.Int64)}
+	if pending.Valid {
+		p := upstream.Raw(pending.String)
+		e.Pending = &p
 	}
 	return e, err
 }
 
 func (s *Store) PutEcho(ctx context.Context, user reading.UserID, doc reading.DocumentID, e upstream.Echo) error {
-	var pArchived sql.NullBool
-	var pProgress sql.NullInt64
+	var pending sql.NullString
 	if e.Pending != nil {
-		pArchived = sql.NullBool{Bool: e.Pending.Archived, Valid: true}
-		pProgress = sql.NullInt64{Int64: int64(e.Pending.Progress), Valid: true}
+		pending = sql.NullString{String: string(*e.Pending), Valid: true}
 	}
-	return s.putOwned(ctx, user, doc, `INSERT OR REPLACE INTO echoes
-			(doc_id, confirmed_archived, confirmed_progress, pending_archived, pending_progress)
-		SELECT id, ?, ?, ?, ? FROM documents WHERE id = ? AND user_id = ?`,
-		e.Confirmed.Archived, e.Confirmed.Progress, pArchived, pProgress)
+	return s.putOwned(ctx, user, doc, `INSERT OR REPLACE INTO echoes (doc_id, echo_confirmed, echo_pending)
+		SELECT id, ?, ? FROM documents WHERE id = ? AND user_id = ?`,
+		string(e.Confirmed), pending)
 }
 
 func (s *Store) QueueOutbound(ctx context.Context, user reading.UserID, doc reading.DocumentID) error {

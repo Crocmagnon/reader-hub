@@ -59,11 +59,9 @@ CREATE TABLE IF NOT EXISTS cycle_tokens (
 );
 
 CREATE TABLE IF NOT EXISTS echoes (
-    doc_id             TEXT PRIMARY KEY REFERENCES documents(id),
-    confirmed_archived INTEGER NOT NULL,
-    confirmed_progress INTEGER NOT NULL,
-    pending_archived   INTEGER, -- both NULL: no pending push
-    pending_progress   INTEGER
+    doc_id         TEXT PRIMARY KEY REFERENCES documents(id),
+    echo_confirmed TEXT NOT NULL, -- upstream.Raw, '' when never seen
+    echo_pending   TEXT NULL      -- NULL: no pending push
 );
 
 -- INSERT OR REPLACE gives a requeued document a new seq; AUTOINCREMENT never reuses one.

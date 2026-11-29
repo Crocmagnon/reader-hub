@@ -9,7 +9,7 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
-var readeckLib = Library{ID: "readeck", Name: "Readeck", Sources: []string{"readeck"}, Status: NotRead,
+var srcLib = Library{ID: "src", Name: "Src", Sources: []string{"src"}, Status: NotRead,
 	Sort: []SortKey{{Field: SortAdded, Desc: true}}}
 
 // syncFixture holds a store with alice's library and one document, "d1", in its initial state.
@@ -17,7 +17,7 @@ func syncFixture(t *testing.T) (*fakeStore, *SyncService) {
 	t.Helper()
 	store := newFakeStore()
 	ctx := t.Context()
-	must(t, store.PutLibraries(ctx, "alice", []Library{readeckLib}))
+	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib}))
 	addDoc(t, store, doc("d1", "First", 0))
 	return store, NewSyncService(store, fakeFiles{})
 }
@@ -88,11 +88,11 @@ func TestSync_AppliesInOrderAndBuildsManifest(t *testing.T) {
 	if !m.Complete || m.Count != len(m.Documents) {
 		t.Fatalf("complete = %v, count = %d, documents = %d", m.Complete, m.Count, len(m.Documents))
 	}
-	if len(m.Libraries) != 1 || m.Libraries[0].ID != "readeck" {
+	if len(m.Libraries) != 1 || m.Libraries[0].ID != "src" {
 		t.Fatalf("libraries = %v", m.Libraries)
 	}
 	// d1 is read and the library holds not-read documents only.
-	if len(m.Documents) != 1 || m.Documents[0].Doc.ID != "d2" || m.Documents[0].Ranks["readeck"] != 0 {
+	if len(m.Documents) != 1 || m.Documents[0].Doc.ID != "d2" || m.Documents[0].Ranks["src"] != 0 {
 		t.Fatalf("documents = %+v, want d2 alone at rank 0", m.Documents)
 	}
 	if m.Documents[0].State.Status() != reading.Unread {

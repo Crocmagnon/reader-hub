@@ -144,9 +144,11 @@ func TestStore_RoundTrip(t *testing.T) {
 	if _, err := s.Echo(ctx, "a", "doc-a"); !errors.Is(err, hub.ErrNotFound) {
 		t.Fatalf("missing echo: %v", err)
 	}
+	pending, empty := upstream.Raw("p"), upstream.Raw("")
 	for _, e := range []upstream.Echo{
-		{Confirmed: upstream.ReadeckRaw{Progress: 40}, Pending: &upstream.ReadeckRaw{Archived: true, Progress: 100}},
-		{Confirmed: upstream.ReadeckRaw{Archived: true, Progress: 100}},
+		{Confirmed: "c", Pending: &pending},
+		{Confirmed: "c2"},
+		{Pending: &empty},
 	} {
 		if err := s.PutEcho(ctx, "a", "doc-a", e); err != nil {
 			t.Fatal(err)
