@@ -201,3 +201,15 @@ func TestBuildEPUB_NoFetchOnceBudgetSpent(t *testing.T) {
 		t.Errorf("fetched %v, want only a", fetched)
 	}
 }
+
+func TestBuildEPUB_ControlCharsInMetadata(t *testing.T) {
+	e := testEntry("x")
+	e.Title, e.Feed.Title, e.Author = "Ti\x01tle", "Fe\x02ed", "Au\x1bthor"
+	files := build(t, e, noImages)
+	text := parseStrict(t, files["OEBPS/Text/entry.xhtml"])
+	for _, want := range []string{"Title", "Feed", "Author"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("chapter text lacks %q:\n%s", want, text)
+		}
+	}
+}

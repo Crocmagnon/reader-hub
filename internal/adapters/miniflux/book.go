@@ -103,6 +103,9 @@ func buildEPUB(ctx context.Context, e entry, fetch fetchImage) ([]byte, error) {
 		slog.Warn("miniflux: entry content truncated at an HTML syntax error", "entry", e.ID)
 	}
 
+	// Text XML cannot carry would make the chapter unreadable.
+	e.Title, e.Feed.Title, e.Author = xmlChars(e.Title), xmlChars(e.Feed.Title), xmlChars(e.Author)
+	e.URL, e.Language = xmlChars(e.URL), xmlChars(e.Language)
 	lang := e.Language
 	if lang == "" {
 		lang = "und"
