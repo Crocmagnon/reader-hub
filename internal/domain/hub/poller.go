@@ -164,7 +164,8 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 	var file reading.FileVersion
 	var size int64
 	var sp reading.Spine
-	oldStored := found && p.stored(known.File)
+	// Only a deleted document or a new version needs to know: no open per known document and cycle.
+	oldStored := found && (known.Deleted || it.FileTag != known.FileTag) && p.stored(known.File)
 	if !found || known.Deleted && !oldStored || it.FileTag != known.FileTag {
 		if file, size, err = p.download(ctx, src, c.ID); err != nil {
 			return err
