@@ -5,10 +5,13 @@
 <div><dt>Étiquettes</dt><dd>{{template "labels" .Library}}</dd></div>
 <div><dt>Statut</dt><dd>{{template "status" .Library}}</dd></div>
 <div><dt>Tri</dt><dd>{{template "sort" .Library}}</dd></div>
-<div><dt>Documents</dt><dd>{{len .Documents}} document{{if gt (len .Documents) 1}}s{{end}}{{if and .Library.Max (gt .Matching .Library.Max)}}, limité à {{.Library.Max}} sur {{.Matching}} (les documents en cours restent au-delà){{end}}</dd></div>
+<div><dt>Documents</dt><dd>{{template "count" .}}</dd></div>
 </dl>
 <p class="actions"><a href="/web/libraries/{{.Library.ID}}">Modifier</a> <a href="/web/">Retour à l'accueil</a></p>
-{{if .Documents}}
+{{template "documents" .}}
+{{end}}
+{{define "count"}}{{len .Documents}} document{{if gt (len .Documents) 1}}s{{end}}{{if and .Library.Max (gt .Matching .Library.Max)}}, limité à {{.Library.Max}} sur {{.Matching}} (les documents en cours restent au-delà){{end}}{{end}}
+{{define "documents"}}{{if .Documents}}
 <ol class="preview">
 {{range .Documents}}
 <li>
@@ -23,3 +26,12 @@
 <p>Aucun document dans cette collection pour l'instant.</p>
 {{end}}
 {{end}}
+{{/* The collection form's live preview: the documents, or why there are none. */}}
+{{define "live"}}<h2>Aperçu</h2>
+{{if or .FormError .Errors}}
+{{with .FormError}}<p class="error">{{.}}</p>{{end}}
+{{range .Errors}}<p class="error">{{.}}</p>
+{{end}}{{else}}
+<p>{{template "count" .}}</p>
+{{template "documents" .}}
+{{end}}{{end}}

@@ -238,6 +238,47 @@ func (s *server) handleLibraryPreview(w http.ResponseWriter, r *http.Request, us
 	}{page{User: user, Title: "Aperçu de « " + lib.Name + " »"}, lib, p})
 }
 
+// handleLivePreview renders the collection the form posts as the preview page
+// lists it, or the errors saving it would meet, saving nothing: the form's
+// live preview.
+func (s *server) handleLivePreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	id := hub.LibraryID(r.PathValue("id"))
+	f := libraryForm{ID: id}
+	lib, ok := parseLibraryForm(r, &f, s.manage.Sources(user))
+	if ok {
+		var libErr *hub.LibraryError
+		switch err := s.manage.CheckLibrary(r.Context(), user, lib); {
+		case errors.As(err, &libErr):
+			if err := s.explain(r, user, id, libErr, &f); err != nil {
+				s.fail(w, r, "library error", err)
+				return
+			}
+		case errors.Is(err, hub.ErrNotFound):
+			s.notFound(w)
+			return
+		case err != nil:
+			s.fail(w, r, "check library", err)
+			return
+		}
+	}
+	data := struct {
+		Library hub.Library
+		hub.LibraryPreview
+		Errors    map[string]string
+		FormError string
+	}{Library: lib, Errors: f.Errors, FormError: f.FormError}
+	if len(f.Errors) > 0 || f.FormError != "" {
+		s.renderPart(w, http.StatusUnprocessableEntity, "library_preview", "live", data)
+		return
+	}
+	var err error
+	if data.LibraryPreview, err = s.manage.Preview(r.Context(), user, lib); err != nil {
+		s.fail(w, r, "library preview", err)
+		return
+	}
+	s.renderPart(w, http.StatusOK, "library_preview", "live", data)
+}
+
 // handleDeleteLibrary shows the confirmation on GET and deletes on POST.
 func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	lib, err := s.manage.Library(r.Context(), user, hub.LibraryID(r.PathValue("id")))

@@ -219,10 +219,7 @@ func (s *ManageService) Library(ctx context.Context, user reading.UserID, id Lib
 // CreateLibrary appends lib with a new ID.
 func (s *ManageService) CreateLibrary(ctx context.Context, user reading.UserID, lib Library) (LibraryID, error) {
 	lib.ID = LibraryID(newID())
-	err := s.changeLibraries(ctx, user, func(libs []Library) ([]Library, error) {
-		return append(libs, lib), nil
-	})
-	if err != nil {
+	if err := s.changeLibraries(ctx, user, appendLibrary(lib)); err != nil {
 		return "", err
 	}
 	return lib.ID, nil
@@ -230,14 +227,36 @@ func (s *ManageService) CreateLibrary(ctx context.Context, user reading.UserID, 
 
 // UpdateLibrary replaces the library of ID lib.ID, in place.
 func (s *ManageService) UpdateLibrary(ctx context.Context, user reading.UserID, lib Library) error {
-	return s.changeLibraries(ctx, user, func(libs []Library) ([]Library, error) {
+	return s.changeLibraries(ctx, user, replaceLibrary(user, lib))
+}
+
+// CheckLibrary returns the error saving lib would: UpdateLibrary's, or
+// CreateLibrary's when lib.ID is empty. It writes nothing.
+func (s *ManageService) CheckLibrary(ctx context.Context, user reading.UserID, lib Library) error {
+	change := replaceLibrary(user, lib)
+	if lib.ID == "" {
+		lib.ID = LibraryID(newID())
+		change = appendLibrary(lib)
+	}
+	return s.tx(ctx, func(tx ManageStore) error {
+		_, err := s.changed(ctx, tx, user, change)
+		return err
+	})
+}
+
+func appendLibrary(lib Library) func([]Library) ([]Library, error) {
+	return func(libs []Library) ([]Library, error) { return append(libs, lib), nil }
+}
+
+func replaceLibrary(user reading.UserID, lib Library) func([]Library) ([]Library, error) {
+	return func(libs []Library) ([]Library, error) {
 		i, err := libraryIndex(libs, user, lib.ID)
 		if err != nil {
 			return nil, err
 		}
 		libs[i] = lib
 		return libs, nil
-	})
+	}
 }
 
 func (s *ManageService) DeleteLibrary(ctx context.Context, user reading.UserID, id LibraryID) error {
@@ -254,18 +273,24 @@ func (s *ManageService) DeleteLibrary(ctx context.Context, user reading.UserID, 
 // writes it, in one transaction.
 func (s *ManageService) changeLibraries(ctx context.Context, user reading.UserID, change func([]Library) ([]Library, error)) error {
 	return s.tx(ctx, func(tx ManageStore) error {
-		libs, err := tx.Libraries(ctx, user)
+		libs, err := s.changed(ctx, tx, user, change)
 		if err != nil {
-			return err
-		}
-		if libs, err = change(libs); err != nil {
-			return err
-		}
-		if err := ValidateLibraries(libs, s.sources[user]); err != nil {
 			return err
 		}
 		return tx.PutLibraries(ctx, user, libs)
 	})
+}
+
+// changed returns the user's list changed by change, once validated.
+func (s *ManageService) changed(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Library) ([]Library, error)) ([]Library, error) {
+	libs, err := tx.Libraries(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	if libs, err = change(libs); err != nil {
+		return nil, err
+	}
+	return libs, ValidateLibraries(libs, s.sources[user])
 }
 
 func libraryIndex(libs []Library, user reading.UserID, id LibraryID) (int, error) {

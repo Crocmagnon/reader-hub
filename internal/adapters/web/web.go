@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"html/template"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -28,6 +29,8 @@ var (
 	styleCSS []byte
 	//go:embed static/literata.woff2
 	literataWOFF2 []byte
+	//go:embed static/htmx.min.js
+	htmxJS []byte
 )
 
 // Static files are served with a long cache: their URLs carry a hash of
@@ -36,6 +39,7 @@ var (
 	fontURL  = "/web/static/literata.woff2?v=" + version(literataWOFF2)
 	css      = bytes.ReplaceAll(styleCSS, []byte("/web/static/literata.woff2"), []byte(fontURL))
 	styleURL = "/web/static/style.css?v=" + version(css)
+	htmxURL  = "/web/static/htmx.min.js?v=" + version(htmxJS)
 )
 
 const staticCache = "public, max-age=31536000, immutable"
@@ -75,7 +79,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		panic(err) // cmd imports time/tzdata
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "percent": percent}
+	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "percent": percent}
 	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -91,6 +95,8 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("GET /web/libraries/{id}", s.authed(s.handleLibraryForm))
 	mux.HandleFunc("POST /web/libraries/{id}", s.authed(s.handleLibraryForm))
 	mux.HandleFunc("GET /web/libraries/{id}/preview", s.authed(s.handleLibraryPreview))
+	mux.HandleFunc("POST /web/libraries/new/preview", s.authed(s.handleLivePreview))
+	mux.HandleFunc("POST /web/libraries/{id}/preview", s.authed(s.handleLivePreview))
 	mux.HandleFunc("GET /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
 	mux.HandleFunc("POST /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
 	mux.HandleFunc("GET /web/login", s.handleLogin)
@@ -105,6 +111,11 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		w.Header().Set("Content-Type", "font/woff2")
 		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(literataWOFF2)
+	})
+	mux.HandleFunc("GET /web/static/htmx.min.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", staticCache)
+		_, _ = w.Write(htmxJS)
 	})
 	protected := new(http.CrossOriginProtection).Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,8 +133,13 @@ type page struct {
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, data any) {
+	s.renderPart(w, status, name, "layout", data)
+}
+
+// renderPart renders the template part of page name: "layout" for the whole page.
+func (s *server) renderPart(w http.ResponseWriter, status int, name, part string, data any) {
 	var buf bytes.Buffer
-	if err := s.pages[name].ExecuteTemplate(&buf, "layout", data); err != nil {
+	if err := s.pages[name].ExecuteTemplate(&buf, part, data); err != nil {
 		s.log.Error("render", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -176,6 +192,12 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			http.Redirect(w, r, "/web/login", http.StatusSeeOther)
+			return
+		}
+		if r.Header.Get("HX-Request") == "true" { // swapped into a page: no second layout
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `<p>Session expirée — <a href="/web/login">se reconnecter</a></p>`)
 			return
 		}
 		s.message(w, http.StatusUnauthorized, "Session expirée", "Rien n'a été modifié.", true)
