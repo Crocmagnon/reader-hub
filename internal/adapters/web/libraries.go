@@ -31,6 +31,7 @@ var problemMessages = map[problemKey]string{
 	{"sources", hub.ProblemUnknownSource}: "Une source n'est plus configurée.",
 	{"status", hub.ProblemInvalid}:        "Choisissez au moins un statut.",
 	{"sort", hub.ProblemTooMany}:          "Deux clés de tri au plus.",
+	{"sort", hub.ProblemNotPrimary}:       "Aléatoire ne peut être qu'en clé principale.",
 	{"sort", hub.ProblemInvalid}:          "Le champ de tri est inconnu.",
 	{"max", hub.ProblemNegative}:          "Le maximum ne peut pas être négatif.",
 	{"group", hub.ProblemInvalid}:         "Ce groupe n'existe plus.",

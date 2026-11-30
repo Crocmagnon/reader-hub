@@ -29,11 +29,12 @@
 <div><dt>Statut</dt><dd>{{template "status" .}}</dd></div>
 <div><dt>Tri</dt><dd>{{template "sort" .}}</dd></div>{{end}}
 {{define "status"}}{{statusText .Status}}{{end}}
-{{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else if eq $k.Field "author"}}Auteur{{else if eq $k.Field "series"}}Série{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
+{{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else if eq $k.Field "author"}}Auteur{{else if eq $k.Field "series"}}Série{{else if eq $k.Field "random"}}Aléatoire{{else}}Date d'ajout{{end}}{{if eq $k.Field "random"}}{{else if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
 {{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
 <option value="title"{{if eq . "title"}} selected{{end}}>Titre</option>
 <option value="author"{{if eq . "author"}} selected{{end}}>Auteur</option>
-<option value="series"{{if eq . "series"}} selected{{end}}>Série</option>{{end}}
+<option value="series"{{if eq . "series"}} selected{{end}}>Série</option>
+<option value="random"{{if eq . "random"}} selected{{end}}>Aléatoire</option>{{end}}
 {{/* The filters, sorts and maximum shared by the collection form and a group's template. */}}
 {{define "filters"}}<fieldset{{if .Errors.sources}} aria-describedby="sources-error"{{end}}>
 <legend>Sources</legend>
@@ -93,7 +94,8 @@
 {{define "members"}}<p>{{template "count" .}}</p>
 {{template "documents" .}}{{end}}
 {{define "count"}}{{len .Documents}} document{{if gt (len .Documents) 1}}s{{end}}{{if and .Library.Max (gt .Matching .Library.Max)}}, limité à {{.Library.Max}} sur {{.Matching}} (les documents en cours restent au-delà){{end}}{{end}}
-{{define "documents"}}{{if .Documents}}
+{{define "documents"}}{{if and .Library.Sort (eq (index .Library.Sort 0).Field "random")}}<p>Tirage aléatoire : la liseuse recevra un autre tirage à chaque synchronisation.</p>
+{{end}}{{if .Documents}}
 <ol class="preview">
 {{range .Documents}}
 <li>

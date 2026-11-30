@@ -462,6 +462,14 @@ func TestWeb_LibraryPreview(t *testing.T) {
 		"Ann Leckie", "example.org", "tech", html.EscapeString("<i>x</i>"),
 		"01/03/2026 09:00", "Lu", "Non lu", "En cours", "75")
 
+	if strings.Contains(r.body, "Tirage aléatoire") {
+		t.Error("a sorted collection shows the random note")
+	}
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "rnd", Name: "Reco", Sources: []string{"src"},
+		Sort: []hub.SortKey{{Field: hub.SortRandom}}})
+	wantBody(t, h.get("/web/libraries/rnd/preview"), "Aléatoire", "Tirage aléatoire : la liseuse recevra un autre tirage à chaque synchronisation.")
+	wantBody(t, h.get("/web/libraries/rnd"), `<option value="random"`)
+
 	wantStatus(t, h.get("/web/libraries/nope/preview"), http.StatusNotFound)
 	wantStatus(t, h.get("/web/libraries/boblib/preview"), http.StatusNotFound)
 	wantRedirect(t, newHarness(t).get("/web/libraries/l1/preview"), http.StatusSeeOther, "/web/login")
