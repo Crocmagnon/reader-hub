@@ -448,9 +448,9 @@ Read in BookOrbit's source at v3.9.0 (paths under `server/src/`); v3.10.0 does n
   write may trigger BookOrbit's own Hardcover or StoryGraph sync if the user enabled it there.
 - **IDs**: book and file IDs are integers that change when books are merged or deduplicated in
   BookOrbit. BookOrbit resolves merged IDs through aliases on some routes (`@ResolvesMergedBook`);
-  reader-hub does not rely on it and treats a merge as a deletion plus a new book, see "carried
-  over" under "Deleted upstream". A merge keeps the target book's ID and moves the source book's
-  files to it with their IDs; the source book disappears.
+  reader-hub does not rely on it. A merge keeps the target book's ID and moves the source book's
+  files to it with their IDs; the source book disappears. reader-hub sees it as the deletion of the
+  merged-away book (its reader-hub state is not carried over, see "Deleted upstream").
 
 **Deleted upstream** *(raised in review)*: when a source deletes a record (Miniflux purges read
 entries, a book is removed from BookOrbit), the document is **soft-deleted**: it leaves every
@@ -602,9 +602,9 @@ manifest with its end marker, update IDs. It defers, without changing the design
 
 ## Risks to keep in mind
 
-- **BookOrbit has no change feed.** Content replacements, renames and status-only changes are seen
-  only by the periodic full comparison, so they can take one comparison interval to reach the
-  devices. The plan should still prototype the BookOrbit adapter early, against a real instance.
+- **BookOrbit has no change feed.** reader-hub lists the whole catalogue at every poll, so changes
+  reach the devices within one poll; but a file replaced by one of exactly the same size is seen only
+  when its size next changes (the file marker is `id:sizeBytes`).
 - **Fraction drift between engines.** The two engines compute a spine document's text differently
   (whitespace, hidden elements). The fraction stays within the right chapter by construction, but a
   long chapter could show a visible offset between devices; the native locator cache covers the
