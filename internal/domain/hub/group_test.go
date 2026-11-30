@@ -26,7 +26,7 @@ func unreadStates(t *testing.T, docs []Document) map[reading.DocumentID]reading.
 }
 
 func repeating(id GroupID, by RepeatKey, f func(*Library)) Group {
-	tpl := Library{Sources: []string{"readeck"}}
+	tpl := Library{Sources: []string{"readeck"}, Status: AllStatuses}
 	if f != nil {
 		f(&tpl)
 	}

@@ -147,7 +147,7 @@ func TestManage_ForeignIDs(t *testing.T) {
 	svc := newManage(store, abLogins)
 	tok, dev, err := svc.AddDevice(ctx, "b", "B's", Kobo)
 	must(t, err)
-	lib, err := svc.CreateLibrary(ctx, "b", Library{Name: "B", Sources: []string{"src"}})
+	lib, err := svc.CreateLibrary(ctx, "b", Library{Status: AllStatuses, Name: "B", Sources: []string{"src"}})
 	must(t, err)
 	before, _ := store.Libraries(ctx, "b")
 
@@ -157,7 +157,7 @@ func TestManage_ForeignIDs(t *testing.T) {
 	if _, err := svc.Library(ctx, "a", lib); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Library: %v", err)
 	}
-	if err := svc.UpdateLibrary(ctx, "a", Library{ID: lib, Name: "Mine", Sources: []string{"src"}}); !errors.Is(err, ErrNotFound) {
+	if err := svc.UpdateLibrary(ctx, "a", Library{Status: AllStatuses, ID: lib, Name: "Mine", Sources: []string{"src"}}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("UpdateLibrary: %v", err)
 	}
 	if err := svc.DeleteLibrary(ctx, "a", lib); !errors.Is(err, ErrNotFound) {
@@ -195,7 +195,7 @@ func TestManage_Libraries(t *testing.T) {
 	ctx := t.Context()
 	store := newFakeStore()
 	svc := newManage(store, abLogins)
-	mk := func(name string) Library { return Library{Name: name, Sources: []string{"src"}} }
+	mk := func(name string) Library { return Library{Status: AllStatuses, Name: name, Sources: []string{"src"}} }
 	var ids []LibraryID
 	for _, n := range []string{"One", "Two", "Three"} {
 		id, err := svc.CreateLibrary(ctx, "a", mk(n))
@@ -248,7 +248,7 @@ func TestManage_LibraryCounts(t *testing.T) {
 		Sort: []SortKey{{Field: SortAdded, Desc: true}}}
 	_, err := svc.CreateLibrary(ctx, "a", capped)
 	must(t, err)
-	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "All", Sources: []string{"src"}})
+	_, err = svc.CreateLibrary(ctx, "a", Library{Status: AllStatuses, Name: "All", Sources: []string{"src"}})
 	must(t, err)
 
 	infos, err := svc.Libraries(ctx, "a")
@@ -287,20 +287,20 @@ func TestManage_CheckLibrary(t *testing.T) {
 	ctx := t.Context()
 	store := newFakeStore()
 	svc := newManage(store, abLogins)
-	id, err := svc.CreateLibrary(ctx, "a", Library{Name: "One", Sources: []string{"src"}})
+	id, err := svc.CreateLibrary(ctx, "a", Library{Status: AllStatuses, Name: "One", Sources: []string{"src"}})
 	must(t, err)
 	before, _ := store.Libraries(ctx, "a")
 
 	var le *LibraryError
-	if err := svc.CheckLibrary(ctx, "a", Library{Name: "One", Sources: []string{"src"}}); !errors.As(err, &le) || le.Field != "name" {
+	if err := svc.CheckLibrary(ctx, "a", Library{Status: AllStatuses, Name: "One", Sources: []string{"src"}}); !errors.As(err, &le) || le.Field != "name" {
 		t.Errorf("new duplicate: %v", err)
 	}
-	must(t, svc.CheckLibrary(ctx, "a", Library{Name: "Two", Sources: []string{"src"}}))
-	must(t, svc.CheckLibrary(ctx, "a", Library{ID: id, Name: "Uno", Sources: []string{"src"}}))
-	if err := svc.CheckLibrary(ctx, "a", Library{ID: id, Sources: []string{"src"}}); !errors.As(err, &le) || le.ID != id || le.Field != "name" {
+	must(t, svc.CheckLibrary(ctx, "a", Library{Status: AllStatuses, Name: "Two", Sources: []string{"src"}}))
+	must(t, svc.CheckLibrary(ctx, "a", Library{Status: AllStatuses, ID: id, Name: "Uno", Sources: []string{"src"}}))
+	if err := svc.CheckLibrary(ctx, "a", Library{Status: AllStatuses, ID: id, Sources: []string{"src"}}); !errors.As(err, &le) || le.ID != id || le.Field != "name" {
 		t.Errorf("update without a name: %v", err)
 	}
-	if err := svc.CheckLibrary(ctx, "b", Library{ID: id, Name: "Mine", Sources: []string{"src"}}); !errors.Is(err, ErrNotFound) {
+	if err := svc.CheckLibrary(ctx, "b", Library{Status: AllStatuses, ID: id, Name: "Mine", Sources: []string{"src"}}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("foreign ID: %v", err)
 	}
 	if after, _ := store.Libraries(ctx, "a"); !slices.EqualFunc(before, after, libEqual) {
@@ -340,7 +340,7 @@ func TestManage_GroupLifecycle(t *testing.T) {
 		t.Fatalf("invalid group written: %+v", gs)
 	}
 
-	lib, err := svc.CreateLibrary(ctx, "a", Library{Name: "Go", Group: id, Sources: []string{"src"}})
+	lib, err := svc.CreateLibrary(ctx, "a", Library{Status: AllStatuses, Name: "Go", Group: id, Sources: []string{"src"}})
 	must(t, err)
 
 	for name, err := range map[string]error{
@@ -365,7 +365,7 @@ func TestManage_GroupLifecycle(t *testing.T) {
 func TestManage_LibraryInUnknownGroup(t *testing.T) {
 	svc := newManage(newFakeStore(), abLogins)
 	var le *LibraryError
-	_, err := svc.CreateLibrary(t.Context(), "a", Library{Name: "Go", Group: "nope", Sources: []string{"src"}})
+	_, err := svc.CreateLibrary(t.Context(), "a", Library{Status: AllStatuses, Name: "Go", Group: "nope", Sources: []string{"src"}})
 	if !errors.As(err, &le) || le.Field != "group" {
 		t.Fatalf("CreateLibrary = %v", err)
 	}
@@ -381,7 +381,7 @@ func TestManage_LibraryCountsGenerated(t *testing.T) {
 		addDoc(t, store, d)
 	}
 	_, err := svc.CreateGroup(ctx, "a", Group{Name: "Par étiquette",
-		Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}}}})
+		Repeat: &Repeat{By: RepeatLabel, Template: Library{Status: AllStatuses, Sources: []string{"src"}}}})
 	must(t, err)
 
 	infos, err := svc.Libraries(ctx, "a")
@@ -414,9 +414,9 @@ func TestManage_GroupPreview(t *testing.T) {
 	gid, err := svc.CreateGroup(ctx, "a", Group{Name: "Par étiquette",
 		Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}, Status: NotRead}}})
 	must(t, err)
-	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "Notes", Group: gid, Sources: []string{"src"}})
+	_, err = svc.CreateLibrary(ctx, "a", Library{Status: AllStatuses, Name: "Notes", Group: gid, Sources: []string{"src"}})
 	must(t, err)
-	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "Seule", Sources: []string{"src"}})
+	_, err = svc.CreateLibrary(ctx, "a", Library{Status: AllStatuses, Name: "Seule", Sources: []string{"src"}})
 	must(t, err)
 
 	g, err := svc.Group(ctx, "a", gid)
@@ -448,7 +448,7 @@ func TestManage_GroupPreview(t *testing.T) {
 		t.Errorf("go documents = %+v", d)
 	}
 
-	unsaved, err := svc.PreviewGroup(ctx, "a", Group{Name: "Neuf", Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}}}})
+	unsaved, err := svc.PreviewGroup(ctx, "a", Group{Name: "Neuf", Repeat: &Repeat{By: RepeatLabel, Template: Library{Status: AllStatuses, Sources: []string{"src"}}}})
 	must(t, err)
 	if len(unsaved) != 3 || unsaved[0].Library.Name != "go" || unsaved[2].Library.Name != "rust" {
 		t.Errorf("unsaved group preview = %+v", unsaved)

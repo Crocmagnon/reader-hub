@@ -236,7 +236,7 @@ func TestPoller_ReadableAgainAfterDelete(t *testing.T) {
 	}
 	docs, err := store.Documents(t.Context(), "alice")
 	must(t, err)
-	if members := Members(Library{Sources: []string{"src"}}, docs, nil); len(members) != 1 {
+	if members := Members(Library{Status: AllStatuses, Sources: []string{"src"}}, docs, nil); len(members) != 1 {
 		t.Fatalf("members %v", members)
 	}
 }

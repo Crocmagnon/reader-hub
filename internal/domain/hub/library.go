@@ -10,14 +10,22 @@ import (
 
 type LibraryID string
 
-// StatusFilter filters documents by reading status. The zero value is Any.
+// StatusFilter is the set of reading statuses a collection keeps. The empty
+// set is invalid. The stored values (sqlite) are these bits: never renumber them.
 type StatusFilter int
 
 const (
-	Any StatusFilter = iota
+	Unread StatusFilter = 1 << iota
+	Reading
+	Read
+
+	AllStatuses = Unread | Reading | Read
 	// NotRead keeps documents not read yet: unread and being read.
-	NotRead
+	NotRead = Unread | Reading
 )
+
+// Has reports whether f keeps documents of status s.
+func (f StatusFilter) Has(s reading.Status) bool { return f&(1<<s) != 0 }
 
 type SortField string
 
@@ -70,7 +78,7 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 		if len(lib.Series) > 0 && !slices.Contains(lib.Series, d.Series) {
 			continue
 		}
-		if lib.Status == NotRead && states[d.ID].Status() == reading.Read {
+		if !lib.Status.Has(states[d.ID].Status()) {
 			continue
 		}
 		in = append(in, d)

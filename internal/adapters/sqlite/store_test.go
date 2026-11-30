@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -83,7 +84,7 @@ func TestStore_Pragmas(t *testing.T) {
 		}
 	}
 	var v int
-	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
 		t.Fatalf("schema_version = %d, %v", v, err)
 	}
 }
@@ -424,13 +425,13 @@ func TestStore_MigratesV1(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 6 and does nothing
+	for range 2 { // the second open finds version 7 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		if !get(s.LibrariesSeeded(t.Context(), "a")).must(t) {
@@ -535,7 +536,7 @@ func TestStore_MigratesV2(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, Authors: []string{}, Series: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
@@ -715,13 +716,13 @@ func TestStore_MigratesV3(t *testing.T) {
 	}
 	want := hub.Document{ID: "d", User: "a", Source: "readeck", UpstreamID: "up", Title: "T",
 		Authors: []string{}, Labels: []string{}, AddedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC), File: "f1", FileSize: 42}
-	for range 2 { // the second open finds version 6 and does nothing
+	for range 2 { // the second open finds version 7 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		got, ok, err := s.Document(t.Context(), "a", "d")
@@ -786,13 +787,13 @@ func TestStore_MigratesV4(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 6 and does nothing
+	for range 2 { // the second open finds version 7 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		cur, retry, err := s.Cursor(t.Context(), "a", "readeck")
@@ -876,13 +877,13 @@ func TestStore_MigratesV5(t *testing.T) {
 		File: "f1", FileSize: 42, FileTag: "tag"}
 	wantLibs := []hub.Library{{ID: "l", Name: "L", Sources: []string{"bookorbit"}, Labels: []string{"x"},
 		Authors: []string{}, Series: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
-	for range 2 { // the second open finds version 6 and does nothing
+	for range 2 { // the second open finds version 7 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
@@ -894,6 +895,77 @@ func TestStore_MigratesV5(t *testing.T) {
 		}
 		if gs := get(s.Groups(ctx, "a")).must(t); len(gs) != 0 {
 			t.Fatalf("groups: %+v", gs)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestStore_MigratesV6 starts from srv-1's state before status sets: v6, with
+// « Toutes » (0) and « Pas encore lues » (1) collections and group templates.
+func TestStore_MigratesV6(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The templates as v6 wrote them: json.Marshal of a hub.Library.
+	tpl := func(status int) string {
+		return `{"ID":"","Name":"","Group":"","Sources":["bookorbit"],"Labels":null,"Authors":null,"Series":null,` +
+			`"ExcludedLabels":["perso"],"Status":` + strconv.Itoa(status) + `,"Sort":[{"Field":"series","Desc":true}],"Max":20}`
+	}
+	plain := `{"ID":"","Name":"","Group":"","Sources":null,"Labels":null,"Authors":null,"Series":null,"ExcludedLabels":null,"Status":0,"Sort":null,"Max":0}`
+	for _, q := range []string{schema, migrations[0], migrations[1], migrations[2], migrations[3], migrations[4], `UPDATE schema_version SET version = 6`,
+		`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO libraries (user_id, id, position, name, sources, labels, status, sort)
+		VALUES ('a', 'all', 0, 'Toutes', '["bookorbit"]', '[]', 0, '[]'), ('a', 'notread', 1, 'Pas lues', '["bookorbit"]', '[]', 1, '[]');
+		INSERT INTO library_groups (user_id, id, position, name, repeat_by, template)
+		VALUES ('a', 'all', 0, 'Toutes', 'series', '` + tpl(0) + `'), ('a', 'notread', 1, 'Pas lues', 'author', '` + tpl(1) + `'),
+		('a', 'plain', 2, 'Main', '', '` + plain + `')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	lib := func(id hub.LibraryID, name string, st hub.StatusFilter) hub.Library {
+		return hub.Library{ID: id, Name: name, Sources: []string{"bookorbit"}, Labels: []string{}, Authors: []string{}, Series: []string{},
+			ExcludedLabels: []string{}, Status: st, Sort: []hub.SortKey{}}
+	}
+	wantLibs := []hub.Library{lib("all", "Toutes", hub.AllStatuses), lib("notread", "Pas lues", hub.NotRead)}
+	template := func(st hub.StatusFilter) hub.Library {
+		return hub.Library{Sources: []string{"bookorbit"}, ExcludedLabels: []string{"perso"}, Status: st,
+			Sort: []hub.SortKey{{Field: hub.SortSeries, Desc: true}}, Max: 20}
+	}
+	wantGroups := []hub.Group{
+		{ID: "all", Name: "Toutes", Repeat: &hub.Repeat{By: hub.RepeatSeries, Template: template(hub.AllStatuses)}},
+		{ID: "notread", Name: "Pas lues", Repeat: &hub.Repeat{By: hub.RepeatAuthor, Template: template(hub.NotRead)}},
+		{ID: "plain", Name: "Main"},
+	}
+	for range 2 { // the second open finds version 7 and converts nothing again
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 7 {
+			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
+			t.Fatalf("libraries: got %+v, want %+v", got, wantLibs)
+		}
+		got := get(s.Groups(ctx, "a")).must(t)
+		if len(got) != len(wantGroups) {
+			t.Fatalf("groups: got %+v", got)
+		}
+		for i := range got {
+			if !reflect.DeepEqual(got[i], wantGroups[i]) {
+				t.Fatalf("group %d: got %+v %+v, want %+v %+v", i, got[i], got[i].Repeat, wantGroups[i], wantGroups[i].Repeat)
+			}
 		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)

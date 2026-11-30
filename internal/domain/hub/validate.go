@@ -153,7 +153,7 @@ func checkFilter(l Library, sources []string) (string, Problem, bool) {
 		return "sources", ProblemRequired, false
 	case slices.ContainsFunc(l.Sources, func(s string) bool { return !slices.Contains(sources, s) }):
 		return "sources", ProblemUnknownSource, false
-	case l.Status != Any && l.Status != NotRead:
+	case l.Status == 0 || l.Status&^AllStatuses != 0:
 		return "status", ProblemInvalid, false
 	case len(l.Sort) > 2:
 		return "sort", ProblemTooMany, false

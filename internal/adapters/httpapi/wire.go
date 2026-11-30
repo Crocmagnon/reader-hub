@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"strings"
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
@@ -132,7 +133,23 @@ type state struct {
 	PositionWriteID string   `json:"position_write_id"`
 }
 
-var statusFilters = map[hub.StatusFilter]string{hub.Any: "any", hub.NotRead: "not_read"}
+// statusFilter names the two sets of the first protocol as it did, any other
+// set by its statuses, e.g. "reading" or "unread,read".
+func statusFilter(f hub.StatusFilter) string {
+	switch f {
+	case hub.AllStatuses:
+		return "any"
+	case hub.NotRead:
+		return "not_read"
+	}
+	var names []string
+	for _, s := range []reading.Status{reading.Unread, reading.Reading, reading.Read} {
+		if f.Has(s) {
+			names = append(names, s.String())
+		}
+	}
+	return strings.Join(names, ",")
+}
 
 // list keeps empty lists as [] rather than null.
 func list[T any](s []T) []T {
@@ -149,7 +166,7 @@ func toManifest(m hub.Manifest) manifest {
 	}
 	for _, l := range m.Libraries {
 		lib := library{ID: string(l.ID), Name: l.Name, Group: string(l.Group), Sources: list(l.Sources), Labels: list(l.Labels),
-			Status: statusFilters[l.Status], Sort: []sortKey{}}
+			Status: statusFilter(l.Status), Sort: []sortKey{}}
 		for _, k := range l.Sort {
 			lib.Sort = append(lib.Sort, sortKey{Field: string(k.Field), Desc: k.Desc})
 		}

@@ -28,7 +28,7 @@
 <div><dt>Séries</dt><dd>{{or (join .Series) "toutes"}}</dd></div>
 <div><dt>Statut</dt><dd>{{template "status" .}}</dd></div>
 <div><dt>Tri</dt><dd>{{template "sort" .}}</dd></div>{{end}}
-{{define "status"}}{{if .Status}}Pas encore lues{{else}}Toutes{{end}}{{end}}
+{{define "status"}}{{statusText .Status}}{{end}}
 {{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else if eq $k.Field "author"}}Auteur{{else if eq $k.Field "series"}}Série{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
 {{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
 <option value="title"{{if eq . "title"}} selected{{end}}>Titre</option>
@@ -61,10 +61,10 @@
 </p>
 <fieldset{{if .Errors.status}} aria-describedby="status-error"{{end}}>
 <legend>Statut</legend>
-<input type="radio" id="status-any" name="status" value="any"{{if ne .Status "not_read"}} checked{{end}}>
-<label for="status-any">Toutes</label>
-<input type="radio" id="status-not_read" name="status" value="not_read"{{if eq .Status "not_read"}} checked{{end}}>
-<label for="status-not_read">Pas encore lues (en cours comprises)</label>
+{{range .Status}}
+<input type="checkbox" id="status-{{.Value}}" name="status" value="{{.Value}}"{{if .Checked}} checked{{end}}{{if $.Errors.status}} aria-invalid="true"{{end}}>
+<label for="status-{{.Value}}">{{.Label}}</label>
+{{end}}
 {{with .Errors.status}}<span class="error" id="status-error">{{.}}</span>{{end}}
 </fieldset>
 <fieldset{{if .Errors.sort}} aria-describedby="sort-error"{{end}}>

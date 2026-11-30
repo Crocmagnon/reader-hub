@@ -31,23 +31,30 @@ func wantMembers(t *testing.T, got []reading.DocumentID, want ...reading.Documen
 	}
 }
 
-func TestMembers_NotReadIncludesReading(t *testing.T) {
+func TestMembers_StatusSet(t *testing.T) {
 	docs := []Document{doc("a", "A", 0), doc("b", "B", 1), doc("c", "C", 2)}
 	states := map[reading.DocumentID]reading.State{
 		"a": statusState(t, reading.Unread),
 		"b": statusState(t, reading.Reading),
 		"c": statusState(t, reading.Read),
 	}
+	docs = append(docs, doc("d", "D", 3)) // no state: unread
 	lib := Library{ID: "l", Sources: []string{"src"}, Status: NotRead, Sort: []SortKey{{Field: SortAdded}}}
-	wantMembers(t, Members(lib, docs, states), "a", "b")
+	wantMembers(t, Members(lib, docs, states), "a", "b", "d")
 
-	lib.Status = Any
-	wantMembers(t, Members(lib, docs, states), "a", "b", "c")
+	lib.Status = AllStatuses
+	wantMembers(t, Members(lib, docs, states), "a", "b", "c", "d")
+
+	lib.Status = Reading
+	wantMembers(t, Members(lib, docs, states), "b")
+
+	lib.Status = Unread | Read
+	wantMembers(t, Members(lib, docs, states), "a", "c", "d")
 }
 
 func TestMembers_LabelsAnyOf(t *testing.T) {
 	docs := []Document{doc("a", "A", 0, "go"), doc("b", "B", 1, "rust", "tech"), doc("c", "C", 2, "cooking"), doc("d", "D", 3)}
-	lib := Library{ID: "l", Sources: []string{"src"}, Labels: []string{"go", "tech"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Labels: []string{"go", "tech"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a", "b")
 
 	lib.Labels = nil
@@ -65,7 +72,7 @@ func TestMembers_SortByTitleThenAdded(t *testing.T) {
 		doc("w", "Gamma", 0),
 		doc("v", "alpha", 1), // same title and date as x: ID breaks the tie
 	}
-	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortTitle}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortTitle}}}
 	wantMembers(t, Members(lib, docs, nil), "v", "x", "y", "z", "w")
 
 	lib.Sort = []SortKey{{Field: SortTitle, Desc: true}}
@@ -79,7 +86,7 @@ func TestMembers_ExcludesDeleted(t *testing.T) {
 	gone := doc("b", "B", 1)
 	gone.Deleted = true
 	docs := []Document{doc("a", "A", 0), gone}
-	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a")
 }
 
@@ -107,7 +114,7 @@ func TestMembers_MaxZeroIsUnlimited(t *testing.T) {
 
 func TestMembers_ExcludedLabels(t *testing.T) {
 	docs := []Document{doc("a", "A", 0, "go"), doc("b", "B", 1, "go", "hors-liseuse"), doc("c", "C", 2)}
-	lib := Library{ID: "l", Sources: []string{"src"}, ExcludedLabels: []string{"hors-liseuse"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, ExcludedLabels: []string{"hors-liseuse"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a", "c")
 
 	lib.Labels = []string{"go"}
@@ -127,7 +134,7 @@ func TestMembers_AuthorsFilter(t *testing.T) {
 		withAuthors(doc("b", "B", 1), "Verne", "Leblanc"),
 		withAuthors(doc("c", "C", 2), "Hugo"),
 	}
-	lib := Library{ID: "l", Sources: []string{"src"}, Authors: []string{"Leblanc"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Authors: []string{"Leblanc"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a", "b")
 }
 
@@ -137,7 +144,7 @@ func TestMembers_SeriesFilter(t *testing.T) {
 		withSeries(doc("b", "B", 1), "Fantômas", 1),
 		doc("c", "C", 2),
 	}
-	lib := Library{ID: "l", Sources: []string{"src"}, Series: []string{"Arsène Lupin"}, Sort: []SortKey{{Field: SortAdded}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Series: []string{"Arsène Lupin"}, Sort: []SortKey{{Field: SortAdded}}}
 	wantMembers(t, Members(lib, docs, nil), "a")
 }
 
@@ -148,7 +155,7 @@ func TestMembers_SortAuthor(t *testing.T) {
 		doc("n", "N", 2),
 		withAuthors(doc("e", "E", 3), "Émile"),
 	}
-	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAuthor}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAuthor}}}
 	wantMembers(t, Members(lib, docs, nil), "b", "e", "z", "n")
 	lib.Sort[0].Desc = true
 	wantMembers(t, Members(lib, docs, nil), "z", "e", "b", "n")
@@ -162,7 +169,7 @@ func TestMembers_SortSeries(t *testing.T) {
 		withSeries(doc("f1", "D", 3), "Fantômas", 1),
 		withSeries(doc("e1", "E", 4), "Écume", 1),
 	}
-	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortSeries}}}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortSeries}}}
 	wantMembers(t, Members(lib, docs, nil), "l1", "l25", "e1", "f1", "n")
 	lib.Sort[0].Desc = true
 	wantMembers(t, Members(lib, docs, nil), "f1", "e1", "l25", "l1", "n")

@@ -71,7 +71,7 @@ func (h *harness) devices(user reading.UserID) []hub.DeviceInfo {
 
 func libForm(name string) url.Values {
 	return url.Values{
-		"name": {name}, "sources": {"src"}, "labels": {""}, "status": {"any"},
+		"name": {name}, "sources": {"src"}, "labels": {""}, "status": {"unread", "reading", "read"},
 		"sort1_field": {"added"}, "sort2_field": {""}, "max": {"0"},
 	}
 }
@@ -203,7 +203,7 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 	form := libForm("Tech")
 	form.Set("labels", " tech, ,news ")
 	form.Set("excluded_labels", " hors-liseuse , ")
-	form.Set("status", "not_read")
+	form["status"] = []string{"unread", "reading"}
 	form.Set("sort1_field", "title")
 	form.Set("sort2_field", "added")
 	form.Set("sort2_desc", "on")
@@ -269,8 +269,8 @@ func TestWeb_LibraryErrors(t *testing.T) {
 		t.Errorf("max not flagged:\n%s", r.body)
 	}
 
-	h.putLibraries("alice", hub.Library{ID: "first", Name: "Un", Sources: []string{"src"}},
-		hub.Library{ID: "second", Name: "Deux", Sources: []string{"src"}})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "first", Name: "Un", Sources: []string{"src"}},
+		hub.Library{Status: hub.AllStatuses, ID: "second", Name: "Deux", Sources: []string{"src"}})
 	wantStatus(t, h.post("/web/libraries/new", libForm("Deux")), http.StatusUnprocessableEntity)
 	// The duplicate is the later "Deux", yet the error is the edited collection's.
 	r = h.post("/web/libraries/first", libForm("Deux"))
@@ -279,8 +279,8 @@ func TestWeb_LibraryErrors(t *testing.T) {
 		t.Errorf("duplicate on edit not on the name:\n%s", r.body)
 	}
 
-	h.putLibraries("alice", hub.Library{ID: "first", Name: "Un", Sources: []string{"src"}},
-		hub.Library{ID: "stale", Name: "Périmée", Sources: []string{"gone"}})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "first", Name: "Un", Sources: []string{"src"}},
+		hub.Library{Status: hub.AllStatuses, ID: "stale", Name: "Périmée", Sources: []string{"gone"}})
 	r = h.post("/web/libraries/first", libForm("Uno"))
 	wantStatus(t, r, http.StatusUnprocessableEntity)
 	wantBody(t, r, html.EscapeString("La collection « Périmée » est invalide"), `value="Uno"`)
@@ -300,7 +300,7 @@ func TestWeb_ForeignIDs404(t *testing.T) {
 	if err := h.store.PutDevice(t.Context(), "bob", "bobdev", "Bob", hub.Kobo, "hb", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	bobLib := hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}}
+	bobLib := hub.Library{Status: hub.AllStatuses, ID: "boblib", Name: "Bob", Sources: []string{"src"}}
 	h.putLibraries("bob", bobLib)
 	h.putGroups("bob", hub.Group{ID: "bobgroup", Name: "Bob"})
 	for _, path := range []string{"/web/devices/bobdev/revoke", "/web/libraries/boblib", "/web/libraries/boblib/delete",
@@ -327,7 +327,7 @@ func TestWeb_ForeignIDs404(t *testing.T) {
 
 func TestWeb_CrossOriginPostRefused(t *testing.T) {
 	h := loggedIn(t)
-	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Un", Sources: []string{"src"}})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "l1", Name: "Un", Sources: []string{"src"}})
 	for _, site := range []string{"same-site", "cross-site"} {
 		wantStatus(t, h.post("/web/libraries/l1/delete", nil, "Sec-Fetch-Site", site), http.StatusForbidden)
 		if len(h.libraries("alice")) != 1 {
@@ -436,9 +436,9 @@ func TestWeb_LibraryPreview(t *testing.T) {
 	put("d2", "Milieu", day(2), reading.NewState(""), nil, nil, "")
 	put("d3", "<b>Récent</b>", day(3), reading.NewState(""), nil, []string{"tech", "<i>x</i>"}, "example.org")
 	put("d4", "Fini", day(4), state(reading.Read, "", 0, 0), nil, nil, "")
-	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Tout <3", Sources: []string{"src"},
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "l1", Name: "Tout <3", Sources: []string{"src"},
 		Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}, Max: 2})
-	h.putLibraries("bob", hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}})
+	h.putLibraries("bob", hub.Library{Status: hub.AllStatuses, ID: "boblib", Name: "Bob", Sources: []string{"src"}})
 
 	wantBody(t, h.get("/web/"), `href="/web/libraries/l1/preview"`)
 	wantBody(t, h.get("/web/libraries/l1"), `href="/web/libraries/l1/preview"`)
@@ -482,8 +482,8 @@ func TestWeb_LivePreview(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Un", Sources: []string{"src"}})
-	h.putLibraries("bob", hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "l1", Name: "Un", Sources: []string{"src"}})
+	h.putLibraries("bob", hub.Library{Status: hub.AllStatuses, ID: "boblib", Name: "Bob", Sources: []string{"src"}})
 	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
 
 	wantBody(t, h.get("/web/libraries/l1"), `hx-post="/web/libraries/l1/preview"`)
@@ -610,7 +610,7 @@ func TestWeb_GroupLifecycle(t *testing.T) {
 		t.Errorf("after repeat=none: %+v", g)
 	}
 
-	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Un", Sources: []string{"src"}, Group: plain.ID})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "l1", Name: "Un", Sources: []string{"src"}, Group: plain.ID})
 	confirm := h.get("/web/groups/" + string(plain.ID) + "/delete")
 	wantStatus(t, confirm, http.StatusOK)
 	wantBody(t, confirm, html.EscapeString("Ses collections faites à la main restent, sans groupe. Les collections générées disparaissent des liseuses à leur prochaine synchronisation."))
@@ -679,7 +679,7 @@ func TestWeb_GroupErrors(t *testing.T) {
 
 	// Another stored group, or collection, is invalid: a source left the configuration.
 	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"},
-		hub.Group{ID: "stale", Name: "Périmé", Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Sources: []string{"gone"}}}})
+		hub.Group{ID: "stale", Name: "Périmé", Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Status: hub.AllStatuses, Sources: []string{"gone"}}}})
 	r := h.post("/web/groups/g1", groupForm("Uno", "none"))
 	wantStatus(t, r, http.StatusUnprocessableEntity)
 	wantBody(t, r, html.EscapeString("Le groupe « Périmé » est invalide : une source n'est plus configurée."), `href="/web/groups/stale"`, `value="Uno"`)
@@ -691,7 +691,7 @@ func TestWeb_GroupErrors(t *testing.T) {
 	wantBody(t, edit, `value="gone" checked`, "plus configurée")
 
 	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"})
-	h.putLibraries("alice", hub.Library{ID: "old", Name: "Vieille", Sources: []string{"gone"}})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "old", Name: "Vieille", Sources: []string{"gone"}})
 	r = h.post("/web/groups/g1", groupForm("Uno", "none"))
 	wantStatus(t, r, http.StatusUnprocessableEntity)
 	wantBody(t, r, html.EscapeString("La collection « Vieille » est invalide"), `href="/web/libraries/old"`)
@@ -712,12 +712,12 @@ func TestWeb_HomeShowsGroups(t *testing.T) {
 		}
 	}
 	h.putGroups("alice",
-		hub.Group{ID: "veille", Name: "Veille", Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Sources: []string{"src"}, Labels: []string{"go", "ci/cd"}}}},
+		hub.Group{ID: "veille", Name: "Veille", Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Status: hub.AllStatuses, Sources: []string{"src"}, Labels: []string{"go", "ci/cd"}}}},
 		hub.Group{ID: "plain", Name: "À la main"})
 	h.putLibraries("alice",
-		hub.Library{ID: "lone", Name: "Seule", Sources: []string{"src"}},
-		hub.Library{ID: "mine", Name: "Rouille", Sources: []string{"src"}, Labels: []string{"rust"}, Group: "plain"},
-		hub.Library{ID: "notes", Name: "Notes", Sources: []string{"src"}, Group: "veille"}) // hand-made, in a repeating group
+		hub.Library{Status: hub.AllStatuses, ID: "lone", Name: "Seule", Sources: []string{"src"}},
+		hub.Library{Status: hub.AllStatuses, ID: "mine", Name: "Rouille", Sources: []string{"src"}, Labels: []string{"rust"}, Group: "plain"},
+		hub.Library{Status: hub.AllStatuses, ID: "notes", Name: "Notes", Sources: []string{"src"}, Group: "veille"}) // hand-made, in a repeating group
 
 	home := h.get("/web/")
 	wantStatus(t, home, http.StatusOK)
@@ -784,9 +784,9 @@ func TestWeb_GroupPreview(t *testing.T) {
 		hub.Document{ID: "d3", Title: "Troisième", Labels: []string{"go"}})
 	h.putGroups("alice",
 		hub.Group{ID: "veille", Name: "Veille", Repeat: &hub.Repeat{By: hub.RepeatLabel,
-			Template: hub.Library{Sources: []string{"src"}, Labels: []string{"go", "ci/cd"}, Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}}}},
+			Template: hub.Library{Status: hub.AllStatuses, Sources: []string{"src"}, Labels: []string{"go", "ci/cd"}, Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}}}},
 		hub.Group{ID: "vide", Name: "Vide"})
-	h.putLibraries("alice", hub.Library{ID: "notes", Name: "Notes", Sources: []string{"src"}, Labels: []string{"ci/cd"}, Group: "veille"})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "notes", Name: "Notes", Sources: []string{"src"}, Labels: []string{"ci/cd"}, Group: "veille"})
 	h.putGroups("bob", hub.Group{ID: "bobg", Name: "Bob"})
 
 	r := h.get("/web/groups/veille/preview")
@@ -809,7 +809,7 @@ func TestWeb_GroupLivePreview(t *testing.T) {
 	h := loggedIn(t)
 	h.putDocs(hub.Document{ID: "d1", Title: "Premier", Labels: []string{"go"}},
 		hub.Document{ID: "d2", Title: "Second", Labels: []string{"rust"}})
-	h.putLibraries("alice", hub.Library{ID: "lone", Name: "Seule", Sources: []string{"src"}})
+	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "lone", Name: "Seule", Sources: []string{"src"}})
 	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"})
 	h.putGroups("bob", hub.Group{ID: "bobg", Name: "Bob"})
 	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
@@ -838,4 +838,80 @@ func TestWeb_GroupLivePreview(t *testing.T) {
 	}
 	wantStatus(t, h.post("/web/groups/bobg/preview", groupForm("Volé", "none"), htmx...), http.StatusNotFound)
 	wantStatus(t, newHarness(t).post("/web/groups/g1/preview", groupForm("Un", "none")), http.StatusUnauthorized)
+}
+
+// checked tells whether body's status checkbox for value is checked.
+func checked(t *testing.T, body, value string) bool {
+	t.Helper()
+	m := regexp.MustCompile(`<input[^>]*id="status-` + value + `"[^>]*>`).FindString(body)
+	if m == "" {
+		t.Fatalf("no status checkbox %s:\n%s", value, body)
+	}
+	return strings.Contains(m, " checked")
+}
+
+func TestWeb_StatusCheckboxes(t *testing.T) {
+	h := loggedIn(t)
+	ctx := t.Context()
+	for id, status := range map[reading.DocumentID]reading.Status{"d1": reading.Unread, "d2": reading.Reading, "d3": reading.Read} {
+		d := hub.Document{ID: id, User: "alice", Source: "src", UpstreamID: string(id), Title: "Titre " + string(id)}
+		if err := h.store.PutDocument(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		st, err := reading.RestoreState(1, status, reading.Position{}, 0, "", reading.Writer{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.PutState(ctx, "alice", id, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"/web/libraries/new", "/web/groups/new"} {
+		r := h.get(path)
+		if !checked(t, r.body, "unread") || !checked(t, r.body, "reading") || checked(t, r.body, "read") {
+			t.Errorf("%s: default statuses are not unread and reading:\n%s", path, r.body)
+		}
+	}
+
+	none, noneGroup := libForm("Aucun"), groupForm("Aucun", "author")
+	none.Del("status")
+	noneGroup.Del("status")
+	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
+	for _, r := range []result{h.post("/web/libraries/new", none), h.post("/web/groups/new", noneGroup), h.post("/web/libraries/new/preview", none, htmx...)} {
+		wantStatus(t, r, http.StatusUnprocessableEntity)
+		wantBody(t, r, "Choisissez au moins un statut.")
+	}
+	wantBody(t, h.post("/web/libraries/new", none), `aria-describedby="status-error"`, `id="status-error"`)
+	if libs, groups := h.libraries("alice"), h.groups("alice"); len(libs) != 0 || len(groups) != 0 {
+		t.Fatalf("stored without status: %+v %+v", libs, groups)
+	}
+
+	onlyReading := libForm("En cours")
+	onlyReading["status"] = []string{"reading"}
+	r := h.post("/web/libraries/new/preview", onlyReading, htmx...)
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, "Titre d2", "1 document<")
+	wantRedirect(t, h.post("/web/libraries/new", onlyReading), http.StatusSeeOther, "/web/")
+	libs := h.libraries("alice")
+	if len(libs) != 1 || libs[0].Status != hub.Reading {
+		t.Fatalf("libraries = %+v, want one with Reading", libs)
+	}
+	r = h.get("/web/libraries/" + string(libs[0].ID) + "/preview")
+	wantBody(t, r, "Titre d2", "<dd>en cours</dd>")
+	if strings.Contains(r.body, "Titre d1") || strings.Contains(r.body, "Titre d3") {
+		t.Errorf("preview keeps other statuses:\n%s", r.body)
+	}
+	r = h.get("/web/libraries/" + string(libs[0].ID))
+	if checked(t, r.body, "unread") || !checked(t, r.body, "reading") || checked(t, r.body, "read") {
+		t.Errorf("edit form does not check the stored status:\n%s", r.body)
+	}
+
+	h.putLibraries("alice", libs[0],
+		hub.Library{ID: "all", Name: "Toutes", Sources: []string{"src"}, Status: hub.AllStatuses},
+		hub.Library{ID: "notread", Name: "Pas lues", Sources: []string{"src"}, Status: hub.NotRead},
+		hub.Library{ID: "both", Name: "Deux", Sources: []string{"src"}, Status: hub.Unread | hub.Read})
+	home := h.get("/web/")
+	for _, want := range []string{"<td>en cours</td>", "<td>toutes</td>", "<td>pas encore lues</td>", "<td>non lus, lus</td>"} {
+		wantBody(t, home, want)
+	}
 }

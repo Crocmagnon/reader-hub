@@ -29,7 +29,7 @@ var problemMessages = map[problemKey]string{
 	{"name", hub.ProblemDuplicate}:        "Une autre collection porte déjà ce nom.",
 	{"sources", hub.ProblemRequired}:      "Au moins une source est obligatoire.",
 	{"sources", hub.ProblemUnknownSource}: "Une source n'est plus configurée.",
-	{"status", hub.ProblemInvalid}:        "Le statut est inconnu.",
+	{"status", hub.ProblemInvalid}:        "Choisissez au moins un statut.",
 	{"sort", hub.ProblemTooMany}:          "Deux clés de tri au plus.",
 	{"sort", hub.ProblemInvalid}:          "Le champ de tri est inconnu.",
 	{"max", hub.ProblemNegative}:          "Le maximum ne peut pas être négatif.",
@@ -59,12 +59,49 @@ type sourceOption struct {
 	Checked, Stale bool // Stale: no longer configured
 }
 
+// statusOptions are the status checkboxes, in the order the form shows them.
+var statusOptions = []struct {
+	filter       hub.StatusFilter
+	value, label string
+}{{hub.Unread, "unread", "Non lus"}, {hub.Reading, "reading", "En cours"}, {hub.Read, "read", "Lus"}}
+
+type statusOption struct {
+	Value, Label string
+	Checked      bool
+}
+
+// statusText summarises a status set: « toutes », « pas encore lues » or the statuses kept.
+func statusText(f hub.StatusFilter) string {
+	switch f {
+	case hub.AllStatuses:
+		return "toutes"
+	case hub.NotRead:
+		return "pas encore lues"
+	}
+	var labels []string
+	for _, o := range statusOptions {
+		if f&o.filter != 0 {
+			labels = append(labels, strings.ToLower(o.label))
+		}
+	}
+	return strings.Join(labels, ", ")
+}
+
+func statusChoices(f hub.StatusFilter) []statusOption {
+	var opts []statusOption
+	for _, o := range statusOptions {
+		opts = append(opts, statusOption{Value: o.value, Label: o.label, Checked: f&o.filter != 0})
+	}
+	return opts
+}
+
 // filterForm holds the fields shared by the collection form and the group's template.
 type filterForm struct {
-	Labels, ExcludedLabels, Authors, Series, Status, Sort1, Sort2, Max string
-	Sort1Desc, Sort2Desc                                               bool
-	Sources                                                            []sourceOption
-	Errors                                                             map[string]string // by field
+	Labels, ExcludedLabels, Authors, Series, Sort1, Sort2, Max string
+	Sort1Desc, Sort2Desc                                       bool
+	Status                                                     []statusOption
+	Sources                                                    []sourceOption
+	Errors                                                     map[string]string // by field
 }
 
 type libraryForm struct {
@@ -95,10 +132,7 @@ func sourceOptions(configured, checked []string) []sourceOption {
 func filtersFromLibrary(lib hub.Library, configured []string) filterForm {
 	f := filterForm{Labels: strings.Join(lib.Labels, ", "), ExcludedLabels: strings.Join(lib.ExcludedLabels, ", "),
 		Authors: strings.Join(lib.Authors, ", "), Series: strings.Join(lib.Series, ", "),
-		Status: "any", Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
-	if lib.Status == hub.NotRead {
-		f.Status = "not_read"
-	}
+		Status: statusChoices(lib.Status), Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
 	if len(lib.Sort) > 0 {
 		f.Sort1, f.Sort1Desc = string(lib.Sort[0].Field), lib.Sort[0].Desc
 	}
@@ -116,20 +150,18 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 	sources := r.PostForm["sources"]
 	f := filterForm{Labels: r.PostFormValue("labels"), ExcludedLabels: r.PostFormValue("excluded_labels"),
 		Authors: r.PostFormValue("authors"), Series: r.PostFormValue("series"),
-		Status: r.PostFormValue("status"), Max: strings.TrimSpace(r.PostFormValue("max")),
+		Max:   strings.TrimSpace(r.PostFormValue("max")),
 		Sort1: r.PostFormValue("sort1_field"), Sort1Desc: r.PostFormValue("sort1_desc") != "",
 		Sort2: r.PostFormValue("sort2_field"), Sort2Desc: r.PostFormValue("sort2_desc") != "",
 		Sources: sourceOptions(configured, sources), Errors: map[string]string{}}
 	lib := hub.Library{Sources: sources, Labels: splitLabels(f.Labels), ExcludedLabels: splitLabels(f.ExcludedLabels),
 		Authors: splitLabels(f.Authors), Series: splitLabels(f.Series)}
-	switch f.Status {
-	case "any":
-		lib.Status = hub.Any
-	case "not_read":
-		lib.Status = hub.NotRead
-	default:
-		f.Errors["status"] = problemMessage("status", hub.ProblemInvalid)
+	for _, o := range statusOptions { // none or unknown values: the domain rejects the empty set
+		if slices.Contains(r.PostForm["status"], o.value) {
+			lib.Status |= o.filter
+		}
 	}
+	f.Status = statusChoices(lib.Status)
 	for _, k := range []hub.SortKey{{Field: hub.SortField(f.Sort1), Desc: f.Sort1Desc}, {Field: hub.SortField(f.Sort2), Desc: f.Sort2Desc}} {
 		if k.Field != "" {
 			lib.Sort = append(lib.Sort, k)
@@ -163,7 +195,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	groups = byName(groups)
-	f := libraryForm{ID: id, Groups: groups, filterForm: filtersFromLibrary(hub.Library{Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
+	f := libraryForm{ID: id, Groups: groups, filterForm: filtersFromLibrary(hub.Library{Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
 	if id != "" {
 		lib, err := s.manage.Library(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {

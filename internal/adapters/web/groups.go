@@ -34,7 +34,7 @@ type groupView struct {
 func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.GroupID(r.PathValue("id"))
 	configured := s.manage.Sources(user)
-	f := groupForm{ID: id, Repeat: "none", filterForm: filtersFromLibrary(hub.Library{Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
+	f := groupForm{ID: id, Repeat: "none", filterForm: filtersFromLibrary(hub.Library{Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
 	title := "Créer un groupe"
 	if id != "" {
 		g, err := s.manage.Group(r.Context(), user, id)

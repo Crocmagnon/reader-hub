@@ -67,6 +67,12 @@ var migrations = []string{
 	    template  TEXT NOT NULL, -- JSON of the template hub.Library (of Library{} for a plain group)
 	    PRIMARY KEY (user_id, id)
 	);`,
+	// v7: hub.StatusFilter becomes a set of bits; the old Any (0) keeps all three
+	// statuses (7), the old NotRead (1) unread and being read (3).
+	/* v7 */ `UPDATE libraries SET status = CASE status WHEN 0 THEN 7 ELSE 3 END WHERE status IN (0, 1);
+	UPDATE library_groups SET template = json_set(template, '$.Status',
+	    CASE json_extract(template, '$.Status') WHEN 0 THEN 7 ELSE 3 END)
+	WHERE json_extract(template, '$.Status') IN (0, 1);`,
 }
 
 // Several processes write the database: transactions take the write lock when
