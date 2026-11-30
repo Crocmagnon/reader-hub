@@ -20,7 +20,7 @@
   1. kept = `Members(template with Sort = nil and Max = 0, docs, states)`.
   2. Values = the distinct non-empty values of the key among kept documents: every label, every author, the series. Excluded labels are never values. When the template's own list for that key (`Labels`, `Authors` or `Series`) is not empty, only the values in it are kept (a whitelist).
   3. One generated collection per value. Values sort case-insensitively (`strings.ToLower`), ties by byte order.
-  4. A generated collection whose `Members` is empty is dropped.
+  4. A generated collection is never empty, by construction: its value comes from a kept document, which passes the template's filter and has the value, and `Members` keeps at least the first document under any maximum. So the spec's step 4 ("drop generated collections with no member") needs no code: `Expand` calls `Members` only in step 1.
   The result is the hand-made collections in stored order, then each group's generated collections.
 - **Sorts:** `author` compares the lowercased first author (`""` when there is none). `series` puts documents without a series **last in both directions**, then compares the lowercased series name, then `SeriesIndex` ascending. `Desc` applies to the name and the index only. The existing tie-break (`AddedAt`, then ID) is unchanged.
 - **Groups sent to devices:** `Manifest.Groups` lists, in stored order, the groups that at least one collection of the expanded list belongs to. A plain group with no collection, or a repeating group whose generated collections are all empty, is not sent.
@@ -97,7 +97,7 @@
   - `TestExpand_ExcludedLabelNeverGenerated`: template `ExcludedLabels: [perso]`; d1 `[go, perso]`, d2 `[go]` → only `veille:go`, members d2.
   - `TestExpand_RepeatKeyFilterIsWhitelist`: template `Labels: [go, securite, reseau]`; d1 `[go, ingenierie]`, d2 `[reseau]` → `veille:go`, `veille:reseau`, no `ingenierie`, no `securite` (no document).
   - `TestExpand_SortAndMaxPerCollection`: template `Sort: [{title}]`, `Max: 1`; three `go` documents and one `rust` → `veille:go` and `veille:rust` both keep `Sort` and `Max: 1`; `Members(veille:go)` has the first title only.
-  - `TestExpand_EmptyCollectionDropped`: template `Status: NotRead`; the only document labelled `x` is read → no `veille:x`.
+  - `TestExpand_ReadValueNotGenerated`: template `Status: NotRead`; the only document labelled `x` is read → no `veille:x`; and for every generated collection of every test in this file, `Members` is non-empty (a helper asserts it).
   - `TestExpand_ByAuthor`: d1 `["Leblanc", "Verne"]`, d2 no author → `g:Leblanc`, `g:Verne` (d1 in both), d2 in none; with template `Authors: ["Verne"]` → `g:Verne` only.
   - `TestExpand_BySeries`: a document without a series is in no generated collection; `Series` replaced by `[value]`.
   - `TestExpand_ValuesSortCaseInsensitive`: labels `b`, `A`, `c` → `A`, `b`, `c`.
