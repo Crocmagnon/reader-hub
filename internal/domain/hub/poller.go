@@ -84,6 +84,10 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 			failed[reading.DocumentIDFor(user, src.Name(), c.ID)] = true
 		}
 	}
+	// ponytail: every change goes through reconcile, a transaction each even when
+	// nothing changed (BookOrbit lists its whole catalogue every cycle, ~81 books
+	// on srv-1). Skip unchanged documents and echoes once a source holds a few
+	// thousand records.
 	for _, c := range changes {
 		if c.Time.After(latest) {
 			latest = c.Time
@@ -160,14 +164,16 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 	var file reading.FileVersion
 	var size int64
 	var sp reading.Spine
-	if !found || known.Deleted && !p.stored(known.File) {
+	oldStored := found && p.stored(known.File)
+	if !found || known.Deleted && !oldStored || it.FileTag != known.FileTag {
 		if file, size, err = p.download(ctx, src, c.ID); err != nil {
 			return err
 		}
 		sp = p.spine(ctx, file)
 	}
 
-	return p.tx(ctx, func(tx PollerStore) error {
+	var release reading.FileVersion // freed after commit: a discarded download or a replaced version
+	err = p.tx(ctx, func(tx PollerStore) error {
 		d, found, err := tx.Document(ctx, user, id)
 		if err != nil {
 			return err
@@ -178,12 +184,26 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 			}
 			d = Document{ID: id, User: user, Source: src.Name(), UpstreamID: it.ID, AddedAt: it.Created}
 		}
-		if file != "" { // new, or restored after its file was freed
-			d.File, d.FileSize = file, size
-			if err := tx.PutSpine(ctx, sp); err != nil {
+		if file != "" && file != d.File { // new, restored after its file was freed, or a new version
+			old, err := storedSpine(ctx, tx, d.File)
+			if err != nil {
 				return err
 			}
+			if oldStored && old.SameContent(sp) {
+				release = file // only the bytes outside the spine changed: devices keep the old version
+			} else {
+				if err := tx.PutSpine(ctx, sp); err != nil {
+					return err
+				}
+				if found {
+					if err := moveState(ctx, tx, d, sp); err != nil {
+						return err
+					}
+				}
+				release, d.File, d.FileSize = d.File, file, size
+			}
 		}
+		d.FileTag = it.FileTag
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
 		d.Authors, d.Labels = it.Authors, it.Labels
@@ -199,6 +219,24 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		}
 		return inbound(ctx, tx, user, d, it.Raw, src)
 	})
+	if err != nil || release == "" {
+		return err
+	}
+	return p.release(ctx, release)
+}
+
+// moveState moves d's state into the file version of sp, through the stored
+// spine of its position's version; it is not a write.
+func moveState(ctx context.Context, tx PollerStore, d Document, sp reading.Spine) error {
+	s, err := tx.State(ctx, d.User, d.ID)
+	if err != nil {
+		return err
+	}
+	from, err := storedSpine(ctx, tx, s.Position().File())
+	if err != nil {
+		return err
+	}
+	return tx.PutState(ctx, d.User, d.ID, s.MovedTo(reading.Translate(s.Position(), from, sp)))
 }
 
 // spine reads the spine of the stored file v. One that cannot be read is
@@ -231,10 +269,28 @@ func (p *Poller) stored(v reading.FileVersion) bool {
 	return true
 }
 
+// release removes the file of v once no live document of any user uses it.
+func (p *Poller) release(ctx context.Context, v reading.FileVersion) error {
+	var used bool
+	err := p.tx(ctx, func(tx PollerStore) (err error) {
+		used, err = tx.FileInUse(ctx, v)
+		return err
+	})
+	if err != nil || used {
+		return err
+	}
+	// ponytail: a live document taking the same bytes between the commit and
+	// this Remove loses its file until it is deleted and restored. It needs two
+	// poll processes at once, which the single sequential poller never runs, unless `poll` is run by hand
+	// without stopping the timer.
+	// A failed Remove orphans the file (disk only, nothing lost).
+	return p.files.Remove(v)
+}
+
 // softDelete marks a document deleted, drops its queued push and frees its
 // file once no live document of any user uses it.
 func (p *Poller) softDelete(ctx context.Context, user reading.UserID, id reading.DocumentID) error {
-	var unused reading.FileVersion
+	var deleted reading.FileVersion
 	err := p.tx(ctx, func(tx PollerStore) error {
 		d, found, err := tx.Document(ctx, user, id)
 		if err != nil || !found || d.Deleted {
@@ -244,24 +300,13 @@ func (p *Poller) softDelete(ctx context.Context, user reading.UserID, id reading
 		if err := tx.PutDocument(ctx, d); err != nil {
 			return err
 		}
-		if err := tx.DropOutbound(ctx, user, id); err != nil {
-			return err
-		}
-		used, err := tx.FileInUse(ctx, d.File) // after PutDocument: d no longer counts
-		if !used {
-			unused = d.File
-		}
-		return err
+		deleted = d.File
+		return tx.DropOutbound(ctx, user, id)
 	})
-	if err != nil || unused == "" {
+	if err != nil || deleted == "" {
 		return err
 	}
-	// ponytail: a live document taking the same bytes between the commit and
-	// this Remove loses its file until it is deleted and restored. It needs two
-	// poll processes at once, which the single sequential poller never runs, unless `poll` is run by hand
-	// without stopping the timer.
-	// A failed Remove orphans the file (disk only, nothing lost).
-	return p.files.Remove(unused)
+	return p.release(ctx, deleted)
 }
 
 // compare soft-deletes the user's documents of src that src no longer holds,
@@ -394,7 +439,9 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		if err != nil {
 			return err
 		}
-		sp, err := storedSpine(ctx, tx, d.File)
+		// The position may name another version than d.File (one applied as is): its
+		// percentage comes from its own version's spine.
+		sp, err := storedSpine(ctx, tx, s.Position().File())
 		if err != nil {
 			return err
 		}

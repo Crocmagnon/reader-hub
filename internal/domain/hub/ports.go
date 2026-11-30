@@ -180,6 +180,9 @@ type Item struct {
 	Created                            time.Time
 	Readable                           bool
 	Raw                                upstream.Raw
+	// FileTag changes whenever the source's file may have changed; empty for
+	// sources whose files never change.
+	FileTag string
 }
 
 // Source is a service documents come from, and reading state is pushed back to.

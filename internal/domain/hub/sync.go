@@ -122,6 +122,11 @@ func applyUpdate(ctx context.Context, tx SyncStore, user reading.UserID, device 
 	}
 	u := du.Update
 	u.Writer = reading.Writer{Kind: reading.Device, ID: string(device)} // never the client's word
+	if u.Kind == reading.SetPosition && u.Position.File() != doc.File {
+		if u.Position, err = translated(ctx, tx, u.Position, doc.File); err != nil {
+			return nil, err
+		}
+	}
 	state, tokens, outcome := reading.Apply(state, tokens, u)
 	if outcome == reading.Applied || outcome == reading.Absorbed {
 		if err := tx.PutTokens(ctx, user, doc.ID, tokens); err != nil {
@@ -139,6 +144,20 @@ func applyUpdate(ctx context.Context, tx SyncStore, user reading.UserID, device 
 		}
 	}
 	return tokens, tx.MarkUpdateApplied(ctx, device, du.ID)
+}
+
+// translated moves pos into version to when the spines of both versions are
+// stored, and leaves it as is otherwise.
+func translated(ctx context.Context, tx Spines, pos reading.Position, to reading.FileVersion) (reading.Position, error) {
+	from, found, err := tx.Spine(ctx, pos.File())
+	if err != nil || !found {
+		return pos, err
+	}
+	sp, found, err := tx.Spine(ctx, to)
+	if err != nil || !found {
+		return pos, err
+	}
+	return reading.Translate(pos, from, sp), nil
 }
 
 func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Manifest, error) {
