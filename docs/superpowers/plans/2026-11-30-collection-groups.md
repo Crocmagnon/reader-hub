@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **One PR per task, merged into the `main` of its repository before the next task starts.** reader-hub's `main` passes `mise run lint && mise run test` after every task. reader-kobo's `main` passes `cargo test -p plato-core` (and builds) after every task. Tasks 1–8 are in reader-hub, Tasks 9–10 in reader-kobo (PRs `--repo Crocmagnon/reader-kobo`, from a worktree made with `git wt-add`), Task 11 in nixos-config, Task 12 on the Kobo.
+- **One PR per task, merged into the `main` of its repository before the next task starts.** reader-hub's `main` passes `mise run lint && mise run test` after every task. reader-kobo's `main` passes `cargo test -p plato-core` (and builds) after every task. Tasks 1–9 are in reader-hub, Tasks 10–11 in reader-kobo (PRs `--repo Crocmagnon/reader-kobo`, from a worktree made with `git wt-add`), Task 12 in nixos-config, Task 13 on the Kobo.
 - Every Global Constraint of the earlier slices still applies: layout rules (CLAUDE.md), multi-user scoping, no new dependency (`git diff main -- go.mod go.sum` empty).
 - **Domain types:** `type GroupID string` (same pattern as `LibraryID`: `^[a-z0-9_-]+$`, not `"new"`, unique per user; new ones from `newID()`). `type RepeatKey string` with `RepeatLabel = "label"`, `RepeatAuthor = "author"`, `RepeatSeries = "series"`. `type Group struct { ID GroupID; Name string; Repeat *Repeat }` and `type Repeat struct { By RepeatKey; Template Library }`. The template's `ID`, `Name` and `Group` are ignored. `Library` gains `Group GroupID`, `Authors []string`, `Series []string`. `SortField` gains `SortAuthor = "author"` and `SortSeries = "series"`. `Document` gains `Series string` and `SeriesIndex float64` (0 = none).
 - **Generated collection:** `ID = LibraryID(string(group ID) + ":" + value)`, `Name = value`, `Group = group ID`, the template's other fields, and its filter on the repeat key replaced by `[value]` (`Labels`, `Authors` or `Series`). That is "the template's filter plus has this value": the value always passes the template's own list on that key (rule 2 below). Hand-made IDs never contain `:`. `func (id LibraryID) Generated() bool` tells them apart (`strings.Contains(…, ":")`).
@@ -46,17 +46,17 @@
 - **Wire (additive only):** `library` gains `"group": "<group id>"` (`""` for none). `manifest` gains `"groups": [{"id", "name"}]` right after `libraries` (always a list, never null). `document` gains `"series": ""` and `"series_index": 0`. No field is removed or changes type. The new library filters (`authors`, `series`) are not sent: devices do not use filters.
 - **BookOrbit card:** `seriesName` (string or null) and `seriesIndex` (number or null) → `Item.Series` (`""` for null) and `Item.SeriesIndex` (0 for null). The poller copies them into the document like the title: a change of series alone rewrites the document and downloads nothing.
 - **Kobo:** a collection with a group known in `groups` is the virtual directory `<group name>/<collection name>`; any other collection is `<collection name>`. Names are made safe by replacing `/` with `∕` (U+2215). Name clashes get `" (2)"`, `" (3)"`… appended in manifest order: at the top level, groups and lone collections share one namespace (one entry per group, however many collections it has); inside a group, its collections share another. `Info.series` = `series`; `Info.number` = `""` when `series_index` is 0, otherwise `format!("{}", series_index)` (`2.0` → `"2"`, `2.5` → `"2.5"`). Every new field is `#[serde(default)]`, so an older server's manifest and the state file saved by the previous client (`ClientState.manifest`) still load.
-- **Compatibility with devices not updated yet:** the old Kobo client ignores unknown JSON fields (serde without `deny_unknown_fields`) and shows every collection, generated ones included, flat in its top bar. That is the expected behaviour (spec "Device protocol"), proven by Task 6 `TestE2E_ManifestAdditiveOnly` (server side) and by Task 10 Step 1 (the current client's tests pass on a manifest carrying the new fields, before any client change).
-- **Web UI:** French, server-rendered, works without JS, current CSS (`static/style.css`). Group routes mirror the collection routes: `GET|POST /web/groups/new`, `GET|POST /web/groups/{id}`, `GET|POST /web/groups/{id}/delete`, `GET /web/groups/{id}/preview` (Task 8).
+- **Compatibility with devices not updated yet:** the old Kobo client ignores unknown JSON fields (serde without `deny_unknown_fields`) and shows every collection, generated ones included, flat in its top bar. That is the expected behaviour (spec "Device protocol"), proven by Task 6 `TestE2E_ManifestAdditiveOnly` (server side) and by Task 11 Step 1 (the current client's tests pass on a manifest carrying the new fields, before any client change).
+- **Web UI:** French, server-rendered, works without JS, current CSS (`static/style.css`). Group routes mirror the collection routes: `GET|POST /web/groups/new`, `GET|POST /web/groups/{id}`, `GET|POST /web/groups/{id}/delete`, `GET /web/groups/{id}/preview` (Task 9).
 - **Deferred (do not build):** nested groups; per-generated-collection settings; a minimum count; series for articles; config-file seeding of groups or of the new filters (`config.go` stays as it is); `authors`/`series` filters on the wire.
 
 ## Review Focus
 
 1. **A label shared by an excluded label's document.** Group "by label", excluded `perso`. A document labelled `go, perso` adds no `go` member and no `perso` collection; another document labelled `go` still makes `go`. → Task 2 `TestExpand_ExcludedLabelNeverGenerated`.
-2. **Reading the last unread document of a generated collection under "not read yet".** The collection disappears from the next manifest, and so does its group when it was the group's last one. The device then shows neither, with no stale empty directory. → Task 4 `TestSync_EmptyGroupNotSent`, Task 10 `virtual_dirs_drop_group_without_collections`.
-3. **A value with `/`, or equal to a lone collection's name, on the Kobo.** A label `ci/cd` and a lone collection `Veille` next to a group `Veille`. No crash, no nested path: `ci∕cd` and `Veille (2)`. → Task 10 `virtual_dirs_names_are_safe_and_unique`.
-4. **A collection already in the device's state file from the previous client** (manifest saved without `groups`/`group`/`series`). It loads and syncs. → Task 10 `old_state_file_loads`.
-5. **An existing book gaining a series in BookOrbit.** Its Plato metadata updates on the next sync, not only for new books: `apply` compares series and number too. → Task 5 `TestPoller_SeriesChangeRewritesDocument`, Task 10 `apply_updates_series_of_existing_entry`.
+2. **Reading the last unread document of a generated collection under "not read yet".** The collection disappears from the next manifest, and so does its group when it was the group's last one. The device then shows neither, with no stale empty directory. → Task 4 `TestSync_EmptyGroupNotSent`, Task 11 `virtual_dirs_drop_group_without_collections`.
+3. **A value with `/`, or equal to a lone collection's name, on the Kobo.** A label `ci/cd` and a lone collection `Veille` next to a group `Veille`. No crash, no nested path: `ci∕cd` and `Veille (2)`. → Task 11 `virtual_dirs_names_are_safe_and_unique`.
+4. **A collection already in the device's state file from the previous client** (manifest saved without `groups`/`group`/`series`). It loads and syncs. → Task 11 `old_state_file_loads`.
+5. **An existing book gaining a series in BookOrbit.** Its Plato metadata updates on the next sync, not only for new books: `apply` compares series and number too. → Task 5 `TestPoller_SeriesChangeRewritesDocument`, Task 11 `apply_updates_series_of_existing_entry`.
 
 ---
 
@@ -190,36 +190,54 @@
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
 - [ ] **Step 5:** Commit `feat(api): groups, collection group and document series in the manifest`.
 
-### Task 7: Groups and the new filters in the web UI
+### Task 7: Author and series filters in the collection form
 
 **Files:**
-- Create: `internal/adapters/web/groups.go`, `internal/adapters/web/templates/group_form.html`, `internal/adapters/web/templates/group_delete.html`, `internal/adapters/web/templates/filters.html` (the filter fields shared by both forms)
-- Modify: `internal/adapters/web/libraries.go`, `internal/adapters/web/web.go` (routes, page list, home data), `internal/adapters/web/templates/library_form.html`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/static/style.css` (only if the nested group tables need a rule), `internal/adapters/web/pages_test.go`, `cmd/reader-hub/webui_e2e_test.go`
+- Modify: `internal/adapters/web/libraries.go`, `internal/adapters/web/templates/layout.html`, `internal/adapters/web/templates/library_form.html`, `internal/adapters/web/templates/library_preview.html`, `internal/adapters/web/pages_test.go`
 
 **Interfaces:**
-- Consumes: Task 4's `ManageService` group methods, `GroupError`, `LibraryID.Generated()`.
-- Produces:
-  - `filters.html` defines `{{define "filters"}}`: sources, labels, excluded labels, **authors**, **series** (comma-separated, `splitLabels`), status, sort (options gain `author` « Auteur » and `series` « Série »), maximum. It is parsed with `library_form` and `group_form`. Go side: `filterForm` (the fields) with `filtersFromLibrary(lib, configured) filterForm` and `parseFilters(r, configured) (hub.Library, filterForm, map[string]string)`. `libraryForm` and `groupForm` embed `filterForm` (one parser, one template).
-  - Collection form: a « Groupe » `<select name="group">` (« aucun » plus the user's groups, by name).
-  - Group form: « Nom », « Répéter par » radio `repeat` = `none` | `label` | `author` | `series` (« aucun », « étiquette », « auteur », « série »), then the shared filters, always shown, with the help text « Le tri et le maximum s'appliquent à chaque collection générée ; les autres champs filtrent les documents du groupe. Ignorés sans répétition. » `none` → `Repeat = nil` (the template is dropped).
-  - Errors: `problemMessages` gains `{"group", ProblemInvalid}` « Ce groupe n'existe plus. » and `{"repeat", ProblemInvalid}` « Le critère de répétition est inconnu. ». A `*GroupError` about the group being saved shows next to its field. One about another group shows as « Le groupe « X » est invalide : … » with a link to edit it, the way `otherInvalid` does for collections.
-  - Delete page: « Ses collections faites à la main restent, sans groupe. Les collections générées disparaissent des liseuses à leur prochaine synchronisation. »
-  - Home: the « Collections » table lists the collections without a group. A « Groupes » section follows it: per group, a heading with its name, « répété par étiquette/auteur/série — N collections » for a repeating group, links « Modifier » and « Supprimer », and a table of its collections (name, document count). Hand-made rows keep « Modifier »/« Supprimer ». Generated rows have no action links. The handler builds `[]groupView{Group hub.Group; Libraries []hub.LibraryInfo}` from `manage.Groups` and `manage.Libraries`. « Créer un groupe » button.
+- Consumes: Task 1.
+- Produces (reused by Task 8's group form):
+  - `{{define "filters"}}` in `layout.html`, next to `labels`, `status` and `sort`, since each page is parsed with `layout.html` and its own file only. It holds sources, labels, excluded labels, **« Auteurs »** and **« Séries »** (comma-separated, read with `splitLabels`, « vide = tous » / « vide = toutes »), status, the sort keys (options gain `author` « Auteur » and `series` « Série ») and the maximum. `library_form.html` uses it.
+  - Go side: `type filterForm struct` (those fields and their errors), `filtersFromLibrary(lib hub.Library, configured []string) filterForm`, and `parseFilters(r *http.Request, configured []string) (hub.Library, filterForm, bool)`. `libraryForm` embeds `filterForm`. One parser and one template for both forms.
+  - `{{define "sort"}}` names every field: `title` Titre, `added` Date d'ajout, `author` Auteur, `series` Série. Today everything that is not `title` shows as « Date d'ajout ». The preview summary (`library_preview.html`) gains « Auteurs » and « Séries » lines (`tous` / `toutes` when empty).
 
 - [ ] **Step 1: Write the failing tests:**
-  - `pages_test.go`, `TestWeb_GroupLifecycle`: `GET /web/groups/new` 200; posting a plain group → 303 to `/web/`, stored. Posting a repeating group (`repeat=label`, a source, sort title, max 3) → stored with that template. Editing the first and posting `repeat=none` → `Repeat == nil`. Deleting via `POST /web/groups/{id}/delete` → gone, and its collection kept without a group.
-  - `TestWeb_LibraryFormGroupAndFilters`: a collection posted with `group`, `authors=" Leblanc, Verne "`, `series="Arsène Lupin"`, `sort1_field=series` → stored with those values, and the edit form shows them selected or filled in.
-  - `TestWeb_GroupErrors`: empty name → 422 with « Le nom est obligatoire. »; repeating without a source → 422 with the sources message; `repeat=tag` → 422.
-  - `TestWeb_HomeShowsGroups`: a repeating group with two generated collections and a plain group with one hand-made collection → the home page shows both groups and their collections with counts. No edit link points to a generated ID (`/web/libraries/<gid>:`), and the lone collections table does not list grouped ones.
-  - `TestWeb_ForeignIDs404` gains the group routes.
-  - `TestWeb_Accessibility` covers the new pages, as for the existing ones.
+  - `TestWeb_LibraryFormAuthorsSeries`: a collection posted with `authors=" Leblanc, Verne "`, `series="Arsène Lupin"`, `sort1_field=series`, `sort2_field=author`, `sort2_desc=on` → stored with `Authors: [Leblanc, Verne]`, `Series: [Arsène Lupin]` and those sort keys. The edit form shows them filled in and selected. The home page shows « Série ↑, Auteur ↓ », and the preview page shows « Auteurs » Leblanc, Verne and « Séries » Arsène Lupin.
+  - `TestWeb_LibraryLifecycle` and the other existing form tests pass unchanged.
+- [ ] **Step 2:** `go test ./internal/adapters/web/` → FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `mise run lint && mise run test` → PASS.
+- [ ] **Step 5:** Commit `feat(web): author and series filters and sorts on collections`.
+
+### Task 8: Groups in the web UI
+
+**Files:**
+- Create: `internal/adapters/web/groups.go`, `internal/adapters/web/templates/group_form.html`, `internal/adapters/web/templates/group_delete.html`
+- Modify: `internal/adapters/web/libraries.go` (group select, error messages), `internal/adapters/web/web.go` (routes, page list, home data), `internal/adapters/web/templates/library_form.html`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/static/style.css` (only if the group tables need a rule), `internal/adapters/web/pages_test.go`, `cmd/reader-hub/webui_e2e_test.go`
+
+**Interfaces:**
+- Consumes: Task 4's `ManageService` group methods, `GroupError`, `LibraryID.Generated()`, Task 7's `filters`, `filterForm` and `parseFilters`.
+- Produces:
+  - Collection form: a « Groupe » `<select name="group">` (« aucun » plus the user's groups, by name).
+  - Group form: « Nom », then « Répéter par », a radio `repeat` = `none` | `label` | `author` | `series` (« aucun », « étiquette », « auteur », « série »), then `{{template "filters"}}`, always shown, with the help text « Le tri et le maximum s'appliquent à chaque collection générée ; les autres champs filtrent les documents du groupe. Ignorés sans répétition. » `none` → `Repeat = nil` (the template is dropped).
+  - Errors: `problemMessage` takes `(field string, problem hub.Problem)`, so that `*LibraryError` and `*GroupError` share one message table. The table gains `{"group", ProblemInvalid}` « Ce groupe n'existe plus. » and `{"repeat", ProblemInvalid}` « Le critère de répétition est inconnu. ». A `*GroupError` about the group being saved shows next to its field. One about another group shows as « Le groupe « X » est invalide : … » with a link to edit it, the way `otherInvalid` does for collections.
+  - Delete page: « Ses collections faites à la main restent, sans groupe. Les collections générées disparaissent des liseuses à leur prochaine synchronisation. »
+  - Home: the « Collections » table lists the collections without a group. A « Groupes » section follows it. For each group it shows a heading with the name, « répété par étiquette/auteur/série — N collections » for a repeating group, links « Modifier » and « Supprimer », and a table of its collections (name, document count). Hand-made rows keep their actions. Generated rows have none. The handler builds `[]groupView{Group hub.Group; Libraries []hub.LibraryInfo}` from `manage.Groups` and `manage.Libraries`. A « Créer un groupe » button.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `pages_test.go`, `TestWeb_GroupLifecycle`: `GET /web/groups/new` 200. Posting a plain group → 303 to `/web/`, stored. Posting a repeating group (`repeat=label`, a source, sort title, max 3) → stored with that template. Editing the first one and posting `repeat=none` → `Repeat == nil`. `POST /web/groups/{id}/delete` → gone, and its collection kept without a group.
+  - `TestWeb_LibraryFormGroup`: a collection posted with `group` → stored with it, and the edit form shows it selected.
+  - `TestWeb_GroupErrors`: empty name → 422 with « Le nom est obligatoire. ». Repeating without a source → 422 with the sources message. `repeat=tag` → 422.
+  - `TestWeb_HomeShowsGroups`: a repeating group with two generated collections and a plain group with one hand-made collection → the home page shows both groups and their collections with counts. No link points to `/web/libraries/<gid>:`, and the lone collections table lists no grouped collection.
+  - `TestWeb_ForeignIDs404` gains the group routes. `TestWeb_Accessibility` covers the new pages, as for the existing ones.
   - `webui_e2e_test.go`, `TestE2E_GroupFromTheWebReachesDevice`: through the browser, create a repeating group by label → a device sync lists the generated collections with `group` set.
 - [ ] **Step 2:** `mise run test` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
-- [ ] **Step 5:** Commit `feat(web): groups, and author and series filters on collections`.
+- [ ] **Step 5:** Commit `feat(web): create, edit and delete groups; assign a collection to a group`.
 
-### Task 8: Group preview
+### Task 9: Group preview
 
 The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, lib) (LibraryPreview, error)` computes one collection's `[]PreviewDoc` (document, state, progress through the spine) and `Matching`, and `templates/library_preview.html` renders it. This task makes the group preview go through the same code.
 
@@ -246,7 +264,7 @@ The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, 
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
 - [ ] **Step 5:** Commit `feat(web): preview a group's collections as devices receive them`.
 
-### Task 9 (reader-kobo): Directories sorted case-insensitively
+### Task 10 (reader-kobo): Directories sorted case-insensitively
 
 **Files:**
 - Modify: `crates/core/src/view/home/directories_bar.rs`
@@ -260,7 +278,7 @@ The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, 
 - [ ] **Step 4:** `cargo test -p plato-core` → PASS. In the emulator (`tools/emu-start.sh` against `dev/stack`), the top bar's directories are in folded order; screenshot in the PR.
 - [ ] **Step 5:** Commit `feat(home): sort the navigation bar's directories case- and accent-insensitively`; PR on `Crocmagnon/reader-kobo`.
 
-### Task 10 (reader-kobo): Groups as directories, series in Plato's metadata
+### Task 11 (reader-kobo): Groups as directories, series in Plato's metadata
 
 **Prerequisite:** reader-hub Task 6 merged (the local stack must serve groups).
 
@@ -286,13 +304,13 @@ The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, 
   ```sh
   python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO library_groups VALUES (?,?,?,?,?,?)", ("dev","auteurs",0,"Auteurs","author","{\"Sources\":[\"bookorbit\"]}")); c.commit()' "$READER_HUB_DIR/dev/stack/run/hub-state/reader-hub.db"
   ```
-  Start the emulator against the stack and sync. The top bar shows `Auteurs` next to the lone collections, in folded order (Task 9). Tapping it opens a second row `Reader Hub`, `Tomas Ferrand` and lists both books. Tapping `Tomas Ferrand` lists *The Orchard*. Sorting by series in Plato works (no crash, books without a series together). `tools/e2e/run.py` still passes.
+  Start the emulator against the stack and sync. The top bar shows `Auteurs` next to the lone collections, in folded order (Task 10). Tapping it opens a second row `Reader Hub`, `Tomas Ferrand` and lists both books. Tapping `Tomas Ferrand` lists *The Orchard*. Sorting by series in Plato works (no crash, books without a series together). `tools/e2e/run.py` still passes.
 - [ ] **Step 7:** Commit `feat(reader-hub): collection groups as directories; series and number from the manifest`; PR on `Crocmagnon/reader-kobo`.
 
-### Task 11: Deployment on srv-1 (repository `Crocmagnon/nixos-config`)
+### Task 12: Deployment on srv-1 (repository `Crocmagnon/nixos-config`)
 
 **Files** (nixos-config, new branch, worktree via `git wt-add`):
-- Modify: `flake.lock` (bump the `reader-hub` input to reader-hub's `main` with Tasks 1–8, or 1–7 if Task 8 is still waiting: it can ship later with a second bump), `hosts/srv-1/services/reader-hub.nix` (header comment only)
+- Modify: `flake.lock` (bump the `reader-hub` input to reader-hub's `main` with Tasks 1–9), `hosts/srv-1/services/reader-hub.nix` (header comment only)
 
 - [ ] **Step 1: Before deploying, on srv-1:** `sqlite3 /var/lib/private/reader-hub/reader-hub.db 'SELECT version FROM schema_version'` → `5` (no `sqlite3` on srv-1: `nix build --no-link --print-out-paths 'nixpkgs#sqlite^bin'`). Stop `reader-hub-poll.timer`, wait until `reader-hub-poll.service` is no longer active, stop `reader-hub.service`, take `.backup /var/lib/private/reader-hub/reader-hub.db.before-groups`, start both again.
 - [ ] **Step 2: `reader-hub.nix` header comment** (French, on the model of the existing one): collections can be grouped from the web UI and some groups generate their collections. The rollback paragraph becomes the one to v5:
@@ -303,11 +321,11 @@ The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, 
   5. last resort: put back `reader-hub.db.before-groups`, deleting `-wal` and `-shm`, units stopped. It loses the devices' progress synced since the deploy.
 - [ ] **Step 3:** `nix flake check` and the repository's srv-1 dry build → succeed.
 - [ ] **Step 4:** Draft PR in nixos-config. **The controller merges it** once the checks pass, then deploys with `mise run srv-1` from an up-to-date `main`.
-- [ ] **Step 5: Verify on srv-1:** `schema_version` = 6. Polls succeed (journal, healthchecks green). `SELECT count(*) FROM documents WHERE series != ''` is non-zero and matches BookOrbit's books in a series (7 series on 30/11, "Arsène Lupin" has 24 books). The web home page loads, with every collection still listed under « Collections ». A sync from Gabriel's Kobo, still on the old client, shows the same collections as before (no group exists yet). Report the numbers to Gabriel, and tell him he can now create his groups in the web UI (e.g. "Étiquettes", repeated by label over Readeck and Miniflux; "Auteurs", repeated by author over BookOrbit). With the old client, each generated collection shows flat until Task 12.
+- [ ] **Step 5: Verify on srv-1:** `schema_version` = 6. Polls succeed (journal, healthchecks green). `SELECT count(*) FROM documents WHERE series != ''` is non-zero and matches BookOrbit's books in a series (7 series on 30/11, "Arsène Lupin" has 24 books). The web home page loads, with every collection still listed under « Collections ». A sync from Gabriel's Kobo, still on the old client, shows the same collections as before (no group exists yet). Report the numbers to Gabriel, and tell him he can now create his groups in the web UI (e.g. "Étiquettes", repeated by label over Readeck and Miniflux; "Auteurs", repeated by author over BookOrbit). With the old client, each generated collection shows flat until Task 13.
 
-### Task 12: Install on the Kobo
+### Task 13: Install on the Kobo
 
-**Prerequisites:** Tasks 9 and 10 merged into reader-kobo's `main`; Task 11 deployed.
+**Prerequisites:** Tasks 10 and 11 merged into reader-kobo's `main`; Task 12 deployed.
 
 - [ ] **Step 1:** Check that the Kobo is mounted: `test -d /run/media/gaugendre/KOBOeReader/.adds/reader-kobo`. **If it is not, the task stops here** and says so to Gabriel (plug it in and choose "Connect"), without building anything else.
 - [ ] **Step 2:** In a reader-kobo worktree on an up-to-date `main`: `tools/kobo-build.sh` → `dist ready: …`.
