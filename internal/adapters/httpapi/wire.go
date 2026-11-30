@@ -79,6 +79,7 @@ func (u update) domain() hub.DeviceUpdate {
 // truncated reply never contains it.
 type manifest struct {
 	Libraries []library                  `json:"libraries"`
+	Groups    []group                    `json:"groups"`
 	Documents []document                 `json:"documents"`
 	Tokens    map[reading.CycleToken]int `json:"tokens"`
 	Count     int                        `json:"count"`
@@ -88,10 +89,16 @@ type manifest struct {
 type library struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
+	Group   string    `json:"group"` // group ID, "" for none
 	Sources []string  `json:"sources"`
 	Labels  []string  `json:"labels"`
 	Status  string    `json:"status"`
 	Sort    []sortKey `json:"sort"`
+}
+
+type group struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type sortKey struct {
@@ -108,6 +115,8 @@ type document struct {
 	Description string         `json:"description"`
 	Authors     []string       `json:"authors"`
 	Labels      []string       `json:"labels"`
+	Series      string         `json:"series"`
+	SeriesIndex float64        `json:"series_index"` // 0 = none
 	AddedAt     time.Time      `json:"added_at"`
 	File        string         `json:"file"`
 	FileSize    int64          `json:"file_size"`
@@ -134,17 +143,20 @@ func list[T any](s []T) []T {
 }
 
 func toManifest(m hub.Manifest) manifest {
-	out := manifest{Libraries: []library{}, Documents: []document{}, Tokens: m.Tokens, Count: m.Count, Complete: m.Complete}
+	out := manifest{Libraries: []library{}, Groups: []group{}, Documents: []document{}, Tokens: m.Tokens, Count: m.Count, Complete: m.Complete}
 	if out.Tokens == nil {
 		out.Tokens = map[reading.CycleToken]int{}
 	}
 	for _, l := range m.Libraries {
-		lib := library{ID: string(l.ID), Name: l.Name, Sources: list(l.Sources), Labels: list(l.Labels),
+		lib := library{ID: string(l.ID), Name: l.Name, Group: string(l.Group), Sources: list(l.Sources), Labels: list(l.Labels),
 			Status: statusFilters[l.Status], Sort: []sortKey{}}
 		for _, k := range l.Sort {
 			lib.Sort = append(lib.Sort, sortKey{Field: string(k.Field), Desc: k.Desc})
 		}
 		out.Libraries = append(out.Libraries, lib)
+	}
+	for _, g := range m.Groups {
+		out.Groups = append(out.Groups, group{ID: string(g.ID), Name: g.Name})
 	}
 	for _, md := range m.Documents {
 		d, s := md.Doc, md.State
@@ -152,6 +164,7 @@ func toManifest(m hub.Manifest) manifest {
 		doc := document{
 			ID: string(d.ID), Source: d.Source, Title: d.Title, Site: d.Site, Lang: d.Lang,
 			Description: d.Description, Authors: list(d.Authors), Labels: list(d.Labels),
+			Series: d.Series, SeriesIndex: d.SeriesIndex,
 			AddedAt: d.AddedAt, File: string(d.File), FileSize: d.FileSize,
 			State: state{
 				Cycle:  s.Cycle(),

@@ -227,3 +227,41 @@ func TestAPI_Healthz(t *testing.T) {
 		t.Errorf("status %d", w.Code)
 	}
 }
+
+func TestAPI_GroupsAndSeries(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	sync := func() string {
+		t.Helper()
+		w := f.do("POST", "/api/v1/sync", token, `{"updates":[],"held":{}}`)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if raw := sync(); !strings.Contains(raw, `"groups":[]`) {
+		t.Errorf("no groups: want \"groups\":[] in %s", raw)
+	}
+	if err := f.store.PutGroups(ctx, user, []hub.Group{{ID: "g", Name: "Auteurs"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.PutLibraries(ctx, user, []hub.Library{{
+		ID: "readeck", Name: "Readeck", Group: "g", Sources: []string{"readeck"}, Status: hub.NotRead,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := f.store.Document(ctx, user, f.doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Series, d.SeriesIndex = "Dune", 2.5
+	if err := f.store.PutDocument(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	raw := sync()
+	for _, want := range []string{`"groups":[{"id":"g","name":"Auteurs"}]`, `"group":"g"`, `"series":"Dune"`, `"series_index":2.5`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("missing %s in %s", want, raw)
+		}
+	}
+}
