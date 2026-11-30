@@ -457,6 +457,7 @@ func TestWeb_LivePreview(t *testing.T) {
 	for _, d := range []hub.Document{
 		{ID: "d1", User: "alice", Source: "src", UpstreamID: "d1", Title: "Étiqueté", Labels: []string{"tech"}},
 		{ID: "d2", User: "alice", Source: "src", UpstreamID: "d2", Title: "Autre"},
+		{ID: "d3", User: "alice", Source: "src", UpstreamID: "d3", Title: "<i>x</i>", Labels: []string{"tech"}},
 	} {
 		if err := h.store.PutDocument(t.Context(), d); err != nil {
 			t.Fatal(err)
@@ -476,11 +477,11 @@ func TestWeb_LivePreview(t *testing.T) {
 	form.Set("labels", "tech")
 	r := h.post("/web/libraries/l1/preview", form, htmx...)
 	wantStatus(t, r, http.StatusOK)
-	wantBody(t, r, html.EscapeString("Étiqueté"), "1 document")
-	if strings.Contains(r.body, "Autre") || strings.Contains(r.body, "<html") {
+	wantBody(t, r, html.EscapeString("Étiqueté"), html.EscapeString("<i>x</i>"), "2 documents")
+	if strings.Contains(r.body, "Autre") || strings.Contains(r.body, "<i>x</i>") || strings.Contains(r.body, "<html") {
 		t.Errorf("not the filtered fragment:\n%s", r.body)
 	}
-	wantBody(t, h.post("/web/libraries/new/preview", libForm("Deux"), htmx...), "2 documents")
+	wantBody(t, h.post("/web/libraries/new/preview", libForm("Deux"), htmx...), "3 documents")
 	if libs := h.libraries("alice"); len(libs) != 1 || libs[0].Name != "Un" {
 		t.Errorf("preview saved: %+v", libs)
 	}
@@ -506,4 +507,10 @@ func TestWeb_LivePreview(t *testing.T) {
 	wantStatus(t, h.post("/web/libraries/l1/preview", libForm("Un"), "Sec-Fetch-Site", "cross-site"), http.StatusForbidden)
 	wantStatus(t, h.post("/web/libraries/l1/preview", libForm("Un"), "Origin", "https://evil.example"), http.StatusForbidden)
 	wantStatus(t, newHarness(t).post("/web/libraries/l1/preview", libForm("Un")), http.StatusUnauthorized)
+	r = newHarness(t).post("/web/libraries/l1/preview", libForm("Un"), "HX-Request", "true")
+	wantStatus(t, r, http.StatusUnauthorized)
+	wantBody(t, r, `<a href="/web/login">se reconnecter</a>`)
+	if strings.Contains(r.body, "<html") {
+		t.Errorf("not a fragment:\n%s", r.body)
+	}
 }

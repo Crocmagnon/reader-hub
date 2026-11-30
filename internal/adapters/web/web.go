@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"html/template"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -191,6 +192,12 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 		}
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			http.Redirect(w, r, "/web/login", http.StatusSeeOther)
+			return
+		}
+		if r.Header.Get("HX-Request") == "true" { // swapped into a page: no second layout
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `<p>Session expirée — <a href="/web/login">se reconnecter</a></p>`)
 			return
 		}
 		s.message(w, http.StatusUnauthorized, "Session expirée", "Rien n'a été modifié.", true)
