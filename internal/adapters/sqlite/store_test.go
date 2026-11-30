@@ -554,6 +554,13 @@ func TestStore_MigratesV2(t *testing.T) {
 		if !get(s.LibrariesSeeded(ctx, "a")).must(t) {
 			t.Fatal("existing user not marked seeded")
 		}
+		already, err := hub.Seed(ctx, s, "a", []hub.Library{{ID: "other", Name: "Other", Sources: []string{"miniflux"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 10}}, []string{"miniflux"})
+		if err != nil || !already {
+			t.Fatalf("seed after migration: already = %v, %v", already, err)
+		}
+		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
+			t.Fatalf("libraries after seed: got %+v, want %+v", got, wantLibs)
+		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
