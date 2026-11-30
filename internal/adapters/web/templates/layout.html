@@ -21,4 +21,63 @@
 {{/* A collection's filters and sort, for the home page and its preview. */}}
 {{define "labels"}}{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}{{with .ExcludedLabels}} sauf {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}{{end}}{{end}}
 {{define "status"}}{{if .Status}}Pas encore lues{{else}}Toutes{{end}}{{end}}
-{{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
+{{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else if eq $k.Field "author"}}Auteur{{else if eq $k.Field "series"}}Série{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
+{{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
+<option value="title"{{if eq . "title"}} selected{{end}}>Titre</option>
+<option value="author"{{if eq . "author"}} selected{{end}}>Auteur</option>
+<option value="series"{{if eq . "series"}} selected{{end}}>Série</option>{{end}}
+{{/* The filters, sorts and maximum shared by the collection form and a group's template. */}}
+{{define "filters"}}<fieldset{{if .Errors.sources}} aria-describedby="sources-error"{{end}}>
+<legend>Sources</legend>
+{{range $i, $s := .Sources}}
+<input type="checkbox" id="source-{{$i}}" name="sources" value="{{$s.Name}}"{{if $s.Checked}} checked{{end}}{{if $.Errors.sources}} aria-invalid="true"{{end}}>
+<label for="source-{{$i}}">{{$s.Name}}{{if $s.Stale}} <strong>(plus configurée : à décocher)</strong>{{end}}</label>
+{{end}}
+{{with .Errors.sources}}<span class="error" id="sources-error">{{.}}</span>{{end}}
+</fieldset>
+<p>
+<label for="labels">Étiquettes (séparées par des virgules ; vide = toutes)</label>
+<input type="text" id="labels" name="labels" value="{{.Labels}}">
+</p>
+<p>
+<label for="excluded_labels">Étiquettes exclues (séparées par des virgules ; vide = aucune)</label>
+<input type="text" id="excluded_labels" name="excluded_labels" value="{{.ExcludedLabels}}">
+</p>
+<p>
+<label for="authors">Auteurs (séparés par des virgules ; vide = tous)</label>
+<input type="text" id="authors" name="authors" value="{{.Authors}}">
+</p>
+<p>
+<label for="series">Séries (séparées par des virgules ; vide = toutes)</label>
+<input type="text" id="series" name="series" value="{{.Series}}">
+</p>
+<fieldset{{if .Errors.status}} aria-describedby="status-error"{{end}}>
+<legend>Statut</legend>
+<input type="radio" id="status-any" name="status" value="any"{{if ne .Status "not_read"}} checked{{end}}>
+<label for="status-any">Toutes</label>
+<input type="radio" id="status-not_read" name="status" value="not_read"{{if eq .Status "not_read"}} checked{{end}}>
+<label for="status-not_read">Pas encore lues (en cours comprises)</label>
+{{with .Errors.status}}<span class="error" id="status-error">{{.}}</span>{{end}}
+</fieldset>
+<fieldset{{if .Errors.sort}} aria-describedby="sort-error"{{end}}>
+<legend>Tri</legend>
+<p>
+<label for="sort1_field">Clé principale</label>
+<select id="sort1_field" name="sort1_field">{{template "sortfield" .Sort1}}</select>
+<input type="checkbox" id="sort1_desc" name="sort1_desc"{{if .Sort1Desc}} checked{{end}}>
+<label for="sort1_desc">décroissant</label>
+</p>
+<p>
+<label for="sort2_field">Clé secondaire</label>
+<select id="sort2_field" name="sort2_field"><option value=""{{if not .Sort2}} selected{{end}}>aucune</option>
+{{template "sortfield" .Sort2}}</select>
+<input type="checkbox" id="sort2_desc" name="sort2_desc"{{if .Sort2Desc}} checked{{end}}>
+<label for="sort2_desc">décroissant</label>
+</p>
+{{with .Errors.sort}}<span class="error" id="sort-error">{{.}}</span>{{end}}
+</fieldset>
+<p>
+<label for="max">Maximum (0 = sans limite ; les documents en cours de lecture restent au-delà)</label>
+<input type="number" id="max" name="max" min="0" value="{{.Max}}"{{if .Errors.max}} aria-invalid="true" aria-describedby="max-error"{{end}}>
+{{with .Errors.max}}<span class="error" id="max-error">{{.}}</span>{{end}}
+</p>{{end}}

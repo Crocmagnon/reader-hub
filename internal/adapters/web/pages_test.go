@@ -514,3 +514,27 @@ func TestWeb_LivePreview(t *testing.T) {
 		t.Errorf("not a fragment:\n%s", r.body)
 	}
 }
+
+func TestWeb_LibraryFormAuthorsSeries(t *testing.T) {
+	h := loggedIn(t)
+	form := libForm("Lupin")
+	form.Set("authors", " Leblanc, Verne ")
+	form.Set("series", "Arsène Lupin")
+	form.Set("sort1_field", "series")
+	form.Set("sort2_field", "author")
+	form.Set("sort2_desc", "on")
+	wantRedirect(t, h.post("/web/libraries/new", form), http.StatusSeeOther, "/web/")
+	libs := h.libraries("alice")
+	if len(libs) != 1 {
+		t.Fatalf("libraries = %+v", libs)
+	}
+	lib := libs[0]
+	if !slices.Equal(lib.Authors, []string{"Leblanc", "Verne"}) || !slices.Equal(lib.Series, []string{"Arsène Lupin"}) ||
+		!slices.Equal(lib.Sort, []hub.SortKey{{Field: hub.SortSeries}, {Field: hub.SortAuthor, Desc: true}}) {
+		t.Errorf("library = %+v", lib)
+	}
+	edit := h.get("/web/libraries/" + string(lib.ID))
+	wantBody(t, edit, `value="Leblanc, Verne"`, `value="Arsène Lupin"`, `<option value="series" selected>`, `<option value="author" selected>`)
+	wantBody(t, h.get("/web/"), "Série ↑, Auteur ↓")
+	wantBody(t, h.get("/web/libraries/"+string(lib.ID)+"/preview"), "Auteurs", "Leblanc, Verne", "Séries", "Arsène Lupin")
+}

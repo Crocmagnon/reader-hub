@@ -3,6 +3,8 @@
 <dl class="summary">
 <div><dt>Sources</dt><dd>{{range $i, $s := .Library.Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</dd></div>
 <div><dt>Étiquettes</dt><dd>{{template "labels" .Library}}</dd></div>
+<div><dt>Auteurs</dt><dd>{{range $i, $a := .Library.Authors}}{{if $i}}, {{end}}{{$a}}{{else}}tous{{end}}</dd></div>
+<div><dt>Séries</dt><dd>{{range $i, $a := .Library.Series}}{{if $i}}, {{end}}{{$a}}{{else}}toutes{{end}}</dd></div>
 <div><dt>Statut</dt><dd>{{template "status" .Library}}</dd></div>
 <div><dt>Tri</dt><dd>{{template "sort" .Library}}</dd></div>
 <div><dt>Documents</dt><dd>{{template "count" .}}</dd></div>

@@ -1,5 +1,3 @@
-{{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
-<option value="title"{{if eq . "title"}} selected{{end}}>Titre</option>{{end}}
 {{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
 {{define "content"}}
 <h1>{{.Title}}</h1>
@@ -10,52 +8,7 @@
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
 {{with .Errors.name}}<span class="error" id="name-error">{{.}}</span>{{end}}
 </p>
-<fieldset{{if .Errors.sources}} aria-describedby="sources-error"{{end}}>
-<legend>Sources</legend>
-{{range $i, $s := .Sources}}
-<input type="checkbox" id="source-{{$i}}" name="sources" value="{{$s.Name}}"{{if $s.Checked}} checked{{end}}{{if $.Errors.sources}} aria-invalid="true"{{end}}>
-<label for="source-{{$i}}">{{$s.Name}}{{if $s.Stale}} <strong>(plus configurée : à décocher)</strong>{{end}}</label>
-{{end}}
-{{with .Errors.sources}}<span class="error" id="sources-error">{{.}}</span>{{end}}
-</fieldset>
-<p>
-<label for="labels">Étiquettes (séparées par des virgules ; vide = toutes)</label>
-<input type="text" id="labels" name="labels" value="{{.Labels}}">
-</p>
-<p>
-<label for="excluded_labels">Étiquettes exclues (séparées par des virgules ; vide = aucune)</label>
-<input type="text" id="excluded_labels" name="excluded_labels" value="{{.ExcludedLabels}}">
-</p>
-<fieldset{{if .Errors.status}} aria-describedby="status-error"{{end}}>
-<legend>Statut</legend>
-<input type="radio" id="status-any" name="status" value="any"{{if ne .Status "not_read"}} checked{{end}}>
-<label for="status-any">Toutes</label>
-<input type="radio" id="status-not_read" name="status" value="not_read"{{if eq .Status "not_read"}} checked{{end}}>
-<label for="status-not_read">Pas encore lues (en cours comprises)</label>
-{{with .Errors.status}}<span class="error" id="status-error">{{.}}</span>{{end}}
-</fieldset>
-<fieldset{{if .Errors.sort}} aria-describedby="sort-error"{{end}}>
-<legend>Tri</legend>
-<p>
-<label for="sort1_field">Clé principale</label>
-<select id="sort1_field" name="sort1_field">{{template "sortfield" .Sort1}}</select>
-<input type="checkbox" id="sort1_desc" name="sort1_desc"{{if .Sort1Desc}} checked{{end}}>
-<label for="sort1_desc">décroissant</label>
-</p>
-<p>
-<label for="sort2_field">Clé secondaire</label>
-<select id="sort2_field" name="sort2_field"><option value=""{{if not .Sort2}} selected{{end}}>aucune</option>
-{{template "sortfield" .Sort2}}</select>
-<input type="checkbox" id="sort2_desc" name="sort2_desc"{{if .Sort2Desc}} checked{{end}}>
-<label for="sort2_desc">décroissant</label>
-</p>
-{{with .Errors.sort}}<span class="error" id="sort-error">{{.}}</span>{{end}}
-</fieldset>
-<p>
-<label for="max">Maximum (0 = sans limite ; les documents en cours de lecture restent au-delà)</label>
-<input type="number" id="max" name="max" min="0" value="{{.Max}}"{{if .Errors.max}} aria-invalid="true" aria-describedby="max-error"{{end}}>
-{{with .Errors.max}}<span class="error" id="max-error">{{.}}</span>{{end}}
-</p>
+{{template "filters" .}}
 <p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/libraries/{{.ID}}/preview">Aperçu</a>{{end}}</p>
 </form>
 {{/* Filled by htmx as the form changes; empty without JavaScript. */}}
