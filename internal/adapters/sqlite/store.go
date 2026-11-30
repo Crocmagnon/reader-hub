@@ -434,8 +434,9 @@ func (s *Store) PutEcho(ctx context.Context, user reading.UserID, doc reading.Do
 	if e.Pending != nil {
 		pending = sql.NullString{String: string(*e.Pending), Valid: true}
 	}
-	return s.putOwned(ctx, user, doc, `INSERT OR REPLACE INTO echoes (doc_id, echo_confirmed, echo_pending)
-		SELECT id, ?, ? FROM documents WHERE id = ? AND user_id = ?`,
+	return s.putOwned(ctx, user, doc, `INSERT INTO echoes (doc_id, echo_confirmed, echo_pending)
+		SELECT id, ?, ? FROM documents WHERE id = ? AND user_id = ?
+		ON CONFLICT (doc_id) DO UPDATE SET echo_confirmed = excluded.echo_confirmed, echo_pending = excluded.echo_pending`,
 		string(e.Confirmed), pending)
 }
 
@@ -603,7 +604,8 @@ func (s *Store) PutCursor(ctx context.Context, user reading.UserID, source strin
 	if retry == nil {
 		retry = []string{}
 	}
-	_, err := s.q.ExecContext(ctx, `INSERT OR REPLACE INTO cursors (user_id, source, time, retry) VALUES (?, ?, ?, ?)`,
+	_, err := s.q.ExecContext(ctx, `INSERT INTO cursors (user_id, source, time, retry) VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, source) DO UPDATE SET time = excluded.time, retry = excluded.retry`,
 		user, source, t.Format(time.RFC3339Nano), toJSON(retry))
 	return err
 }

@@ -200,3 +200,21 @@ func TestOutbound_NoopClearsStalePending(t *testing.T) {
 		t.Fatalf("%+v", u)
 	}
 }
+
+func TestEcho_Equal(t *testing.T) {
+	r := func(s Raw) *Raw { return &s }
+	for _, c := range []struct {
+		a, b Echo
+		want bool
+	}{
+		{Echo{}, Echo{}, true},
+		{Echo{}, Echo{Pending: r("")}, false},
+		{Echo{Pending: r("a")}, Echo{Pending: r("a")}, true},
+		{Echo{Pending: r("a")}, Echo{Pending: r("b")}, false},
+		{Echo{Confirmed: "a"}, Echo{Confirmed: "b"}, false},
+	} {
+		if got := c.a.Equal(c.b); got != c.want {
+			t.Errorf("%+v.Equal(%+v) = %v", c.a, c.b, got)
+		}
+	}
+}

@@ -912,3 +912,43 @@ func TestPoller_RestoredSameBytesStoresSpine(t *testing.T) {
 		t.Fatalf("%+v, %v", sp, err)
 	}
 }
+
+// catalogueSource lists every record each cycle, like BookOrbit.
+type catalogueSource struct{ *fakeSource }
+
+func (s catalogueSource) Changes(ctx context.Context, _ time.Time) ([]Change, error) {
+	return s.fakeSource.Changes(ctx, time.Time{})
+}
+
+func TestPoller_UnchangedCycleWritesNothing(t *testing.T) {
+	store, fs, p := pollerFixture()
+	src := catalogueSource{fs}
+	fs.set("1", bookmark{})
+	fs.set("2", bookmark{archived: true})
+	fs.set("3", bookmark{progress: 40})
+	cycle(t, p, src)
+	before := store.data.writes
+	cycle(t, p, src)
+	if n := store.data.writes - before; n != 0 {
+		t.Fatalf("an unchanged cycle wrote %d times", n)
+	}
+}
+
+func TestPoller_RefusedPushWritesNothingAgain(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("1"), 0.5)
+	src.failPush = 3
+	_ = p.Cycle(t.Context(), "alice", src) // the push fails: its pending value is stored
+	if echoOf(t, store, "1").Pending == nil {
+		t.Fatal("no pending value")
+	}
+	before := store.data.writes
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("the push did not fail")
+	}
+	if n := store.data.writes - before; n != 0 {
+		t.Fatalf("a cycle retrying the same push wrote %d times", n)
+	}
+}
