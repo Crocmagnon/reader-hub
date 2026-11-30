@@ -83,7 +83,7 @@ func TestStore_Pragmas(t *testing.T) {
 		}
 	}
 	var v int
-	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
+	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
 		t.Fatalf("schema_version = %d, %v", v, err)
 	}
 }
@@ -424,19 +424,19 @@ func TestStore_MigratesV1(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 5 and does nothing
+	for range 2 { // the second open finds version 6 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		if !get(s.LibrariesSeeded(t.Context(), "a")).must(t) {
 			t.Fatal("existing user not marked seeded")
 		}
-		want := []hub.Library{{ID: "l", Name: "L", Sources: []string{"readeck"}, Labels: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
+		want := []hub.Library{{ID: "l", Name: "L", Sources: []string{"readeck"}, Labels: []string{}, Authors: []string{}, Series: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
 		if got := get(s.Libraries(t.Context(), "a")).must(t); !reflect.DeepEqual(got, want) {
 			t.Fatalf("libraries: got %+v, want %+v", got, want)
 		}
@@ -535,10 +535,10 @@ func TestStore_MigratesV2(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
-		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
+		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, Authors: []string{}, Series: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
 		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
 			t.Fatalf("libraries: got %+v, want %+v", got, wantLibs)
 		}
@@ -715,13 +715,13 @@ func TestStore_MigratesV3(t *testing.T) {
 	}
 	want := hub.Document{ID: "d", User: "a", Source: "readeck", UpstreamID: "up", Title: "T",
 		Authors: []string{}, Labels: []string{}, AddedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC), File: "f1", FileSize: 42}
-	for range 2 { // the second open finds version 5 and does nothing
+	for range 2 { // the second open finds version 6 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		got, ok, err := s.Document(t.Context(), "a", "d")
@@ -786,13 +786,13 @@ func TestStore_MigratesV4(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 5 and does nothing
+	for range 2 { // the second open finds version 6 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		cur, retry, err := s.Cursor(t.Context(), "a", "readeck")
@@ -846,5 +846,114 @@ func TestStore_PollStatusRoundTrip(t *testing.T) {
 		hub.PollStatus{Source: "readeck", LastSuccess: at(2), ErrorSince: at(3), Error: "e2"})
 	if sts := get(s.PollStatuses(ctx, "b")).must(t); len(sts) != 0 {
 		t.Fatalf("user b sees %+v", sts)
+	}
+}
+
+// TestStore_MigratesV5 starts from srv-1's state before the groups: v5, with a collection and a document.
+func TestStore_MigratesV5(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{schema, migrations[0], migrations[1], migrations[2], migrations[3], `UPDATE schema_version SET version = 5`,
+		`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO libraries (user_id, id, position, name, sources, labels, excluded_labels, status, sort, max_count)
+		VALUES ('a', 'l', 0, 'L', '["bookorbit"]', '["x"]', '[]', 1, '[]', 0);
+		INSERT INTO documents (id, user_id, source, upstream_id, title, site, lang, description, authors, labels, added_at, file, file_size, deleted, file_tag)
+		VALUES ('d', 'a', 'bookorbit', 'up', 'T', '', '', '', '["Leblanc"]', '[]', '2026-11-29T10:00:00Z', 'f1', 42, 0, 'tag')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	wantDoc := hub.Document{ID: "d", User: "a", Source: "bookorbit", UpstreamID: "up", Title: "T",
+		Authors: []string{"Leblanc"}, Labels: []string{}, AddedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC),
+		File: "f1", FileSize: 42, FileTag: "tag"}
+	wantLibs := []hub.Library{{ID: "l", Name: "L", Sources: []string{"bookorbit"}, Labels: []string{"x"},
+		Authors: []string{}, Series: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
+	for range 2 { // the second open finds version 6 and does nothing
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 6 {
+			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
+			t.Fatalf("libraries: got %+v, want %+v", got, wantLibs)
+		}
+		got, ok, err := s.Document(ctx, "a", "d")
+		if err != nil || !ok || !reflect.DeepEqual(got, wantDoc) {
+			t.Fatalf("document: got %+v %v %v, want %+v", got, ok, err, wantDoc)
+		}
+		if gs := get(s.Groups(ctx, "a")).must(t); len(gs) != 0 {
+			t.Fatalf("groups: %+v", gs)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStore_GroupsRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	groups := []hub.Group{
+		{ID: "romans", Name: "Romans"},
+		{ID: "series", Name: "Séries", Repeat: &hub.Repeat{By: hub.RepeatSeries, Template: hub.Library{
+			Sources: []string{"bookorbit"}, Labels: []string{"roman"}, ExcludedLabels: []string{"perso"},
+			Authors: []string{"Leblanc"}, Series: []string{"Arsène Lupin"}, Status: hub.NotRead,
+			Sort: []hub.SortKey{{Field: hub.SortSeries}, {Field: hub.SortAuthor, Desc: true}}, Max: 20,
+		}}},
+	}
+	if err := s.PutGroups(ctx, "a", groups); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(s.Groups(ctx, "a")).must(t); !reflect.DeepEqual(got, groups) {
+		t.Fatalf("groups: got %+v, want %+v", got, groups)
+	}
+	if gs := get(s.Groups(ctx, "b")).must(t); len(gs) != 0 {
+		t.Fatalf("user b sees %+v", gs)
+	}
+	if err := s.PutGroups(ctx, "a", groups[1:]); err != nil { // replaces
+		t.Fatal(err)
+	}
+	if got := get(s.Groups(ctx, "a")).must(t); !reflect.DeepEqual(got, groups[1:]) {
+		t.Fatalf("groups after replace: got %+v, want %+v", got, groups[1:])
+	}
+}
+
+func TestStore_LibraryGroupAndFiltersRoundTrip(t *testing.T) {
+	s := newStore(t)
+	libs := []hub.Library{{ID: "lupin", Name: "Lupin", Group: "romans", Sources: []string{"bookorbit"},
+		Authors: []string{"Leblanc", "Doyle"}, Series: []string{"Arsène Lupin"}}}
+	if err := s.PutLibraries(t.Context(), "a", libs); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(s.Libraries(t.Context(), "a")).must(t); !reflect.DeepEqual(got, libs) {
+		t.Fatalf("libraries: got %+v, want %+v", got, libs)
+	}
+}
+
+func TestStore_DocumentSeriesRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	d := hub.Document{ID: "doc-a", User: "a", Source: "bookorbit"} // already exists: the upsert path
+	if err := s.PutDocument(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	d.Series, d.SeriesIndex = "Arsène Lupin", 2.5
+	if err := s.PutDocument(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Document(ctx, "a", "doc-a")
+	if err != nil || !ok || got.Series != "Arsène Lupin" || got.SeriesIndex != 2.5 {
+		t.Fatalf("document: %+v %v %v", got, ok, err)
 	}
 }
