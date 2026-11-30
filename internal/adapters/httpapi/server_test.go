@@ -29,6 +29,7 @@ const (
 
 type fixture struct {
 	h     http.Handler
+	saver *saver
 	store *sqlite.Store
 	doc   reading.DocumentID
 	file  reading.FileVersion
@@ -72,8 +73,9 @@ func setup(t *testing.T) fixture {
 	tx := func(ctx context.Context, fn func(hub.SyncStore) error) error {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
-	h := httpapi.New(store, hub.NewSyncService(tx, fs), slog.New(slog.DiscardHandler))
-	return fixture{h: h, store: store, doc: doc, file: v, body: body}
+	sv := &saver{}
+	h := httpapi.New(store, hub.NewSyncService(tx, fs, sv), slog.New(slog.DiscardHandler))
+	return fixture{h: h, saver: sv, store: store, doc: doc, file: v, body: body}
 }
 
 func (f fixture) do(method, path, auth, body string, header ...string) *httptest.ResponseRecorder {
@@ -263,5 +265,30 @@ func TestAPI_GroupsAndSeries(t *testing.T) {
 		if !strings.Contains(raw, want) {
 			t.Errorf("missing %s in %s", want, raw)
 		}
+	}
+}
+
+// saver records the links it saves.
+type saver struct{ saved []string }
+
+func (s *saver) SaveURL(_ context.Context, _ reading.UserID, url string) error {
+	s.saved = append(s.saved, url)
+	return nil
+}
+
+func TestAPI_Saves(t *testing.T) {
+	f := setup(t)
+	w := f.do("POST", "/api/v1/sync", token, `{"updates":[],"held":{}}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"saves":[]`) {
+		t.Fatalf("without saves: status %d, want \"saves\":[] in %s", w.Code, w.Body)
+	}
+	w = f.do("POST", "/api/v1/sync", token, `{"updates":[],"held":{},"saves":[
+		{"id":"s1","url":"https://example.com/a"},{"id":"s2","url":"ftp://example.com/a"}]}`)
+	want := `"saves":[{"id":"s1","ok":true},{"id":"s2","ok":false,"error":"Lien non pris en charge"}]`
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+		t.Fatalf("status %d, want %s in %s", w.Code, want, w.Body)
+	}
+	if len(f.saver.saved) != 1 || f.saver.saved[0] != "https://example.com/a" {
+		t.Errorf("saved = %v", f.saver.saved)
 	}
 }

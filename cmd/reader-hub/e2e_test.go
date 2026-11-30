@@ -247,6 +247,11 @@ type wireUpdate struct {
 	NewCycleToken string `json:"new_cycle_token,omitempty"`
 }
 
+type wireSave struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
 type wireDoc struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
@@ -278,8 +283,13 @@ type wireManifest struct {
 		Name string `json:"name"`
 	} `json:"groups"`
 	Documents []wireDoc `json:"documents"`
-	Count     int       `json:"count"`
-	Complete  bool      `json:"complete"`
+	Saves     []struct {
+		ID    string `json:"id"`
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	} `json:"saves"`
+	Count    int  `json:"count"`
+	Complete bool `json:"complete"`
 }
 
 // library lists the IDs of the documents in lib, by rank.
@@ -312,6 +322,7 @@ type device struct {
 	e           *env
 	name, token string
 	queue       []wireUpdate
+	saves       []wireSave // sent with the queue when not empty
 	docs        map[string]*localDoc
 }
 
@@ -382,7 +393,11 @@ func (d *device) send() (int, []byte) {
 	for id, ld := range d.docs {
 		held[id] = ld.file
 	}
-	body, _ := json.Marshal(map[string]any{"updates": d.queue, "held": held})
+	payload := map[string]any{"updates": d.queue, "held": held}
+	if len(d.saves) > 0 {
+		payload["saves"] = d.saves
+	}
+	body, _ := json.Marshal(payload)
 	req, _ := http.NewRequestWithContext(d.e.t.Context(), http.MethodPost, d.e.api.URL+"/api/v1/sync", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+d.token)
 	resp, err := d.e.dc.Do(req)
@@ -533,6 +548,28 @@ func TestE2E_DeviceToReadeck(t *testing.T) {
 	if d.State.PositionRev != rev || d.State.Position.Approximate {
 		t.Fatalf("the echo changed the state: %+v", d.State)
 	}
+}
+
+func TestE2E_SaveLinkToReadeck(t *testing.T) {
+	e := newEnv(t)
+	if _, raw := e.kobo.post(); !bytes.Contains(raw, []byte(`"saves":[]`)) {
+		t.Fatalf("sync without saves: want \"saves\":[] in %s", raw)
+	}
+
+	e.kobo.saves = []wireSave{{ID: "s1", URL: "https://example.com/a"}}
+	e.rd.setFail("POST /api/bookmarks", true)
+	if m, _ := e.kobo.post(); len(m.Saves) != 0 || len(e.rd.urls()) != 0 {
+		t.Fatalf("Readeck down: saves = %+v, bookmarks %v; want none, for the device to retry", m.Saves, e.rd.urls())
+	}
+	e.rd.setFail("POST /api/bookmarks", false)
+	m, _ := e.kobo.post()
+	if len(m.Saves) != 1 || m.Saves[0].ID != "s1" || !m.Saves[0].OK {
+		t.Fatalf("saves = %+v, want s1 ok", m.Saves)
+	}
+	if urls := e.rd.urls(); !slices.Equal(urls, []string{"https://example.com/a"}) {
+		t.Fatalf("bookmarks = %v", urls)
+	}
+	e.poll() // the bookmark still loading is not a document yet
 }
 
 func TestE2E_ReadOnDevice(t *testing.T) {
@@ -1506,7 +1543,7 @@ func TestE2E_ManifestAdditiveOnly(t *testing.T) {
 			t.Errorf("%s keys = %v, want %v", what, got, want)
 		}
 	}
-	wantKeys("manifest", m, []string{"libraries", "documents", "tokens", "count", "complete"}, "groups")
+	wantKeys("manifest", m, []string{"libraries", "documents", "tokens", "count", "complete"}, "groups", "saves")
 	libs, _ := m["libraries"].([]any)
 	docs, _ := m["documents"].([]any)
 	if len(libs) == 0 || len(docs) == 0 {

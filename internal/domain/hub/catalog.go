@@ -11,6 +11,13 @@ import (
 // ErrNotFound is returned when a record does not exist, or not for this user.
 var ErrNotFound = errors.New("not found")
 
+// ErrNotConfigured is returned for a service the user has not configured.
+var ErrNotConfigured = errors.New("not configured")
+
+// ErrRejected is returned when a service refuses a request for good: sending
+// it again would fail the same way.
+var ErrRejected = errors.New("rejected")
+
 // Document is a document of a user, from one source.
 type Document struct {
 	ID                             reading.DocumentID

@@ -120,8 +120,12 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 	}
 	sources := map[reading.UserID][]string{}
 	logins := map[string]reading.UserID{}
+	saver := readeckSaver{users: map[reading.UserID]config.Conn{}, hc: &http.Client{Timeout: 10 * time.Second}}
 	for _, u := range cfg.Users {
 		sources[u.ID] = u.Sources()
+		if u.Readeck != nil {
+			saver.users[u.ID] = *u.Readeck
+		}
 		if u.Login != "" {
 			logins[u.Login] = u.ID
 		}
@@ -137,7 +141,7 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 	}
 	return &app{
 		store:            store,
-		handler:          httpapi.New(store, hub.NewSyncService(syncTx, fs), log),
+		handler:          httpapi.New(store, hub.NewSyncService(syncTx, fs, saver), log),
 		poller:           hub.NewPoller(pollTx, fs),
 		manage:           hub.NewManageService(manageTx, sources, logins),
 		users:            cfg.Users,
@@ -209,17 +213,40 @@ func (a *app) pollOnce(ctx context.Context, hc *http.Client) error {
 	return errors.Join(errs...)
 }
 
+func readToken(file string) (string, error) {
+	token, err := os.ReadFile(file)
+	return strings.TrimSpace(string(token)), err
+}
+
 // cycle reads the token file and runs one cycle on the source built with it.
 func (a *app) cycle(ctx context.Context, user reading.UserID, tokenFile string, src func(token string) hub.Source) error {
-	token, err := os.ReadFile(tokenFile)
+	token, err := readToken(tokenFile)
 	if err != nil {
 		return fmt.Errorf("user %s: %w", user, err)
 	}
-	s := src(strings.TrimSpace(string(token)))
+	s := src(token)
 	if err := a.poller.Cycle(ctx, user, s); err != nil {
 		return fmt.Errorf("user %s: %s: %w", user, s.Name(), err)
 	}
 	return nil
+}
+
+// readeckSaver saves links to each user's Readeck; it implements hub.URLSaver.
+type readeckSaver struct {
+	users map[reading.UserID]config.Conn
+	hc    *http.Client
+}
+
+func (s readeckSaver) SaveURL(ctx context.Context, user reading.UserID, url string) error {
+	r, ok := s.users[user]
+	if !ok {
+		return hub.ErrNotConfigured
+	}
+	token, err := readToken(r.TokenFile)
+	if err != nil {
+		return err
+	}
+	return readeck.New(r.URL, token, s.hc).SaveURL(ctx, url)
 }
 
 func serve(cfg config.Config, _ []string) error {

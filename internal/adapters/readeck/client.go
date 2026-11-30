@@ -166,3 +166,21 @@ func (c *Client) Push(ctx context.Context, id string, confirmed, target upstream
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return resp.Body.Close()
 }
+
+// SaveURL creates a bookmark of u, without labels. A 4xx other than a timeout
+// or a rate limit is wrapped in hub.ErrRejected: sending u again would fail.
+func (c *Client) SaveURL(ctx context.Context, u string) error {
+	resp, err := c.do(ctx, http.MethodPost, "/api/bookmarks", "application/json", struct {
+		URL string `json:"url"`
+	}{u})
+	var se statusError
+	if errors.As(err, &se) && se.code >= 400 && se.code < 500 &&
+		se.code != http.StatusRequestTimeout && se.code != http.StatusTooManyRequests {
+		return fmt.Errorf("%w: %w", hub.ErrRejected, err)
+	}
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.Body.Close()
+}

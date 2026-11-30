@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -21,7 +23,7 @@ func syncFixture(t *testing.T) (*fakeStore, *SyncService) {
 	ctx := t.Context()
 	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib}))
 	addDoc(t, store, doc("d1", "First", 0))
-	return store, NewSyncService(store.tx(), fakeFiles{})
+	return store, NewSyncService(store.tx(), fakeFiles{}, nil)
 }
 
 func addDoc(t *testing.T, store *fakeStore, d Document) {
@@ -190,7 +192,7 @@ func TestSync_FileOnlyForOwner(t *testing.T) {
 	d := doc("d1", "First", 0)
 	d.File = v
 	addDoc(t, store, d)
-	svc := NewSyncService(store.tx(), files)
+	svc := NewSyncService(store.tx(), files, nil)
 
 	f, err := svc.File(t.Context(), "alice", v)
 	must(t, err)
@@ -239,7 +241,7 @@ func versionsFixture(t *testing.T) (*fakeStore, *SyncService) {
 	addDoc(t, store, d)
 	must(t, store.PutSpine(t.Context(), reading.Spine{File: "v1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 100}}}))
 	must(t, store.PutSpine(t.Context(), reading.Spine{File: "v2", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "x", TextLen: 50}, {Hash: "b", TextLen: 100}}}))
-	return store, NewSyncService(store.tx(), fakeFiles{})
+	return store, NewSyncService(store.tx(), fakeFiles{}, nil)
 }
 
 func positionUpdate(t *testing.T, file reading.FileVersion, spine int, f float64) DeviceUpdate {
@@ -315,5 +317,64 @@ func TestSync_EmptyGroupNotSent(t *testing.T) {
 	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib, empty}))
 	if m := doSync(t, svc, "alice", "kobo"); len(m.Groups) != 1 || m.Groups[0].ID != "plain" {
 		t.Fatalf("groups = %+v, want plain", m.Groups)
+	}
+}
+
+// fakeSaver saves links for alice only; errs answers some URLs with an error.
+type fakeSaver struct {
+	saved []string
+	errs  map[string]error
+}
+
+func (f *fakeSaver) SaveURL(_ context.Context, user reading.UserID, url string) error {
+	if user != "alice" {
+		return ErrNotConfigured
+	}
+	if err := f.errs[url]; err != nil {
+		return err
+	}
+	f.saved = append(f.saved, url)
+	return nil
+}
+
+func TestSync_Saves(t *testing.T) {
+	store, _ := syncFixture(t)
+	saver := &fakeSaver{errs: map[string]error{
+		"https://bad.example/":  fmt.Errorf("readeck: status 422: %w", ErrRejected),
+		"https://down.example/": errors.New("readeck: status 503"),
+	}}
+	svc := NewSyncService(store.tx(), fakeFiles{}, saver)
+	req := SyncRequest{Saves: []SaveRequest{
+		{ID: "s1", URL: "https://ok.example/a"},
+		{ID: "s2", URL: "ftp://ok.example/a"},
+		{ID: "s3", URL: "https://bad.example/"},
+		{ID: "s4", URL: "https://down.example/"},  // transient: not acknowledged, the device retries
+		{ID: "", URL: "https://ok.example/no-id"}, // cannot be acknowledged: never saved
+		{ID: "s5", URL: "http://ok.example/b"},
+		{ID: "s6", URL: "https:///no-host"},
+	}}
+	m, err := svc.Sync(t.Context(), "alice", "kobo", req)
+	must(t, err)
+	want := []SaveResult{
+		{ID: "s1"},
+		{ID: "s2", Error: "Lien non pris en charge"},
+		{ID: "s3", Error: "Readeck a refusé le lien"},
+		{ID: "s5"},
+		{ID: "s6", Error: "Lien non pris en charge"},
+	}
+	if !slices.Equal(m.Saves, want) {
+		t.Fatalf("saves = %+v, want %+v", m.Saves, want)
+	}
+	if want := []string{"https://ok.example/a", "http://ok.example/b"}; !slices.Equal(saver.saved, want) {
+		t.Fatalf("saved = %v, want %v", saver.saved, want)
+	}
+	if !m.Complete || len(m.Libraries) != 1 {
+		t.Fatalf("manifest = %+v", m)
+	}
+
+	m, err = svc.Sync(t.Context(), "bob", "x4", SyncRequest{Saves: []SaveRequest{{ID: "b1", URL: "https://ok.example/"}}})
+	must(t, err)
+	if want := []SaveResult{{ID: "b1", Error: "Readeck n'est pas configuré"}}; !slices.Equal(m.Saves, want) {
+		t.Fatalf("bob's saves = %+v, want %+v", m.Saves, want)
 	}
 }

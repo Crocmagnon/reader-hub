@@ -2,8 +2,11 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/url"
 	"slices"
 	"time"
 
@@ -21,8 +24,17 @@ type DeviceUpdate struct {
 type SyncRequest struct {
 	Updates []DeviceUpdate
 	// Held is not used yet: positions in the held version come later.
-	Held map[reading.DocumentID]reading.FileVersion
+	Held  map[reading.DocumentID]reading.FileVersion
+	Saves []SaveRequest
 }
+
+// SaveRequest asks to save a link to the user's Readeck. ID is the device's,
+// to acknowledge it.
+type SaveRequest struct{ ID, URL string }
+
+// SaveResult acknowledges a handled SaveRequest. Error is empty when the link
+// was saved, and otherwise tells the reader why not, in French.
+type SaveResult struct{ ID, Error string }
 
 // Manifest is everything a device must hold.
 type Manifest struct {
@@ -30,6 +42,7 @@ type Manifest struct {
 	Groups    []Group                    // the groups at least one of Libraries belongs to, in stored order
 	Documents []ManifestDoc              // members of at least one library
 	Tokens    map[reading.CycleToken]int // the tokens cited in the request that are mapped
+	Saves     []SaveResult               // the handled saves; one left out is retried
 	Count     int                        // len(Documents)
 	Complete  bool
 }
@@ -56,14 +69,16 @@ type SyncTx func(ctx context.Context, fn func(SyncStore) error) error
 type SyncService struct {
 	tx    SyncTx
 	files Files
+	saver URLSaver
 	now   func() time.Time
 }
 
-func NewSyncService(tx SyncTx, files Files) *SyncService {
-	return &SyncService{tx: tx, files: files, now: time.Now}
+func NewSyncService(tx SyncTx, files Files, saver URLSaver) *SyncService {
+	return &SyncService{tx: tx, files: files, saver: saver, now: time.Now}
 }
 
-// Sync applies the device's updates in order, then returns the user's manifest.
+// Sync applies the device's updates in order, saves its links, then returns
+// the user's manifest.
 func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device reading.DeviceID, req SyncRequest) (Manifest, error) {
 	tokens := map[reading.CycleToken]int{}
 	for _, du := range req.Updates {
@@ -86,6 +101,7 @@ func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device read
 			return Manifest{}, fmt.Errorf("update %s: %w", du.ID, err)
 		}
 	}
+	saves := s.save(ctx, user, req.Saves)
 	var m Manifest
 	err := s.tx(ctx, func(tx SyncStore) (err error) {
 		if err := tx.TouchDevice(ctx, device, s.now()); err != nil {
@@ -94,8 +110,35 @@ func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device read
 		m, err = buildManifest(ctx, tx, user)
 		return err
 	})
-	m.Tokens = tokens
+	m.Tokens, m.Saves = tokens, saves
 	return m, err
+}
+
+// save saves each link and returns the results of those handled: a transient
+// failure is left out, for the device to send it again.
+// ponytail: a reply lost after Readeck accepted a link makes the retry save
+// it twice; a duplicate bookmark is acceptable.
+func (s *SyncService) save(ctx context.Context, user reading.UserID, reqs []SaveRequest) []SaveResult {
+	var out []SaveResult
+	for _, r := range reqs {
+		if r.ID == "" { // cannot be acknowledged: would be saved on every sync
+			continue
+		}
+		res := SaveResult{ID: r.ID}
+		if u, err := url.Parse(r.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			res.Error = "Lien non pris en charge"
+		} else if err := s.saver.SaveURL(ctx, user, r.URL); errors.Is(err, ErrNotConfigured) {
+			res.Error = "Readeck n'est pas configuré"
+		} else if errors.Is(err, ErrRejected) {
+			slog.WarnContext(ctx, "link rejected", "user", user, "err", err)
+			res.Error = "Readeck a refusé le lien"
+		} else if err != nil {
+			slog.WarnContext(ctx, "link not saved, the device will retry", "user", user, "err", err)
+			continue
+		}
+		out = append(out, res)
+	}
+	return out
 }
 
 // applyUpdate applies du once per device, and returns the document's tokens.
