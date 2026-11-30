@@ -128,3 +128,10 @@ func (s State) Position() Position        { return s.position }
 func (s State) PositionRev() int64        { return s.rev }
 func (s State) PositionWriteID() UpdateID { return s.writeID }
 func (s State) PositionWriter() Writer    { return s.writer }
+
+// MovedTo returns the state with its position replaced and nothing else changed: moving to
+// another file version is not a write.
+func (s State) MovedTo(p Position) State {
+	s.position = p
+	return s
+}
