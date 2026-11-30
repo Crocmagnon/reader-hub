@@ -12,6 +12,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -247,14 +248,16 @@ type wireUpdate struct {
 }
 
 type wireDoc struct {
-	ID      string         `json:"id"`
-	Title   string         `json:"title"`
-	Site    string         `json:"site"`
-	Labels  []string       `json:"labels"`
-	AddedAt time.Time      `json:"added_at"`
-	File    string         `json:"file"`
-	Ranks   map[string]int `json:"ranks"`
-	State   struct {
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	Site        string         `json:"site"`
+	Labels      []string       `json:"labels"`
+	Series      string         `json:"series"`
+	SeriesIndex float64        `json:"series_index"`
+	AddedAt     time.Time      `json:"added_at"`
+	File        string         `json:"file"`
+	Ranks       map[string]int `json:"ranks"`
+	State       struct {
 		Cycle           int          `json:"cycle"`
 		Status          string       `json:"status"`
 		Position        wirePosition `json:"position"`
@@ -263,7 +266,17 @@ type wireDoc struct {
 	} `json:"state"`
 }
 
+type wireLibrary struct {
+	ID    string `json:"id"`
+	Group string `json:"group"`
+}
+
 type wireManifest struct {
+	Libraries []wireLibrary `json:"libraries"`
+	Groups    []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"groups"`
 	Documents []wireDoc `json:"documents"`
 	Count     int       `json:"count"`
 	Complete  bool      `json:"complete"`
@@ -1432,4 +1445,78 @@ func TestE2E_BookGainsSeries(t *testing.T) {
 	e.bo.setSeries(a, "Saga", 0.5)
 	e.poll()
 	wantLibrary(t, e.kobo.sync(), lib, bookID(a), bookID(b))
+}
+
+func (e *env) createLabelGroup() string {
+	e.t.Helper()
+	gid, err := e.app.manage.CreateGroup(e.t.Context(), e2eUser, hub.Group{Name: "Veille",
+		Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Sources: []string{"readeck"},
+			Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}}}})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return string(gid)
+}
+
+func TestE2E_RepeatingGroupByLabel(t *testing.T) {
+	e := newEnv(t)
+	e.addLabelled("b1", "go")
+	e.addLabelled("b2", "rust")
+	gid := e.createLabelGroup()
+	e.poll()
+	m := e.kobo.sync()
+	wantLibrary(t, m, gid+":go", docID("readeck", "b1"))
+	wantLibrary(t, m, gid+":rust", docID("readeck", "b2"))
+	for _, id := range []string{gid + ":go", gid + ":rust"} {
+		i := slices.IndexFunc(m.Libraries, func(l wireLibrary) bool { return l.ID == id })
+		if i < 0 || m.Libraries[i].Group != gid {
+			t.Errorf("library %s missing or not in group %s: %+v", id, gid, m.Libraries)
+		}
+	}
+	if len(m.Groups) != 1 || m.Groups[0].ID != gid || m.Groups[0].Name != "Veille" {
+		t.Errorf("groups = %+v", m.Groups)
+	}
+
+	e.addLabelled("b3", "zig")
+	e.rd.advance(time.Minute)
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), gid+":zig", docID("readeck", "b3"))
+}
+
+// A device that has not been updated reads the manifest with its old schema:
+// the new data only adds keys.
+func TestE2E_ManifestAdditiveOnly(t *testing.T) {
+	e := newEnv(t)
+	e.addLabelled("b1", "go")
+	e.createLabelGroup()
+	e.poll()
+	_, raw := e.kobo.post()
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	keys := func(v any) []string {
+		o, _ := v.(map[string]any)
+		return slices.Sorted(maps.Keys(o))
+	}
+	wantKeys := func(what string, v any, old []string, added ...string) {
+		t.Helper()
+		want := slices.Sorted(slices.Values(append(slices.Clone(old), added...)))
+		if got := keys(v); !slices.Equal(got, want) {
+			t.Errorf("%s keys = %v, want %v", what, got, want)
+		}
+	}
+	wantKeys("manifest", m, []string{"libraries", "documents", "tokens", "count", "complete"}, "groups")
+	libs, _ := m["libraries"].([]any)
+	docs, _ := m["documents"].([]any)
+	if len(libs) == 0 || len(docs) == 0 {
+		t.Fatalf("libraries %d, documents %d", len(libs), len(docs))
+	}
+	for _, l := range libs {
+		wantKeys("library", l, []string{"id", "name", "sources", "labels", "status", "sort"}, "group")
+	}
+	for _, d := range docs {
+		wantKeys("document", d, []string{"id", "source", "title", "site", "lang", "description", "authors", "labels",
+			"added_at", "file", "file_size", "state", "ranks"}, "series", "series_index")
+	}
 }

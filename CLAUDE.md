@@ -40,4 +40,6 @@ clients' integration tests): `dev/stack/README.md`.
 `docs/superpowers/plans/2026-11-30-slice-2-miniflux.md` (plan of the second slice),
 `docs/superpowers/specs/2026-11-30-web-ui-design.md` (stage C web UI spec),
 `docs/superpowers/plans/2026-11-30-web-ui.md` (plan of the web UI) and
-`docs/superpowers/plans/2026-11-30-slice-3-bookorbit.md` (plan of the third slice).
+`docs/superpowers/plans/2026-11-30-slice-3-bookorbit.md` (plan of the third slice),
+`docs/superpowers/specs/2026-11-30-collection-groups-design.md` (collection groups spec) and
+`docs/superpowers/plans/2026-11-30-collection-groups.md` (plan of the collection groups slice).
