@@ -51,3 +51,9 @@ func TestDisplayTree_TiesPutCollectionsFirst(t *testing.T) {
 		t.Fatalf("arguments changed: %+v %+v", groups, libs)
 	}
 }
+
+func TestExpand_UnknownGroupIsTopLevel(t *testing.T) {
+	groups := []Group{{ID: "g", Name: "G"}}
+	libs := []Library{placed("a", 0, "gone"), placed("b", 1, ""), placed("c", 0, "g")}
+	wantIDs(t, Expand(libs, groups, nil, nil), "a", "c", "b")
+}

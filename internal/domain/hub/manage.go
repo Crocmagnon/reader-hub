@@ -313,7 +313,7 @@ func (s *ManageService) changed(ctx context.Context, tx ManageStore, user readin
 	return groups, libs, ValidateLibraries(libs, groups, s.sources[user])
 }
 
-// Groups lists the user's groups, in stored order.
+// Groups lists the user's groups, in position order.
 func (s *ManageService) Groups(ctx context.Context, user reading.UserID) (groups []Group, err error) {
 	err = s.tx(ctx, func(tx ManageStore) error {
 		groups, err = tx.Groups(ctx, user)
