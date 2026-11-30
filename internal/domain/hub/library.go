@@ -38,6 +38,7 @@ type SortKey struct {
 type Library struct {
 	ID      LibraryID
 	Name    string
+	Group   GroupID // empty: no group
 	Sources []string
 	Labels  []string // any of; empty = all
 	Authors []string // any of; empty = all

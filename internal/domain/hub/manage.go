@@ -290,7 +290,7 @@ func (s *ManageService) changed(ctx context.Context, tx ManageStore, user readin
 	if libs, err = change(libs); err != nil {
 		return nil, err
 	}
-	return libs, ValidateLibraries(libs, s.sources[user])
+	return libs, ValidateLibraries(libs, nil, s.sources[user])
 }
 
 func libraryIndex(libs []Library, user reading.UserID, id LibraryID) (int, error) {
