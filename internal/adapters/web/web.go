@@ -84,7 +84,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
 	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "percent": percent, "join": join, "statusText": statusText}
-	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete", "group_preview"} {
+	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete", "group_preview", "order"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
 	mux := http.NewServeMux()
@@ -112,6 +112,9 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/groups/{id}/preview", s.authed(s.handleGroupLivePreview))
 	mux.HandleFunc("GET /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
 	mux.HandleFunc("POST /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
+	mux.HandleFunc("GET /web/order", s.authed(s.handleOrder))
+	mux.HandleFunc("POST /web/libraries/{id}/move", s.authed(s.handleMove("libraries")))
+	mux.HandleFunc("POST /web/groups/{id}/move", s.authed(s.handleMove("groups")))
 	mux.HandleFunc("GET /web/login", s.handleLogin)
 	mux.HandleFunc("GET /web/auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /web/logout", s.handleLogout)
