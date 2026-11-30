@@ -27,7 +27,7 @@
 1. **Legacy positions** (production database today): the first write of any kind must not reshuffle what the Kobo shows. Pinned by `TestManage_LegacyOrderSurvivesFirstWrite` (Task 2).
 2. **Editing from a form** sends a `Library`/`Group` with `Position` 0: the item must not jump to the front. Pinned by `TestManage_UpdateKeepsPlace` (Task 2).
 3. **Regrouping and deleting a group**: the moved collections go last in their new place, in their former relative order. Pinned by `TestManage_RegroupGoesLast` and `TestManage_DeleteGroupFreesCollectionsLast` (Task 2).
-4. **Stale page or edge click**: ↑ on the first item, ↓ on the last, a generated or foreign ID. Edge = no-op without error; generated, foreign or unknown = 404. Pinned by `TestManage_MoveAtEdgeIsNoop`, `TestManage_MoveUnknown` (Task 3) and `TestWeb_MoveErrors` (Task 4).
+4. **Stale page or edge click**: ↑ on the first item, ↓ on the last, a generated or foreign ID. Edge = no-op without error; generated, foreign or unknown = 404 (with htmx: 200 and the up-to-date list). Pinned by `TestManage_MoveAtEdgeIsNoop`, `TestManage_MoveUnknown` (Task 3) and `TestWeb_MoveErrors` (Task 4).
 5. **A stored collection made invalid by a removed source** must not block reordering (moves validate nothing, they only swap positions). Pinned by `TestManage_MoveIgnoresInvalidStoredState` (Task 3).
 
 ---
@@ -127,7 +127,7 @@
 **Interfaces:**
 - Consumes: `Order`, `MoveLibrary`, `MoveGroup`, `Up`, `Down`, `OrderItem` (Task 3).
 - Produces:
-  - Routes: `GET /web/order` (`handleOrder`); `POST /web/libraries/{id}/move` and `POST /web/groups/{id}/move` (`handleMove`), form field `dir` = `up` | `down` (anything else → 400). Success: with header `HX-Request: true`, 200 and the template part `tree` of page `order` rendered from the new order; without, 303 to `/web/order`. `ErrNotFound` → `s.notFound`.
+  - Routes: `GET /web/order` (`handleOrder`); `POST /web/libraries/{id}/move` and `POST /web/groups/{id}/move` (`handleMove`), form field `dir` = `up` | `down` (anything else → 400). Success: with header `HX-Request: true`, 200 and the template part `tree` of page `order` rendered from the new order; without, 303 to `/web/order`. `ErrNotFound` without `HX-Request` → `s.notFound`; **with `HX-Request: true`, 200 and the up-to-date `tree`** (the embedded htmx swaps 4xx/5xx responses, so a full error page would land inside `#order`; a stale list fixing itself is what the user wants). A bad `dir` can only come from a forged client: `http.Error` 400.
   - The handler builds a view (`orderRow{Kind, ID, Name string; Up, Down bool; Collections []orderRow; Generated []hub.Library}`, `Kind` = `libraries` or `groups` for the URL) so the template needs no index arithmetic: `Up` false on the first sibling, `Down` false on the last.
   - `order.html`: `content` = `<h1>Ordre d'affichage</h1>`, one sentence (« Les liseuses affichent les groupes et les collections dans cet ordre. Dans un groupe, les collections générées suivent, par ordre alphabétique. »), `{{template "tree" .}}`, link back to `/web/`; `head` loads `{{htmxURL}}` as `library_form.html` does. `tree` = `<ol id="order">` of items; a group's `<li>` holds its name and a nested `<ol>` with its collections then its generated ones as `<li class="generated">` without buttons. Each button is its own `<form method="post" action="/web/{{Kind}}/{{ID}}/move" hx-post="…same…" hx-target="#order" hx-swap="outerHTML">` with `<input type="hidden" name="dir" value="up">` and `<button id="up-{{Kind}}-{{ID}}" aria-label="Monter « {{Name}} »">↑</button>` (↓ likewise, « Descendre »). htmx 4 does not inherit attributes: they sit on each form. Stable button IDs let htmx restore the focus after the swap.
   - `home.html`: in the Groupes section's last paragraph, after « Créer un groupe », `<a class="button" href="/web/order">Ordre d'affichage</a>`. Nothing else changes.
@@ -138,7 +138,7 @@
   - `TestWeb_OrderPage`: alice has lone `A`, group `G` (repeating by label, documents labelled `go`) with hand-made `notes`, lone `B` → `GET /web/order` 200; `wantOrder` `A`, `G`, `notes`, `go`, `B`; no `up-libraries-A` and no `down-libraries-B` button, `up-groups-G` and `down-groups-G` present; the `go` row has `class="generated"` and no form; the page references `htmxURL`. `GET /web/` contains `href="/web/order"`.
   - `TestWeb_MoveWithoutJS`: `POST /web/groups/G/move` `dir=up` → 303, `Location: /web/order`; `h.libraries("alice")` and `h.groups("alice")` positions now put `G` first.
   - `TestWeb_MoveWithHtmx`: same POST with header `HX-Request: true` → 200, body starts with `<ol id="order"` and has no `<html`.
-  - `TestWeb_MoveErrors`: `dir=sideways` → 400; `POST /web/libraries/G%3Ago/move` → 404; bob's collection → 404; a cross-site POST (`Sec-Fetch-Site: cross-site`) → 403.
+  - `TestWeb_MoveErrors`: `dir=sideways` → 400; `POST /web/libraries/G%3Ago/move` → 404; bob's collection → 404; a cross-site POST (`Sec-Fetch-Site: cross-site`) → 403; with `HX-Request: true`, an unknown collection → 200, body starts with `<ol id="order"`, no `<html`.
 - [ ] **Step 2:** `mise run test` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS. In a browser on the local stack (`dev/stack/README.md`): moves swap in place with JS, and work with JS disabled; screenshot in the PR.
