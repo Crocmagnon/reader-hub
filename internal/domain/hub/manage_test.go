@@ -3,6 +3,7 @@ package hub
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"testing"
@@ -391,5 +392,99 @@ func TestManage_LibraryCountsGenerated(t *testing.T) {
 	}
 	if len(infos) != 2 || got["go"] != 2 || got["rust"] != 1 {
 		t.Fatalf("Libraries = %+v", infos)
+	}
+}
+
+func TestManage_GroupPreview(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	p, err := reading.NewPosition(1, "f-d1", 1, 0.5, false)
+	must(t, err)
+	for i, labels := range [][]string{{"rust"}, {"go", "rust"}, {"lu"}} {
+		d := doc(reading.DocumentID(fmt.Sprint("d", i)), fmt.Sprint("Doc ", i), i, labels...)
+		d.User = "a"
+		addDoc(t, store, d)
+	}
+	st, err := reading.RestoreState(1, reading.Reading, p, 1, "", reading.Writer{})
+	must(t, err)
+	must(t, store.PutState(ctx, "a", "d1", st))
+	must(t, store.PutState(ctx, "a", "d2", statusState(t, reading.Read))) // "lu" has no unread document
+	must(t, store.PutSpine(ctx, reading.Spine{File: "f-d1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 100}}}))
+	gid, err := svc.CreateGroup(ctx, "a", Group{Name: "Par étiquette",
+		Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}, Status: NotRead}}})
+	must(t, err)
+	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "Notes", Group: gid, Sources: []string{"src"}})
+	must(t, err)
+	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "Seule", Sources: []string{"src"}})
+	must(t, err)
+
+	g, got, err := svc.GroupPreview(ctx, "a", gid)
+	must(t, err)
+	if g.ID != gid || g.Name != "Par étiquette" {
+		t.Errorf("group = %+v", g)
+	}
+	infos, err := svc.Libraries(ctx, "a")
+	must(t, err)
+	var want []Library
+	for _, info := range infos {
+		if info.Group == gid {
+			want = append(want, info.Library)
+		}
+	}
+	if len(got) != 3 || len(want) != 3 {
+		t.Fatalf("preview = %+v, manifest = %+v", got, want)
+	}
+	for i, c := range got {
+		if c.Library.Name != []string{"Notes", "go", "rust"}[i] || !libEqual(c.Library, want[i]) {
+			t.Errorf("collection %d = %+v, want %+v", i, c.Library, want[i])
+		}
+		p, err := svc.Preview(ctx, "a", c.Library)
+		must(t, err)
+		if !reflect.DeepEqual(c.LibraryPreview, p) {
+			t.Errorf("%s: %+v, want %+v", c.Library.Name, c.LibraryPreview, p)
+		}
+	}
+	if d := got[1].Documents; len(d) != 1 || d[0].Doc.ID != "d1" || !d[0].HasProgress || d[0].Progress != 0.75 {
+		t.Errorf("go documents = %+v", d)
+	}
+
+	if _, _, err := svc.GroupPreview(ctx, "b", gid); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another user's group: %v", err)
+	}
+	unsaved, err := svc.PreviewGroup(ctx, "a", Group{Name: "Neuf", Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}}}})
+	must(t, err)
+	if len(unsaved) != 3 || unsaved[0].Library.Name != "go" || unsaved[2].Library.Name != "rust" {
+		t.Errorf("unsaved group preview = %+v", unsaved)
+	}
+}
+
+func TestManage_CheckGroup(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	id, err := svc.CreateGroup(ctx, "a", Group{Name: "Un"})
+	must(t, err)
+	before, _ := store.Groups(ctx, "a")
+
+	bad := Group{Name: "Bad", Repeat: &Repeat{By: "colour"}}
+	_, createErr := svc.CreateGroup(ctx, "a", bad)
+	var want, got *GroupError
+	if !errors.As(createErr, &want) {
+		t.Fatalf("CreateGroup = %v", createErr)
+	}
+	if err := svc.CheckGroup(ctx, "a", bad); !errors.As(err, &got) || got.Field != want.Field || got.Problem != want.Problem {
+		t.Errorf("CheckGroup = %v, want %v", err, createErr)
+	}
+	if err := svc.CheckGroup(ctx, "a", Group{ID: id}); !errors.As(err, &got) || got.ID != id || got.Field != "name" {
+		t.Errorf("update without a name: %v", err)
+	}
+	must(t, svc.CheckGroup(ctx, "a", Group{Name: "Deux"}))
+	must(t, svc.CheckGroup(ctx, "a", Group{ID: id, Name: "Uno"}))
+	if err := svc.CheckGroup(ctx, "b", Group{ID: id, Name: "Mine"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("foreign ID: %v", err)
+	}
+	if after, _ := store.Groups(ctx, "a"); !reflect.DeepEqual(before, after) {
+		t.Errorf("CheckGroup wrote: %+v", after)
 	}
 }

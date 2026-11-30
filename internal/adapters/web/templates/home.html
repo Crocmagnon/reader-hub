@@ -77,7 +77,7 @@
 {{range .Groups}}{{$g := .Group}}{{$n := .Generated}}
 <h3 id="group-{{$g.ID}}">{{$g.Name}}</h3>
 <p class="actions">{{with $g.Repeat}}<span>répété par {{if eq .By "label"}}étiquette{{else if eq .By "author"}}auteur{{else}}série{{end}} — {{$n}} collection{{if gt $n 1}}s{{end}}</span>{{end}}
-<a href="/web/groups/{{$g.ID}}">Modifier</a> <a href="/web/groups/{{$g.ID}}/delete">Supprimer</a></p>
+<a href="/web/groups/{{$g.ID}}/preview">Aperçu</a> <a href="/web/groups/{{$g.ID}}">Modifier</a> <a href="/web/groups/{{$g.ID}}/delete">Supprimer</a></p>
 {{if .Libraries}}
 <div class="table-scroll" role="region" aria-labelledby="group-{{$g.ID}}" tabindex="0">
 <table>
@@ -85,7 +85,8 @@
 <tbody>
 {{range .Libraries}}
 <tr>
-<td>{{.Name}}</td>
+{{/* A generated collection has no form: its group's preview shows it. */}}
+<td>{{if .ID.Generated}}<a href="/web/groups/{{$g.ID}}/preview#{{urlquery .ID}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
 <td>{{.Count}} document{{if gt .Count 1}}s{{end}}</td>
 <td>{{if not .ID.Generated}}<a href="/web/libraries/{{.ID}}/preview">Aperçu</a> <a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a>{{end}}</td>
 </tr>

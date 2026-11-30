@@ -1,0 +1,32 @@
+{{define "content"}}
+<h1>{{.Title}}</h1>
+{{with .Group.Repeat}}
+<dl class="summary">
+<div><dt>Répété par</dt><dd>{{if eq .By "label"}}étiquette{{else if eq .By "author"}}auteur{{else}}série{{end}}</dd></div>
+{{with .Template}}
+<div><dt>Sources</dt><dd>{{range $i, $s := .Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</dd></div>
+<div><dt>Étiquettes</dt><dd>{{template "labels" .}}</dd></div>
+<div><dt>Auteurs</dt><dd>{{range $i, $a := .Authors}}{{if $i}}, {{end}}{{$a}}{{else}}tous{{end}}</dd></div>
+<div><dt>Séries</dt><dd>{{range $i, $a := .Series}}{{if $i}}, {{end}}{{$a}}{{else}}toutes{{end}}</dd></div>
+<div><dt>Statut</dt><dd>{{template "status" .}}</dd></div>
+<div><dt>Tri</dt><dd>{{template "sort" .}}</dd></div>
+<div><dt>Maximum</dt><dd>{{if .Max}}{{.Max}}{{else}}sans limite{{end}}</dd></div>
+{{end}}
+</dl>
+{{end}}
+<p class="actions"><a href="/web/groups/{{.Group.ID}}">Modifier</a> <a href="/web/">Retour à l'accueil</a></p>
+{{template "collections" .Collections}}
+{{end}}
+{{/* Each collection of a group, as the devices get it. */}}
+{{define "collections"}}{{range .}}
+<section>
+<h2 id="{{urlquery .Library.ID}}">{{.Library.Name}}</h2>
+<p>{{template "count" .}}</p>
+{{template "documents" .}}
+</section>
+{{else}}
+<p>Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer.</p>
+{{end}}{{end}}
+{{/* The group form's live preview: its collections, or why there are none. */}}
+{{define "group_live"}}<h2>Aperçu</h2>
+{{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}{{template "collections" .Collections}}{{end}}{{end}}

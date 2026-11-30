@@ -80,7 +80,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
 	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "percent": percent}
-	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete"} {
+	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete", "group_preview"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
 	mux := http.NewServeMux()
@@ -103,6 +103,9 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/groups/new", s.authed(s.handleGroupForm))
 	mux.HandleFunc("GET /web/groups/{id}", s.authed(s.handleGroupForm))
 	mux.HandleFunc("POST /web/groups/{id}", s.authed(s.handleGroupForm))
+	mux.HandleFunc("GET /web/groups/{id}/preview", s.authed(s.handleGroupPreview))
+	mux.HandleFunc("POST /web/groups/new/preview", s.authed(s.handleGroupLivePreview))
+	mux.HandleFunc("POST /web/groups/{id}/preview", s.authed(s.handleGroupLivePreview))
 	mux.HandleFunc("GET /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
 	mux.HandleFunc("POST /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
 	mux.HandleFunc("GET /web/login", s.handleLogin)

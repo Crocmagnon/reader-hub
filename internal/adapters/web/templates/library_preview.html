@@ -12,28 +12,9 @@
 <p class="actions"><a href="/web/libraries/{{.Library.ID}}">Modifier</a> <a href="/web/">Retour à l'accueil</a></p>
 {{template "documents" .}}
 {{end}}
-{{define "count"}}{{len .Documents}} document{{if gt (len .Documents) 1}}s{{end}}{{if and .Library.Max (gt .Matching .Library.Max)}}, limité à {{.Library.Max}} sur {{.Matching}} (les documents en cours restent au-delà){{end}}{{end}}
-{{define "documents"}}{{if .Documents}}
-<ol class="preview">
-{{range .Documents}}
-<li>
-<span class="doc-title">{{or .Doc.Title "Sans titre"}}</span>
-{{if or .Doc.Authors .Doc.Site}}<span class="doc-by">{{range $i, $a := .Doc.Authors}}{{if $i}}, {{end}}{{$a}}{{end}}{{if and .Doc.Authors .Doc.Site}} · {{end}}{{.Doc.Site}}</span>{{end}}
-<span class="doc-meta">{{$st := .State.Status.String}}<span class="status status-{{$st}}">{{if eq $st "read"}}Lu{{else if eq $st "reading"}}En cours{{if .HasProgress}} · {{percent .Progress}}{{end}}{{else}}Non lu{{end}}</span> · {{.Doc.Source}} · <span class="nowrap">ajouté le {{date .Doc.AddedAt "—"}}</span></span>
-{{with .Doc.Labels}}<ul class="labels" aria-label="Étiquettes">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
-</li>
-{{end}}
-</ol>
-{{else}}
-<p>Aucun document dans cette collection pour l'instant.</p>
-{{end}}
-{{end}}
 {{/* The collection form's live preview: the documents, or why there are none. */}}
 {{define "live"}}<h2>Aperçu</h2>
-{{if or .FormError .Errors}}
-{{with .FormError}}<p class="error">{{.}}</p>{{end}}
-{{range .Errors}}<p class="error">{{.}}</p>
-{{end}}{{else}}
+{{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}
 <p>{{template "count" .}}</p>
 {{template "documents" .}}
 {{end}}{{end}}

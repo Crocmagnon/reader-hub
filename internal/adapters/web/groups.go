@@ -57,17 +57,10 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 		return
 	}
 
-	tpl, ff, ok := parseFilters(r, configured)
-	f.filterForm, f.Name, f.Repeat = ff, r.PostFormValue("name"), r.PostFormValue("repeat")
-	g := hub.Group{ID: id, Name: f.Name}
-	if f.Repeat == "none" {
-		clear(f.Errors) // the template is dropped
-	} else {
-		if !ok {
-			s.render(w, http.StatusUnprocessableEntity, "group_form", f)
-			return
-		}
-		g.Repeat = &hub.Repeat{By: hub.RepeatKey(f.Repeat), Template: tpl}
+	g, ok := parseGroupForm(r, &f, configured)
+	if !ok {
+		s.render(w, http.StatusUnprocessableEntity, "group_form", f)
+		return
 	}
 	var err error
 	if id == "" {
@@ -75,9 +68,7 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 	} else {
 		err = s.manage.UpdateGroup(r.Context(), user, g)
 	}
-	var groupErr *hub.GroupError
-	switch {
-	case err == nil:
+	if err == nil {
 		msg := "group created"
 		if id != "" {
 			msg = "group updated"
@@ -85,24 +76,106 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 		s.log.Info(msg, "user", user, "group", g.ID, "name", g.Name)
 		http.Redirect(w, r, "/web/", http.StatusSeeOther)
 		return
-	case errors.Is(err, hub.ErrNotFound):
+	}
+	if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
 		s.notFound(w)
 		return
-	case errors.As(err, &groupErr) && groupErr.ID == id:
-		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
-	default:
-		msg, link, err := s.blocker(r, user, err)
-		switch {
-		case groupErr != nil && id == "" && errors.Is(err, hub.ErrNotFound): // the new group's generated ID
-			f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
-		case err != nil:
-			s.fail(w, r, "save group", err)
-			return
-		default:
-			f.FormError, f.OtherURL = msg, link
-		}
+	} else if err != nil {
+		s.fail(w, r, "save group", err)
+		return
 	}
 	s.render(w, http.StatusUnprocessableEntity, "group_form", f)
+}
+
+// parseGroupForm reads the posted form into f and returns the group, or false
+// with f.Errors set for what the domain cannot be handed.
+func parseGroupForm(r *http.Request, f *groupForm, configured []string) (hub.Group, bool) {
+	tpl, ff, ok := parseFilters(r, configured)
+	f.filterForm, f.Name, f.Repeat = ff, r.PostFormValue("name"), r.PostFormValue("repeat")
+	g := hub.Group{ID: f.ID, Name: f.Name}
+	if f.Repeat == "none" {
+		clear(f.Errors) // the template is dropped
+		return g, true
+	}
+	g.Repeat = &hub.Repeat{By: hub.RepeatKey(f.Repeat), Template: tpl}
+	return g, ok
+}
+
+// explainGroup puts err, from saving the group of ID id (empty for a new one),
+// on f: next to its field when it is about that group, as a form-level message
+// naming the other group or collection otherwise. It returns any other error,
+// hub.ErrNotFound when that group is missing.
+func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.GroupID, err error, f *groupForm) error {
+	var groupErr *hub.GroupError
+	switch {
+	case errors.Is(err, hub.ErrNotFound):
+		return err
+	case errors.As(err, &groupErr) && groupErr.ID == id:
+		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
+		return nil
+	}
+	msg, link, err := s.blocker(r, user, err)
+	switch {
+	case groupErr != nil && id == "" && errors.Is(err, hub.ErrNotFound): // the new group's generated ID
+		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
+	case err != nil:
+		return err
+	default:
+		f.FormError, f.OtherURL = msg, link
+	}
+	return nil
+}
+
+// handleGroupPreview lists the collections of group {id} as the devices get them.
+func (s *server) handleGroupPreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	g, cs, err := s.manage.GroupPreview(r.Context(), user, hub.GroupID(r.PathValue("id")))
+	if errors.Is(err, hub.ErrNotFound) {
+		s.notFound(w)
+		return
+	} else if err != nil {
+		s.fail(w, r, "group preview", err)
+		return
+	}
+	s.render(w, http.StatusOK, "group_preview", struct {
+		page
+		Group       hub.Group
+		Collections []hub.CollectionPreview
+	}{page{User: user, Title: "Aperçu de « " + g.Name + " »"}, g, cs})
+}
+
+// handleGroupLivePreview renders the group the form posts as the preview page
+// lists it, or the errors saving it would meet, saving nothing: the form's
+// live preview.
+func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	id := hub.GroupID(r.PathValue("id"))
+	f := groupForm{ID: id}
+	g, ok := parseGroupForm(r, &f, s.manage.Sources(user))
+	if ok {
+		if err := s.manage.CheckGroup(r.Context(), user, g); err != nil {
+			if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
+				s.notFound(w)
+				return
+			} else if err != nil {
+				s.fail(w, r, "check group", err)
+				return
+			}
+		}
+	}
+	data := struct {
+		Collections []hub.CollectionPreview
+		Errors      map[string]string
+		FormError   string
+	}{Errors: f.Errors, FormError: f.FormError}
+	if len(f.Errors) > 0 || f.FormError != "" {
+		s.renderPart(w, http.StatusUnprocessableEntity, "group_preview", "group_live", data)
+		return
+	}
+	var err error
+	if data.Collections, err = s.manage.PreviewGroup(r.Context(), user, g); err != nil {
+		s.fail(w, r, "group preview", err)
+		return
+	}
+	s.renderPart(w, http.StatusOK, "group_preview", "group_live", data)
 }
 
 // blocker describes err, a *hub.GroupError or *hub.LibraryError about a
