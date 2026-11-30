@@ -43,4 +43,5 @@ clients' integration tests): `dev/stack/README.md`.
 `docs/superpowers/plans/2026-11-30-slice-3-bookorbit.md` (plan of the third slice),
 `docs/superpowers/specs/2026-11-30-collection-groups-design.md` (collection groups spec) and
 `docs/superpowers/plans/2026-11-30-collection-groups.md` (plan of the collection groups slice) and
-`docs/superpowers/plans/2026-11-30-status-checkboxes-random.md` (status checkboxes and random sort).
+`docs/superpowers/plans/2026-11-30-status-checkboxes-random.md` (status checkboxes and random sort) and
+`docs/superpowers/plans/2026-11-30-links-qr-readeck.md` (link menu: QR code and save to Readeck).
