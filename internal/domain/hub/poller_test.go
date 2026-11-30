@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,7 @@ type bookmark struct {
 	archived  bool
 	progress  int
 	notLoaded bool
+	file      string // content of its file; "epub <id>" if empty
 }
 
 type push struct {
@@ -129,7 +131,11 @@ func (s *fakeSource) Item(_ context.Context, id string) (Item, error) {
 
 func (s *fakeSource) File(_ context.Context, id string) (io.ReadCloser, error) {
 	s.downloads++
-	return io.NopCloser(strings.NewReader("epub " + id)), nil
+	content := s.bookmarks[id].file
+	if content == "" {
+		content = "epub " + id
+	}
+	return io.NopCloser(strings.NewReader(content)), nil
 }
 
 func (s *fakeSource) Push(_ context.Context, id string, confirmed, target upstream.Raw) error {
@@ -248,8 +254,14 @@ func TestPoller_ArchiveInReadeckMarksRead(t *testing.T) {
 // deviceReads applies a device's reading position to d and queues it, like SyncService.
 func deviceReads(t *testing.T, store *fakeStore, d reading.DocumentID, f float64) {
 	t.Helper()
+	deviceReadsAt(t, store, d, 0, f)
+}
+
+// deviceReadsAt is deviceReads in spine document spine.
+func deviceReadsAt(t *testing.T, store *fakeStore, d reading.DocumentID, spine int, f float64) {
+	t.Helper()
 	s := stateOf(t, store, "alice", d)
-	p, err := reading.NewPosition(1, s.Position().File(), 0, f, false)
+	p, err := reading.NewPosition(1, s.Position().File(), spine, f, false)
 	must(t, err)
 	s, _, o := reading.Apply(s, nil, reading.Update{ID: "u", Writer: reading.Writer{Kind: reading.Device, ID: "kobo"},
 		Cycle: reading.CycleRef{Number: s.Cycle()}, Kind: reading.SetPosition, Position: p, BaseRev: s.PositionRev()})
@@ -258,6 +270,56 @@ func deviceReads(t *testing.T, store *fakeStore, d reading.DocumentID, f float64
 	}
 	must(t, store.PutState(t.Context(), "alice", d, s))
 	must(t, store.QueueOutbound(t.Context(), "alice", d))
+}
+
+func TestPoller_SpineRecordedAtDownload(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{file: "a:100|b:300", progress: 62})
+	cycle(t, p, src)
+	d := docOf(t, store, "alice", docID("1"))
+	sp, found, err := store.Spine(t.Context(), d.File)
+	must(t, err)
+	want := []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 300}}
+	if !found || sp.File != d.File || !slices.Equal(sp.Docs, want) {
+		t.Fatalf("%v %+v", found, sp)
+	}
+	pos := stateOf(t, store, "alice", docID("1")).Position()
+	if pos.Spine() != 1 || math.Abs(pos.Fraction()-(0.62*400-100)/300) > 1e-9 || !pos.Approximate() || pos.File() != d.File {
+		t.Fatalf("%+v", pos)
+	}
+}
+
+// spineErrFiles cannot read any spine.
+type spineErrFiles struct{ fakeFiles }
+
+func (spineErrFiles) Spine(reading.FileVersion) (reading.Spine, error) {
+	return reading.Spine{}, errors.New("bad chapter")
+}
+
+func TestPoller_UnreadableSpineIsUnknown(t *testing.T) {
+	store := newFakeStore()
+	src, p := newFakeSource(), NewPoller(store.pollerTx(), spineErrFiles{fakeFiles{}})
+	src.set("1", bookmark{file: "a:100|b:300", progress: 62})
+	cycle(t, p, src)
+	d := docOf(t, store, "alice", docID("1"))
+	if _, found, _ := store.Spine(t.Context(), d.File); found {
+		t.Fatal("unknown spine stored")
+	}
+	pos := stateOf(t, store, "alice", docID("1")).Position()
+	if pos.Spine() != 0 || pos.Fraction() != 0.62 {
+		t.Fatalf("%+v", pos)
+	}
+}
+
+func TestPoller_PushUsesSpine(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{file: "a:100|b:300"})
+	cycle(t, p, src)
+	deviceReadsAt(t, store, docID("1"), 1, 0.5)
+	cycle(t, p, src)
+	if len(src.pushes) != 1 || src.pushes[0].target != encode(false, 62) {
+		t.Fatalf("%+v", src.pushes)
+	}
 }
 
 func TestPoller_PollsBeforePush(t *testing.T) {

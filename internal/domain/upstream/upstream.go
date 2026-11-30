@@ -38,14 +38,15 @@ type Translator interface {
 	// prev == "" is first sight.
 	Gesture(prev, cur Raw) (Gesture, bool)
 	// Target returns the raw value the source should hold for a reading state.
+	// fraction is the overall percentage (0 to 1), as is a Progress gesture's.
 	Target(status reading.Status, fraction float64) Raw
 }
 
 // FirstSight derives the state of a record seen for the first time, with no push:
-// it applies the source's update to a fresh state.
-func FirstSight(raw Raw, file reading.FileVersion, tr Translator, source string) (reading.State, Echo) {
-	s := reading.NewState(file)
-	e, u, ok := Inbound(Echo{}, raw, s, file, tr, source)
+// it applies the source's update to a fresh state of sp's file.
+func FirstSight(raw Raw, sp reading.Spine, tr Translator, source string) (reading.State, Echo) {
+	s := reading.NewState(sp.File)
+	e, u, ok := Inbound(Echo{}, raw, s, sp, tr, source)
 	if ok {
 		s, _, _ = reading.Apply(s, nil, u)
 	}
@@ -53,8 +54,9 @@ func FirstSight(raw Raw, file reading.FileVersion, tr Translator, source string)
 }
 
 // Inbound turns a source record into the new echo and, if it holds a gesture,
-// an update for s. source is the ID of the source writer.
-func Inbound(e Echo, raw Raw, s reading.State, file reading.FileVersion, tr Translator, source string) (Echo, reading.Update, bool) {
+// an update for s. source is the ID of the source writer; sp is the spine of
+// the document's file, through which a progress percentage becomes a position.
+func Inbound(e Echo, raw Raw, s reading.State, sp reading.Spine, tr Translator, source string) (Echo, reading.Update, bool) {
 	if e.Pending != nil && raw == *e.Pending {
 		return Echo{Confirmed: raw}, reading.Update{}, false
 	}
@@ -79,11 +81,11 @@ func Inbound(e Echo, raw Raw, s reading.State, file reading.FileVersion, tr Tran
 	case Unread:
 		u.Kind = reading.MarkUnread
 	case Progress:
-		p, err := reading.NewPosition(1, file, 0, g.Fraction, true)
-		if err != nil {
+		// Validated first: At would clamp an out-of-range or NaN fraction.
+		if _, err := reading.NewPosition(1, sp.File, 0, g.Fraction, true); err != nil {
 			return e, reading.Update{}, false
 		}
-		u.Kind, u.Position = reading.SetPosition, p
+		u.Kind, u.Position = reading.SetPosition, sp.At(g.Fraction)
 	default:
 		return e, reading.Update{}, false
 	}
@@ -91,9 +93,9 @@ func Inbound(e Echo, raw Raw, s reading.State, file reading.FileVersion, tr Tran
 }
 
 // Outbound computes the raw value to push for s. needed is false when the source
-// already holds it.
-func Outbound(e Echo, s reading.State, tr Translator) (target Raw, e2 Echo, needed bool) {
-	t := tr.Target(s.Status(), s.Position().Fraction())
+// already holds it. sp is the spine of the document's file.
+func Outbound(e Echo, s reading.State, sp reading.Spine, tr Translator) (target Raw, e2 Echo, needed bool) {
+	t := tr.Target(s.Status(), sp.Percent(s.Position()))
 	if t == e.Confirmed {
 		return "", Echo{Confirmed: e.Confirmed}, false // a stale Pending would swallow a real gesture
 	}

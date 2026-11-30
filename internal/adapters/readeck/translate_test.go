@@ -21,11 +21,11 @@ func apply(t *testing.T, s reading.State, u reading.Update) reading.State {
 }
 
 func firstSight(archived bool, progress int) (reading.State, upstream.Echo) {
-	return upstream.FirstSight(EncodeRaw(archived, progress), f, tr, "readeck")
+	return upstream.FirstSight(EncodeRaw(archived, progress), reading.Spine{File: f}, tr, "readeck")
 }
 
 func inbound(e upstream.Echo, archived bool, progress int, s reading.State) (upstream.Echo, reading.Update, bool) {
-	return upstream.Inbound(e, EncodeRaw(archived, progress), s, f, tr, "readeck")
+	return upstream.Inbound(e, EncodeRaw(archived, progress), s, reading.Spine{File: f}, tr, "readeck")
 }
 
 func TestRaw_RoundTrip(t *testing.T) {

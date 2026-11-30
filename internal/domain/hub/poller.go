@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -158,10 +159,12 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 	}
 	var file reading.FileVersion
 	var size int64
+	var sp reading.Spine
 	if !found || known.Deleted && !p.stored(known.File) {
 		if file, size, err = p.download(ctx, src, c.ID); err != nil {
 			return err
 		}
+		sp = p.spine(ctx, file)
 	}
 
 	return p.tx(ctx, func(tx PollerStore) error {
@@ -177,6 +180,9 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		}
 		if file != "" { // new, or restored after its file was freed
 			d.File, d.FileSize = file, size
+			if err := tx.PutSpine(ctx, sp); err != nil {
+				return err
+			}
 		}
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
@@ -185,7 +191,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 			return err
 		}
 		if !found { // first sight: nothing to push
-			s, e := upstream.FirstSight(it.Raw, d.File, src, src.Name())
+			s, e := upstream.FirstSight(it.Raw, sp, src, src.Name())
 			if err := tx.PutState(ctx, user, id, s); err != nil {
 				return err
 			}
@@ -193,6 +199,26 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		}
 		return inbound(ctx, tx, user, d, it.Raw, src)
 	})
+}
+
+// spine reads the spine of the stored file v. One that cannot be read is
+// unknown: percentages then follow the article rule.
+func (p *Poller) spine(ctx context.Context, v reading.FileVersion) reading.Spine {
+	sp, err := p.files.Spine(v)
+	if err != nil {
+		slog.WarnContext(ctx, "unreadable spine, percentages follow the article rule", "file", v, "err", err)
+		return reading.Spine{File: v}
+	}
+	return sp
+}
+
+// storedSpine returns the stored spine of v, or an unknown one.
+func storedSpine(ctx context.Context, tx Spines, v reading.FileVersion) (reading.Spine, error) {
+	sp, found, err := tx.Spine(ctx, v)
+	if err != nil || !found {
+		return reading.Spine{File: v}, err
+	}
+	return sp, nil
 }
 
 // stored tells whether the file of version v is still there.
@@ -307,7 +333,11 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err != nil {
 		return err
 	}
-	e, u, ok := upstream.Inbound(e, raw, s, d.File, src, src.Name())
+	sp, err := storedSpine(ctx, tx, d.File)
+	if err != nil {
+		return err
+	}
+	e, u, ok := upstream.Inbound(e, raw, s, sp, src, src.Name())
 	if err := tx.PutEcho(ctx, user, d.ID, e); err != nil {
 		return err
 	}
@@ -364,8 +394,12 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		if err != nil {
 			return err
 		}
+		sp, err := storedSpine(ctx, tx, d.File)
+		if err != nil {
+			return err
+		}
 		var e2 upstream.Echo
-		target, e2, needed = upstream.Outbound(echo, s, src)
+		target, e2, needed = upstream.Outbound(echo, s, sp, src)
 		if err := tx.PutEcho(ctx, user, e.Doc, e2); err != nil {
 			return err
 		}
