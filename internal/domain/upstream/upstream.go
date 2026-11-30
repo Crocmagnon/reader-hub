@@ -17,6 +17,7 @@ type Echo struct {
 	Pending   *Raw
 }
 
+// Equal compares every field; a field added to Echo must be compared here.
 func (e Echo) Equal(o Echo) bool {
 	if e.Pending == nil || o.Pending == nil {
 		return e.Confirmed == o.Confirmed && e.Pending == o.Pending

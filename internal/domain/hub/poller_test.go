@@ -933,3 +933,22 @@ func TestPoller_UnchangedCycleWritesNothing(t *testing.T) {
 		t.Fatalf("an unchanged cycle wrote %d times", n)
 	}
 }
+
+func TestPoller_RefusedPushWritesNothingAgain(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	deviceReads(t, store, docID("1"), 0.5)
+	src.failPush = 3
+	_ = p.Cycle(t.Context(), "alice", src) // the push fails: its pending value is stored
+	if echoOf(t, store, "1").Pending == nil {
+		t.Fatal("no pending value")
+	}
+	before := store.data.writes
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("the push did not fail")
+	}
+	if n := store.data.writes - before; n != 0 {
+		t.Fatalf("a cycle retrying the same push wrote %d times", n)
+	}
+}

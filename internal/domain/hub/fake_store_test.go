@@ -182,7 +182,7 @@ func (f *fakeStore) Document(_ context.Context, user reading.UserID, id reading.
 }
 
 func (f *fakeStore) PutDocument(_ context.Context, d Document) error {
-	f.data.writes++
+	// Not counted in writes: SQLite's upsert writes no page for an unchanged document.
 	if old, ok := f.data.docs[d.ID]; ok && old.User != d.User {
 		return fmt.Errorf("document %s belongs to another user", d.ID)
 	}

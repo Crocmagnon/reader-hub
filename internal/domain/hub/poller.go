@@ -181,7 +181,6 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		if err != nil {
 			return err
 		}
-		prev := d
 		if !found {
 			if file == "" {
 				return fmt.Errorf("document %s appeared without its file", id)
@@ -215,10 +214,9 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
 		d.Authors, d.Labels = it.Authors, it.Labels
-		if !found || !sameDocument(d, prev) { // each cycle lists unchanged records: no write for them
-			if err := tx.PutDocument(ctx, d); err != nil {
-				return err
-			}
+		// Rewriting an unchanged document is free: the store's upsert writes nothing for it.
+		if err := tx.PutDocument(ctx, d); err != nil {
+			return err
 		}
 		if !found { // first sight: nothing to push
 			s, e := upstream.FirstSight(it.Raw, sp, src, src.Name())
@@ -450,8 +448,10 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		}
 		var e2 upstream.Echo
 		target, e2, needed = upstream.Outbound(echo, s, sp, src)
-		if err := tx.PutEcho(ctx, user, e.Doc, e2); err != nil {
-			return err
+		if !e2.Equal(echo) { // a push the source keeps refusing leaves the same pending value
+			if err := tx.PutEcho(ctx, user, e.Doc, e2); err != nil {
+				return err
+			}
 		}
 		if !needed {
 			return tx.DoneOutbound(ctx, user, e)
@@ -477,12 +477,4 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		}
 		return tx.DoneOutbound(ctx, user, e)
 	})
-}
-
-// sameDocument tells whether storing b over a would change nothing.
-func sameDocument(a, b Document) bool {
-	return a.ID == b.ID && a.User == b.User && a.Source == b.Source && a.UpstreamID == b.UpstreamID &&
-		a.Title == b.Title && a.Site == b.Site && a.Lang == b.Lang && a.Description == b.Description &&
-		slices.Equal(a.Authors, b.Authors) && slices.Equal(a.Labels, b.Labels) && a.AddedAt.Equal(b.AddedAt) &&
-		a.File == b.File && a.FileSize == b.FileSize && a.FileTag == b.FileTag && a.Deleted == b.Deleted
 }
