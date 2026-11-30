@@ -32,6 +32,7 @@ func TestValidateLibraries(t *testing.T) {
 		problem Problem
 	}{
 		{"uppercase id", with(func(l *Library) { l.ID = "Read" }), "Read", "id", ProblemInvalid},
+		{"reserved id", with(func(l *Library) { l.ID = "new" }), "new", "id", ProblemInvalid},
 		{"slash id", with(func(l *Library) { l.ID = "a/b" }), "a/b", "id", ProblemInvalid},
 		{"empty id", with(func(l *Library) { l.ID = "" }), "", "id", ProblemRequired},
 		{"duplicate id", []Library{validLib("a", "A"), validLib("b", "B"), validLib("a", "C")}, "a", "id", ProblemDuplicate},

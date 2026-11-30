@@ -75,7 +75,7 @@ func checkLibrary(l Library, sources []string, ids map[LibraryID]bool, names map
 	switch {
 	case l.ID == "":
 		return "id", ProblemRequired, false
-	case !libraryIDPattern.MatchString(string(l.ID)):
+	case !libraryIDPattern.MatchString(string(l.ID)), l.ID == "new": // "new" is the /web/libraries/new route
 		return "id", ProblemInvalid, false
 	case ids[l.ID]:
 		return "id", ProblemDuplicate, false
