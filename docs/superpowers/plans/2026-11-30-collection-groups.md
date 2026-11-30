@@ -8,6 +8,8 @@
 
 **Tech Stack:** Go 1.27, `modernc.org/sqlite`, `html/template` (no new dependency); Rust (reader-kobo, Plato fork, `serde`, `unicode-normalization` already present); NixOS module in `Crocmagnon/nixos-config`.
 
+**Prerequisite: reader-hub PR #59 (live preview of the collection form) merged into `main`.**
+
 **Spec:** `docs/superpowers/specs/2026-11-30-collection-groups-design.md` (binding). Conventions come from `docs/superpowers/plans/2026-11-30-slice-3-bookorbit.md`. reader-kobo: `~/Projects/github.com/Crocmagnon/reader-kobo`.
 
 ## Global Constraints
@@ -83,7 +85,7 @@
 
 **Files:**
 - Create: `internal/domain/hub/group.go`, `internal/domain/hub/group_test.go`
-- Modify: `internal/domain/hub/validate.go`, `internal/domain/hub/validate_test.go`, `internal/domain/hub/manage.go` (the one `ValidateLibraries` call gets the stored groups once Task 4 exists; pass `nil` in this task)
+- Modify: `internal/domain/hub/validate.go`, `internal/domain/hub/validate_test.go`, `internal/domain/hub/manage.go` (the one `ValidateLibraries` call, in `changed` since PR #59, passes `nil` groups in this task; Task 4 gives it the stored ones)
 
 **Interfaces:**
 - Consumes: Task 1.
@@ -140,7 +142,7 @@
 - Produces:
   - `Manifest.Groups []Group` (the groups sent: Global Constraints). `buildManifest` reads the groups and, right after `liveDocuments`, sets `libs = Expand(libs, groups, docs, states)`, then ranks as today. `ManageService.Libraries` therefore counts generated collections with no change of its own.
   - `ManageService` methods: `Groups(ctx, user) ([]Group, error)`, `Group(ctx, user, id GroupID) (Group, error)` (`ErrNotFound` for a missing or another user's group), `CreateGroup(ctx, user, g Group) (GroupID, error)` (new ID from `newID()`), `UpdateGroup(ctx, user, g Group) error`, and `DeleteGroup(ctx, user, id GroupID) error`, which sets `Group = ""` on its collections in the same transaction.
-  - `changeLibraries` validates with the stored groups. A new `changeGroups(ctx, user, change func([]Group, []Library) ([]Group, []Library, error))` validates both lists (`ValidateGroups`, then `ValidateLibraries(libs, groups, sources)`) and writes both in one transaction.
+  - `changed` (PR #59's helper behind `changeLibraries` and `CheckLibrary`) reads the stored groups and validates with them. Its twin `changedGroups(ctx, tx, user, change func([]Group, []Library) ([]Group, []Library, error)) ([]Group, []Library, error)` reads both lists, applies `change` and validates both (`ValidateGroups`, then `ValidateLibraries(libs, groups, sources)`). `changeGroups` is `changedGroups` plus writing both lists, in one transaction; Task 9's `CheckGroup` is `changedGroups` without writing.
 
 - [ ] **Step 1: Write the failing tests:**
   - `TestSync_ManifestExpandsGroups`: a repeating group by label and two labelled documents → `Manifest.Libraries` holds the generated collections after the hand-made ones, each document's `Ranks` carries them, and `Manifest.Groups` lists the group.
@@ -237,32 +239,39 @@
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
 - [ ] **Step 5:** Commit `feat(web): create, edit and delete groups; assign a collection to a group`.
 
-### Task 9: Group preview
+### Task 9: Group preview and live preview
 
-The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, lib) (LibraryPreview, error)` computes one collection's `[]PreviewDoc` (document, state, progress through the spine) and `Matching`, and `templates/library_preview.html` renders it. This task makes the group preview go through the same code.
+The collection preview (PR #57) and its live preview (PR #59) are on `main`. `ManageService.Preview(ctx, user, lib) (LibraryPreview, error)` computes one collection's `[]PreviewDoc` (document, state, progress through the spine) and `Matching`. `CheckLibrary` validates without writing, through `changed`. `library_preview.html` defines `count`, `documents` and `live`. `handleLivePreview` answers `POST /web/libraries/{id|new}/preview` with the `live` part through `renderPart`. The form loads htmx 4.0.2 through `{{define "head"}}` and posts itself to that route. This task gives groups the same two things through the same code.
 
 **Files:**
-- Modify: `internal/domain/hub/manage.go`, `internal/domain/hub/manage_test.go`, `internal/adapters/web/groups.go`, `internal/adapters/web/libraries.go` (preview handler), `internal/adapters/web/web.go`, `internal/adapters/web/templates/layout.html`, `internal/adapters/web/templates/library_preview.html`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/pages_test.go`
+- Modify: `internal/domain/hub/manage.go`, `internal/domain/hub/manage_test.go`, `internal/adapters/web/groups.go`, `internal/adapters/web/web.go`, `internal/adapters/web/templates/layout.html`, `internal/adapters/web/templates/library_preview.html`, `internal/adapters/web/templates/group_form.html`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/pages_test.go`
 - Create: `internal/adapters/web/templates/group_preview.html`
 
 **Interfaces:**
-- Consumes: Task 2's `Expand`, Task 4's group methods, `liveDocuments`, `LibraryPreview`, `PreviewDoc`.
+- Consumes: Task 2's `Expand`, Task 4's group methods and `changedGroups`, `liveDocuments`, `LibraryPreview`, `PreviewDoc`, `CheckLibrary`, `renderPart`, `handleLivePreview`.
 - Produces:
   - `func preview(ctx context.Context, tx SyncStore, lib Library, docs []Document, states map[reading.DocumentID]reading.State) (LibraryPreview, error)`: the body of today's `Preview` (its `Matching`, `Members` and spine progress), extracted. `Preview` becomes `liveDocuments` + `preview` in its transaction.
-  - `type CollectionPreview struct { Library Library; LibraryPreview }` and `func (s *ManageService) GroupPreview(ctx context.Context, user reading.UserID, id GroupID) (Group, []CollectionPreview, error)`. In one transaction it reads the libraries and groups, finds the group (`ErrNotFound` for a missing or another user's), calls `liveDocuments` and `Expand` exactly as `buildManifest` does, and then `preview` for each expanded collection with `Group == id`, in manifest order. That is the same `Expand` and `Members` as the device's manifest, with no second logic.
-  - Templates: the `<ol class="preview">…</ol>` list and its empty message move out of `library_preview.html` into `{{define "preview_docs"}}` in `layout.html`, next to `labels`, `status` and `sort`. Each page is parsed with `layout.html` and its own file only. `library_preview.html` uses it unchanged in output. `group_preview.html` shows the group's name, its repeat key and filters for a repeating group, then per collection an `<h2>` with its name, its document count and `{{template "preview_docs" .}}`. With no collection, it shows « Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer. »
-  - `GET /web/groups/{id}/preview`. Home: an « Aperçu » link per group. Each generated collection's name links to its group's preview: generated collections have no form, so that is where they are previewed.
-  - **Live preview, only if it is on `main` when this task starts.** A live preview of the collection form is being built on branch `web-live-preview`, with htmx 4.0.2 embedded and served from `/web/static`, and `POST /web/libraries/{id|new}/preview` returning the list fragment. Check with `git fetch && git grep -n "hx-post" origin/main -- internal/adapters/web/templates/library_form.html`. If that finds it, the group form gets the same behaviour with the same htmx setup and the same fragment approach: `POST /web/groups/{id|new}/preview` parses the posted, unsaved group, then renders the `group_preview` collections fragment from `GroupPreview`'s computation applied to that unsaved group. To allow this, the domain takes the group as a value: `groupPreview(ctx, tx, user, g Group)`, which `GroupPreview` calls after loading the group. If the grep finds nothing, there is no live preview and nothing in this paragraph is built.
+  - `type CollectionPreview struct { Library Library; LibraryPreview }`. `func groupPreview(ctx context.Context, tx ManageStore, user reading.UserID, g Group) ([]CollectionPreview, error)` reads the libraries and calls `liveDocuments`, then `Expand(libs, []Group{g}, docs, states)`, the same function as the manifest. It then calls `preview` for each collection with `Group == g.ID`, in that order. Two callers:
+    - `GroupPreview(ctx, user, id GroupID) (Group, []CollectionPreview, error)` for a stored group (`ErrNotFound` for a missing or another user's);
+    - `PreviewGroup(ctx, user, g Group) ([]CollectionPreview, error)` for a posted, unsaved one, analogous to `Preview`.
+  - `func (s *ManageService) CheckGroup(ctx context.Context, user reading.UserID, g Group) error`, analogous to `CheckLibrary`. It returns the error `UpdateGroup` would (or `CreateGroup`'s when `g.ID` is empty) through `changedGroups`, and writes nothing.
+  - Templates: `count` and `documents` move from `library_preview.html` to `layout.html`, unchanged: each page is parsed with `layout.html` and its own file only, and there must be no second list template. `live`'s error block becomes `{{define "form_errors"}}` in `layout.html`, used by `live` and by the group's live part.
+    - `group_preview.html` shows the group's name and its repeat key and filters for a repeating group. Then, per collection, it shows an `<h2>` with the name, `{{template "count" .}}` and `{{template "documents" .}}`. With no collection, it shows « Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer. »
+    - `{{define "group_live"}}` in the same file holds `form_errors`, or the same per-collection list.
+  - Routes: `GET /web/groups/{id}/preview`, and `POST /web/groups/new/preview` and `POST /web/groups/{id}/preview` → `handleGroupLivePreview`, the twin of `handleLivePreview`. It parses the group form, calls `CheckGroup` (errors explained as on save), then `PreviewGroup`, and renders `group_live` with `renderPart`.
+  - `group_form.html`: `{{define "head"}}` loads htmx like `library_form.html`. The form gets `id="group-form"`, and a `<section class="live-preview" aria-live="polite">` uses the same `hx-post`/`hx-include`/`hx-sync`/`hx-trigger` attributes, pointed at `/web/groups/{{or .ID "new"}}/preview` and `#group-form`.
+  - Home: an « Aperçu » link per group. Each generated collection's name links to its group's preview: generated collections have no form, so that is where they are previewed.
 
 - [ ] **Step 1: Write the failing tests:**
   - `TestManage_GroupPreview`: a repeating group by label (one value's only document is read under `NotRead`, so no collection for it) plus one hand-made collection assigned to it. The preview lists the hand-made collection, then the generated ones, in the same order as `Manifest.Libraries` filtered on the group. Each collection's documents equal `Preview(ctx, user, thatLibrary)`'s, progress included. Another user's group → `ErrNotFound`.
-  - The existing collection preview tests pass unchanged (the fragment extraction changes no output).
+  - `TestManage_CheckGroup`: an invalid group → the same `*GroupError` as `CreateGroup`, and nothing stored, valid or not.
+  - The existing collection preview and live preview tests pass unchanged (moving templates changes no output).
   - `TestWeb_GroupPreview`: the page lists each collection and its documents' titles in device order. A group without collections shows the message. The home page links each group and each generated collection to `/web/groups/{id}/preview`. Foreign ID → 404.
-  - With a live preview: `POST /web/groups/new/preview` with a repeating form answers the fragment listing the generated collections, and stores nothing.
+  - `TestWeb_GroupLivePreview`: `POST /web/groups/new/preview` with a repeating form → 200, the fragment lists the generated collections, and nothing is stored. With an empty name → 422 with the name message. The group form page references `htmxURL` and posts to its preview route.
 - [ ] **Step 2:** `mise run test` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
-- [ ] **Step 5:** Commit `feat(web): preview a group's collections as devices receive them`.
+- [ ] **Step 5:** Commit `feat(web): preview a group's collections as devices receive them, live in its form`.
 
 ### Task 10 (reader-kobo): Directories sorted case-insensitively
 
