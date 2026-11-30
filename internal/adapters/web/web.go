@@ -3,7 +3,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"html/template"
 	"log/slog"
@@ -25,6 +27,21 @@ var (
 	//go:embed static/literata.woff2
 	literataWOFF2 []byte
 )
+
+// Static files are served with a long cache: their URLs carry a hash of
+// their content, and the stylesheet's reference to the font carries the font's.
+var (
+	fontURL  = "/web/static/literata.woff2?v=" + version(literataWOFF2)
+	css      = bytes.ReplaceAll(styleCSS, []byte("/web/static/literata.woff2"), []byte(fontURL))
+	styleURL = "/web/static/style.css?v=" + version(css)
+)
+
+const staticCache = "public, max-age=31536000, immutable"
+
+func version(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:6])
+}
 
 const csp = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
 
@@ -56,7 +73,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		panic(err) // cmd imports time/tzdata
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date}
+	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }}
 	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -78,10 +95,12 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/logout", s.handleLogout)
 	mux.HandleFunc("GET /web/static/style.css", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		_, _ = w.Write(styleCSS)
+		w.Header().Set("Cache-Control", staticCache)
+		_, _ = w.Write(css)
 	})
 	mux.HandleFunc("GET /web/static/literata.woff2", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "font/woff2")
+		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(literataWOFF2)
 	})
 	protected := new(http.CrossOriginProtection).Handler(mux)

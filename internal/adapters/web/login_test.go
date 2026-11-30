@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -421,17 +422,36 @@ func TestWeb_Headers(t *testing.T) {
 	}
 }
 
-func TestWeb_StyleSheet(t *testing.T) {
+// The page links the stylesheet, and the stylesheet the font, by versioned
+// URLs, served with a long cache.
+func TestWeb_StaticFiles(t *testing.T) {
 	h := newHarness(t)
-	r := h.get("/web/static/style.css")
-	wantStatus(t, r, http.StatusOK)
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
-		t.Errorf("Content-Type = %q", ct)
+	h.login()
+	link := regexp.MustCompile(`<link rel="stylesheet" href="(/web/static/style\.css\?v=[0-9a-f]+)">`).FindStringSubmatch(h.get("/web/").body)
+	if link == nil {
+		t.Fatal("no versioned stylesheet link")
 	}
-	font := h.get("/web/static/literata.woff2")
-	wantStatus(t, font, http.StatusOK)
-	if ct := font.Header.Get("Content-Type"); ct != "font/woff2" || !strings.HasPrefix(font.body, "wOF2") {
-		t.Errorf("font: Content-Type = %q, magic = %q", ct, font.body[:min(4, len(font.body))])
+	css := h.get(link[1])
+	wantStatus(t, css, http.StatusOK)
+	font := regexp.MustCompile(`url\("(/web/static/literata\.woff2\?v=[0-9a-f]+)"\)`).FindStringSubmatch(css.body)
+	if font == nil {
+		t.Fatalf("no versioned font URL in the stylesheet:\n%s", css.body)
+	}
+	woff := h.get(font[1])
+	wantStatus(t, woff, http.StatusOK)
+	if !strings.HasPrefix(woff.body, "wOF2") {
+		t.Errorf("font magic = %q", woff.body[:min(4, len(woff.body))])
+	}
+	for _, c := range []struct {
+		r  result
+		ct string
+	}{{css, "text/css; charset=utf-8"}, {woff, "font/woff2"}} {
+		if got := c.r.Header.Get("Content-Type"); got != c.ct {
+			t.Errorf("%s Content-Type = %q; want %q", c.r.Request.URL, got, c.ct)
+		}
+		if got := c.r.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Errorf("%s Cache-Control = %q", c.r.Request.URL, got)
+		}
 	}
 }
 
