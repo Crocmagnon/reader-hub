@@ -912,3 +912,24 @@ func TestPoller_RestoredSameBytesStoresSpine(t *testing.T) {
 		t.Fatalf("%+v, %v", sp, err)
 	}
 }
+
+// catalogueSource lists every record each cycle, like BookOrbit.
+type catalogueSource struct{ *fakeSource }
+
+func (s catalogueSource) Changes(ctx context.Context, _ time.Time) ([]Change, error) {
+	return s.fakeSource.Changes(ctx, time.Time{})
+}
+
+func TestPoller_UnchangedCycleWritesNothing(t *testing.T) {
+	store, fs, p := pollerFixture()
+	src := catalogueSource{fs}
+	fs.set("1", bookmark{})
+	fs.set("2", bookmark{archived: true})
+	fs.set("3", bookmark{progress: 40})
+	cycle(t, p, src)
+	before := store.data.writes
+	cycle(t, p, src)
+	if n := store.data.writes - before; n != 0 {
+		t.Fatalf("an unchanged cycle wrote %d times", n)
+	}
+}

@@ -40,6 +40,7 @@ type fakeData struct {
 	cursors   map[cursorKey]fakeCursor
 	sessions  map[string]fakeSession // by token hash
 	spines    map[reading.FileVersion]reading.Spine
+	writes    int // committed calls to the poller's write methods
 }
 
 type fakeSession struct {
@@ -181,6 +182,7 @@ func (f *fakeStore) Document(_ context.Context, user reading.UserID, id reading.
 }
 
 func (f *fakeStore) PutDocument(_ context.Context, d Document) error {
+	f.data.writes++
 	if old, ok := f.data.docs[d.ID]; ok && old.User != d.User {
 		return fmt.Errorf("document %s belongs to another user", d.ID)
 	}
@@ -200,6 +202,7 @@ func (f *fakeStore) State(_ context.Context, user reading.UserID, doc reading.Do
 }
 
 func (f *fakeStore) PutState(_ context.Context, user reading.UserID, doc reading.DocumentID, s reading.State) error {
+	f.data.writes++
 	if err := f.mustOwn(user, doc); err != nil {
 		return err
 	}
@@ -215,6 +218,7 @@ func (f *fakeStore) Tokens(_ context.Context, user reading.UserID, doc reading.D
 }
 
 func (f *fakeStore) PutTokens(_ context.Context, user reading.UserID, doc reading.DocumentID, t reading.Tokens) error {
+	f.data.writes++
 	if err := f.mustOwn(user, doc); err != nil {
 		return err
 	}
@@ -248,6 +252,7 @@ func (f *fakeStore) Echo(_ context.Context, user reading.UserID, doc reading.Doc
 }
 
 func (f *fakeStore) PutEcho(_ context.Context, user reading.UserID, doc reading.DocumentID, e upstream.Echo) error {
+	f.data.writes++
 	if err := f.mustOwn(user, doc); err != nil {
 		return err
 	}
@@ -256,6 +261,7 @@ func (f *fakeStore) PutEcho(_ context.Context, user reading.UserID, doc reading.
 }
 
 func (f *fakeStore) QueueOutbound(_ context.Context, user reading.UserID, doc reading.DocumentID) error {
+	f.data.writes++
 	if err := f.mustOwn(user, doc); err != nil {
 		return err
 	}
@@ -276,6 +282,7 @@ func (f *fakeStore) PendingOutbound(_ context.Context, user reading.UserID) ([]O
 }
 
 func (f *fakeStore) DoneOutbound(_ context.Context, user reading.UserID, e OutboundEntry) error {
+	f.data.writes++
 	if f.owned(user, e.Doc) && f.data.outbound[e.Doc] == e.Seq {
 		delete(f.data.outbound, e.Doc)
 	}
@@ -283,6 +290,7 @@ func (f *fakeStore) DoneOutbound(_ context.Context, user reading.UserID, e Outbo
 }
 
 func (f *fakeStore) DropOutbound(_ context.Context, user reading.UserID, doc reading.DocumentID) error {
+	f.data.writes++
 	if f.owned(user, doc) {
 		delete(f.data.outbound, doc)
 	}
@@ -361,6 +369,7 @@ func (f *fakeStore) Cursor(_ context.Context, user reading.UserID, source string
 }
 
 func (f *fakeStore) PutCursor(_ context.Context, user reading.UserID, source string, t time.Time, retry []string) error {
+	f.data.writes++
 	f.data.cursors[cursorKey{user, source}] = fakeCursor{t, slices.Clone(retry)}
 	return nil
 }
@@ -433,6 +442,7 @@ func (f *fakeStore) Spine(_ context.Context, v reading.FileVersion) (reading.Spi
 }
 
 func (f *fakeStore) PutSpine(_ context.Context, sp reading.Spine) error {
+	f.data.writes++
 	if _, ok := f.data.spines[sp.File]; !ok && len(sp.Docs) > 0 {
 		sp.Docs = slices.Clone(sp.Docs)
 		f.data.spines[sp.File] = sp

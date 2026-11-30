@@ -84,10 +84,10 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 			failed[reading.DocumentIDFor(user, src.Name(), c.ID)] = true
 		}
 	}
-	// ponytail: every change goes through reconcile, a transaction each even when
-	// nothing changed (BookOrbit lists its whole catalogue every cycle, ~81 books
-	// on srv-1). Skip unchanged documents and echoes once a source holds a few
-	// thousand records.
+	// ponytail: every change goes through reconcile, a read transaction each even
+	// when nothing changed (BookOrbit lists its whole catalogue every cycle, ~81
+	// books on srv-1); it writes only what changed. Skip unchanged records before
+	// any transaction once a source holds a few thousand of them.
 	for _, c := range changes {
 		if c.Time.After(latest) {
 			latest = c.Time
@@ -105,9 +105,11 @@ func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) err
 	slices.Sort(failedIDs)
 	failedIDs = slices.Compact(failedIDs)
 	cursorCtx := context.WithoutCancel(ctx)
-	err = p.tx(cursorCtx, func(tx PollerStore) error { return tx.PutCursor(cursorCtx, user, src.Name(), latest, failedIDs) })
-	if err != nil {
-		errs = append(errs, err)
+	if !latest.Equal(cursor) || !slices.Equal(failedIDs, retry) {
+		err = p.tx(cursorCtx, func(tx PollerStore) error { return tx.PutCursor(cursorCtx, user, src.Name(), latest, failedIDs) })
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if l, ok := src.(Lister); ok {
 		if err := p.compare(ctx, user, src, l); err != nil {
@@ -179,6 +181,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		if err != nil {
 			return err
 		}
+		prev := d
 		if !found {
 			if file == "" {
 				return fmt.Errorf("document %s appeared without its file", id)
@@ -212,8 +215,10 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
 		d.Authors, d.Labels = it.Authors, it.Labels
-		if err := tx.PutDocument(ctx, d); err != nil {
-			return err
+		if !found || !sameDocument(d, prev) { // each cycle lists unchanged records: no write for them
+			if err := tx.PutDocument(ctx, d); err != nil {
+				return err
+			}
 		}
 		if !found { // first sight: nothing to push
 			s, e := upstream.FirstSight(it.Raw, sp, src, src.Name())
@@ -378,9 +383,11 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err != nil {
 		return err
 	}
-	e, u, ok := upstream.Inbound(e, raw, s, sp, src, src.Name())
-	if err := tx.PutEcho(ctx, user, d.ID, e); err != nil {
-		return err
+	e2, u, ok := upstream.Inbound(e, raw, s, sp, src, src.Name())
+	if !e2.Equal(e) {
+		if err := tx.PutEcho(ctx, user, d.ID, e2); err != nil {
+			return err
+		}
 	}
 	if !ok {
 		return nil
@@ -470,4 +477,12 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		}
 		return tx.DoneOutbound(ctx, user, e)
 	})
+}
+
+// sameDocument tells whether storing b over a would change nothing.
+func sameDocument(a, b Document) bool {
+	return a.ID == b.ID && a.User == b.User && a.Source == b.Source && a.UpstreamID == b.UpstreamID &&
+		a.Title == b.Title && a.Site == b.Site && a.Lang == b.Lang && a.Description == b.Description &&
+		slices.Equal(a.Authors, b.Authors) && slices.Equal(a.Labels, b.Labels) && a.AddedAt.Equal(b.AddedAt) &&
+		a.File == b.File && a.FileSize == b.FileSize && a.FileTag == b.FileTag && a.Deleted == b.Deleted
 }
