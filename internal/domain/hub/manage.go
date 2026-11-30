@@ -239,12 +239,13 @@ func (s *ManageService) CheckLibrary(ctx context.Context, user reading.UserID, l
 		change = appendLibrary(lib)
 	}
 	return s.tx(ctx, func(tx ManageStore) error {
-		_, err := s.changed(ctx, tx, user, change)
+		_, _, err := s.changed(ctx, tx, user, change)
 		return err
 	})
 }
 
 func appendLibrary(lib Library) func([]Library) ([]Library, error) {
+	lib.Position = last
 	return func(libs []Library) ([]Library, error) { return append(libs, lib), nil }
 }
 
@@ -253,6 +254,10 @@ func replaceLibrary(user reading.UserID, lib Library) func([]Library) ([]Library
 		i, err := libraryIndex(libs, user, lib.ID)
 		if err != nil {
 			return nil, err
+		}
+		lib.Position = libs[i].Position
+		if lib.Group != libs[i].Group {
+			lib.Position = last
 		}
 		libs[i] = lib
 		return libs, nil
@@ -273,32 +278,42 @@ func (s *ManageService) DeleteLibrary(ctx context.Context, user reading.UserID, 
 // writes it, in one transaction.
 func (s *ManageService) changeLibraries(ctx context.Context, user reading.UserID, change func([]Library) ([]Library, error)) error {
 	return s.tx(ctx, func(tx ManageStore) error {
-		libs, err := s.changed(ctx, tx, user, change)
+		groups, libs, err := s.changed(ctx, tx, user, change)
 		if err != nil {
 			return err
 		}
-		return tx.PutLibraries(ctx, user, libs)
+		// Both: the top-level numbering is shared by collections and groups.
+		return write(ctx, tx, user, groups, libs)
 	})
 }
 
-// changed returns the user's list changed by change, once validated against
-// the stored groups.
-func (s *ManageService) changed(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Library) ([]Library, error)) ([]Library, error) {
+// write arranges groups and libs, then stores them.
+func write(ctx context.Context, tx ManageStore, user reading.UserID, groups []Group, libs []Library) error {
+	arrange(groups, libs)
+	if err := tx.PutGroups(ctx, user, groups); err != nil {
+		return err
+	}
+	return tx.PutLibraries(ctx, user, libs)
+}
+
+// changed returns the user's groups and collections, the collections changed
+// by change and validated against the groups.
+func (s *ManageService) changed(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Library) ([]Library, error)) ([]Group, []Library, error) {
 	groups, err := tx.Groups(ctx, user)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	libs, err := tx.Libraries(ctx, user)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if libs, err = change(libs); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return libs, ValidateLibraries(libs, groups, s.sources[user])
+	return groups, libs, ValidateLibraries(libs, groups, s.sources[user])
 }
 
-// Groups lists the user's groups, in stored order.
+// Groups lists the user's groups, in position order.
 func (s *ManageService) Groups(ctx context.Context, user reading.UserID) (groups []Group, err error) {
 	err = s.tx(ctx, func(tx ManageStore) error {
 		groups, err = tx.Groups(ctx, user)
@@ -362,6 +377,7 @@ func (s *ManageService) CheckGroup(ctx context.Context, user reading.UserID, g G
 }
 
 func appendGroup(g Group) func([]Group, []Library) ([]Group, []Library, error) {
+	g.Position = last
 	return func(groups []Group, libs []Library) ([]Group, []Library, error) { return append(groups, g), libs, nil }
 }
 
@@ -371,6 +387,7 @@ func replaceGroup(user reading.UserID, g Group) func([]Group, []Library) ([]Grou
 		if err != nil {
 			return nil, nil, err
 		}
+		g.Position = groups[i].Position
 		groups[i] = g
 		return groups, libs, nil
 	}
@@ -385,7 +402,7 @@ func (s *ManageService) DeleteGroup(ctx context.Context, user reading.UserID, id
 		}
 		for j := range libs {
 			if libs[j].Group == id {
-				libs[j].Group = ""
+				libs[j].Group, libs[j].Position = "", last
 			}
 		}
 		return slices.Delete(groups, i, i+1), libs, nil
@@ -400,10 +417,7 @@ func (s *ManageService) changeGroups(ctx context.Context, user reading.UserID, c
 		if err != nil {
 			return err
 		}
-		if err := tx.PutGroups(ctx, user, groups); err != nil {
-			return err
-		}
-		return tx.PutLibraries(ctx, user, libs)
+		return write(ctx, tx, user, groups, libs)
 	})
 }
 
@@ -513,15 +527,13 @@ func (s *ManageService) PreviewGroup(ctx context.Context, user reading.UserID, g
 		if err != nil {
 			return err
 		}
+		libs = slices.DeleteFunc(libs, func(l Library) bool { return l.Group != g.ID })
 		docs, states, err := liveDocuments(ctx, tx, user)
 		if err != nil {
 			return err
 		}
 		// Expanded as the manifest does, previewed in manifest order.
 		for _, lib := range Expand(libs, []Group{g}, docs, states) {
-			if lib.Group != g.ID {
-				continue
-			}
 			p, err := preview(ctx, tx, lib, docs, states)
 			if err != nil {
 				return err

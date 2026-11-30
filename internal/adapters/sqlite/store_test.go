@@ -937,14 +937,15 @@ func TestStore_MigratesV6(t *testing.T) {
 			ExcludedLabels: []string{}, Status: st, Sort: []hub.SortKey{}}
 	}
 	wantLibs := []hub.Library{lib("all", "Toutes", hub.AllStatuses), lib("notread", "Pas lues", hub.NotRead)}
+	wantLibs[1].Position = 1
 	template := func(st hub.StatusFilter) hub.Library {
 		return hub.Library{Sources: []string{"bookorbit"}, ExcludedLabels: []string{"perso"}, Status: st,
 			Sort: []hub.SortKey{{Field: hub.SortSeries, Desc: true}}, Max: 20}
 	}
 	wantGroups := []hub.Group{
 		{ID: "all", Name: "Toutes", Repeat: &hub.Repeat{By: hub.RepeatSeries, Template: template(hub.AllStatuses)}},
-		{ID: "notread", Name: "Pas lues", Repeat: &hub.Repeat{By: hub.RepeatAuthor, Template: template(hub.NotRead)}},
-		{ID: "plain", Name: "Main"},
+		{ID: "notread", Name: "Pas lues", Repeat: &hub.Repeat{By: hub.RepeatAuthor, Template: template(hub.NotRead)}, Position: 1},
+		{ID: "plain", Name: "Main", Position: 2},
 	}
 	for range 2 { // the second open finds version 7 and converts nothing again
 		s, err := Open(path)
@@ -1027,5 +1028,33 @@ func TestStore_DocumentSeriesRoundTrip(t *testing.T) {
 	got, ok, err := s.Document(ctx, "a", "doc-a")
 	if err != nil || !ok || got.Series != "Arsène Lupin" || got.SeriesIndex != 2.5 {
 		t.Fatalf("document: %+v %v %v", got, ok, err)
+	}
+}
+
+func TestStore_PositionsRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	lib := func(id hub.LibraryID, pos int) hub.Library {
+		return hub.Library{ID: id, Name: string(id), Position: pos}
+	}
+	if err := s.PutLibraries(ctx, "a", []hub.Library{lib("p", 5), lib("q", 2), lib("r", 2)}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := get(s.Libraries(ctx, "a")).must(t), []hub.Library{lib("q", 2), lib("r", 2), lib("p", 5)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("libraries: got %+v, want %+v", got, want)
+	}
+	groups := []hub.Group{{ID: "g", Name: "G", Position: 1}, {ID: "h", Name: "H"}}
+	if err := s.PutGroups(ctx, "a", groups); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := get(s.Groups(ctx, "a")).must(t), []hub.Group{groups[1], groups[0]}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("groups: got %+v, want %+v", got, want)
+	}
+	zero := []hub.Library{lib("z", 0), lib("y", 0), lib("x", 0)}
+	if err := s.PutLibraries(ctx, "a", zero); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, zero) {
+		t.Fatalf("all-zero libraries: got %+v, want %+v", got, zero)
 	}
 }

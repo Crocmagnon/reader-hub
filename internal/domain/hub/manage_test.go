@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -483,5 +484,122 @@ func TestManage_CheckGroup(t *testing.T) {
 	}
 	if after, _ := store.Groups(ctx, "a"); !reflect.DeepEqual(before, after) {
 		t.Errorf("CheckGroup wrote: %+v", after)
+	}
+}
+
+func coll(name string, group GroupID) Library {
+	return Library{Status: AllStatuses, Name: name, Group: group, Sources: []string{"src"}}
+}
+
+// orderSetup creates, in order, the items of spec: a name alone is a
+// collection, "G:C" a collection C in group G (created with the group's first one).
+func orderSetup(t *testing.T, svc *ManageService, spec ...string) (map[string]LibraryID, map[string]GroupID) {
+	t.Helper()
+	libs, groups := map[string]LibraryID{}, map[string]GroupID{}
+	for _, s := range spec {
+		gname, name, grouped := strings.Cut(s, ":")
+		var gid GroupID
+		if grouped {
+			if gid = groups[gname]; gid == "" {
+				var err error
+				gid, err = svc.CreateGroup(t.Context(), "a", Group{Name: gname})
+				must(t, err)
+				groups[gname] = gid
+			}
+		} else {
+			name = s
+		}
+		id, err := svc.CreateLibrary(t.Context(), "a", coll(name, gid))
+		must(t, err)
+		libs[name] = id
+	}
+	return libs, groups
+}
+
+func wantNames(t *testing.T, svc *ManageService, want ...string) {
+	t.Helper()
+	infos, err := svc.Libraries(t.Context(), "a")
+	must(t, err)
+	var got []string
+	for _, i := range infos {
+		got = append(got, i.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+func TestManage_NewItemsGoLast(t *testing.T) {
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	_, groups := orderSetup(t, svc, "A", "G:C", "B", "G:D")
+	wantNames(t, svc, "A", "C", "D", "B")
+	for _, g := range store.data.groups["a"] {
+		if g.Position >= 3 {
+			t.Errorf("group %s at %d", g.Name, g.Position)
+		}
+	}
+	for _, l := range store.data.libraries["a"] {
+		if siblings := map[GroupID]int{"": 3, groups["G"]: 2}[l.Group]; l.Position >= siblings {
+			t.Errorf("collection %s at %d", l.Name, l.Position)
+		}
+	}
+}
+
+func TestManage_UpdateKeepsPlace(t *testing.T) {
+	ctx := t.Context()
+	svc := newManage(newFakeStore(), abLogins)
+	libs, groups := orderSetup(t, svc, "A", "G:C", "B")
+	for _, name := range []string{"A", "B"} {
+		l := coll(name+"2", "")
+		l.ID = libs[name] // Position 0, as from a form
+		must(t, svc.UpdateLibrary(ctx, "a", l))
+	}
+	must(t, svc.UpdateGroup(ctx, "a", Group{ID: groups["G"], Name: "G2"}))
+	wantNames(t, svc, "A2", "C", "B2")
+}
+
+func TestManage_RegroupGoesLast(t *testing.T) {
+	ctx := t.Context()
+	svc := newManage(newFakeStore(), abLogins)
+	libs, groups := orderSetup(t, svc, "A", "G:C", "G:D", "H:E", "B")
+	c := coll("C", groups["H"])
+	c.ID = libs["C"]
+	must(t, svc.UpdateLibrary(ctx, "a", c))
+	wantNames(t, svc, "A", "D", "E", "C", "B")
+	e := coll("E", "")
+	e.ID = libs["E"]
+	must(t, svc.UpdateLibrary(ctx, "a", e))
+	wantNames(t, svc, "A", "D", "C", "B", "E")
+}
+
+func TestManage_DeleteGroupFreesCollectionsLast(t *testing.T) {
+	svc := newManage(newFakeStore(), abLogins)
+	_, groups := orderSetup(t, svc, "A", "G:C", "G:D", "H:E")
+	must(t, svc.DeleteGroup(t.Context(), "a", groups["G"]))
+	wantNames(t, svc, "A", "E", "C", "D")
+}
+
+func TestManage_LegacyOrderSurvivesFirstWrite(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	at := func(l Library, id LibraryID, pos int) Library { l.ID, l.Position = id, pos; return l }
+	must(t, store.PutGroups(ctx, "a", []Group{{ID: "g0", Name: "G0"}, {ID: "g1", Name: "G1", Position: 1}}))
+	y := at(coll("y", ""), "y", 2)
+	must(t, store.PutLibraries(ctx, "a", []Library{at(coll("x", ""), "x", 0), at(coll("z", "g0"), "z", 1), y, at(coll("w", "g1"), "w", 3)}))
+	wantNames(t, svc, "x", "z", "w", "y")
+	y.Name = "y2"
+	must(t, svc.UpdateLibrary(ctx, "a", y))
+	wantNames(t, svc, "x", "z", "w", "y2")
+	got := map[string]int{}
+	for _, g := range store.data.groups["a"] {
+		got[string(g.ID)] = g.Position
+	}
+	for _, l := range store.data.libraries["a"] {
+		got[string(l.ID)] = l.Position
+	}
+	if want := map[string]int{"x": 0, "g0": 1, "g1": 2, "y": 3, "z": 0, "w": 0}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("positions = %v, want %v", got, want)
 	}
 }
