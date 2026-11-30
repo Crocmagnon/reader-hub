@@ -750,8 +750,8 @@ func TestStore_FileTagRoundTrip(t *testing.T) {
 func TestStore_SpineRoundTrip(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
-	if _, found, err := s.Spine(ctx, "v1"); err != nil || found {
-		t.Fatalf("missing spine: found %v, %v", found, err)
+	if got, err := s.Spine(ctx, "v1"); err != nil || !reflect.DeepEqual(got, reading.Spine{File: "v1"}) {
+		t.Fatalf("missing spine: %+v, %v", got, err)
 	}
 	sp := reading.Spine{File: "v1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 300}}}
 	if err := s.PutSpine(ctx, sp); err != nil {
@@ -761,8 +761,8 @@ func TestStore_SpineRoundTrip(t *testing.T) {
 	if err := s.PutSpine(ctx, other); err != nil { // a version's spine never changes: no-op
 		t.Fatal(err)
 	}
-	got, found, err := s.Spine(ctx, "v1")
-	if err != nil || !found || !reflect.DeepEqual(got, sp) {
-		t.Fatalf("spine: got %+v %v %v, want %+v", got, found, err, sp)
+	got, err := s.Spine(ctx, "v1")
+	if err != nil || !reflect.DeepEqual(got, sp) {
+		t.Fatalf("spine: got %+v %v, want %+v", got, err, sp)
 	}
 }

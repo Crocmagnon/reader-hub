@@ -149,10 +149,10 @@ type Cursors interface {
 
 // Spines holds the spine of each file version, kept after its bytes are freed.
 type Spines interface {
-	Spine(ctx context.Context, v reading.FileVersion) (reading.Spine, bool, error)
+	// Spine of a version not stored is unknown (no Docs).
+	Spine(ctx context.Context, v reading.FileVersion) (reading.Spine, error)
 	// PutSpine of a version already stored is a no-op: a version's spine never
-	// changes. A spine without documents stores nothing: Spine then reports it
-	// not found.
+	// changes. A spine without documents stores nothing.
 	PutSpine(ctx context.Context, sp reading.Spine) error
 }
 
