@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the NixOS unit has no guaranteed zoneinfo for Europe/Paris
 
 	"github.com/Crocmagnon/reader-hub/internal/adapters/config"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
@@ -23,6 +21,7 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/adapters/miniflux"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/readeck"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/sqlite"
+	"github.com/Crocmagnon/reader-hub/internal/adapters/web"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -68,48 +67,65 @@ func main() {
 	}
 }
 
-// open opens the stores and upserts the configured users and their libraries.
-func open(ctx context.Context, cfg config.Config) (*sqlite.Store, *files.Store, error) {
+// open opens the stores, upserts the configured users and seeds the libraries
+// of users not seeded yet. It also returns the users whose libraries were
+// already seeded but whose configuration still has some: those are ignored.
+func open(ctx context.Context, cfg config.Config) (*sqlite.Store, *files.Store, []reading.UserID, error) {
 	if err := os.MkdirAll(cfg.StateDir, 0o750); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	store, err := sqlite.Open(filepath.Join(cfg.StateDir, "reader-hub.db"))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	var ignored []reading.UserID
 	err = store.WithTx(ctx, func(tx *sqlite.Store) error {
 		for _, u := range cfg.Users {
 			if err := tx.PutUser(ctx, u.ID, ""); err != nil {
 				return err
 			}
-			if err := hub.ValidateLibraries(u.Libraries, u.Sources()); err != nil {
+			alreadySeeded, err := hub.Seed(ctx, tx, u.ID, u.Libraries, u.Sources())
+			if err != nil {
 				return fmt.Errorf("user %s: %w", u.ID, err)
 			}
-			if err := tx.PutLibraries(ctx, u.ID, u.Libraries); err != nil {
-				return err
+			if alreadySeeded && len(u.Libraries) > 0 {
+				ignored = append(ignored, u.ID)
 			}
 		}
 		return nil
 	})
 	if err != nil {
 		_ = store.Close()
-		return nil, nil, fmt.Errorf("upsert users: %w", err)
+		return nil, nil, nil, fmt.Errorf("upsert users: %w", err)
 	}
-	return store, files.New(filepath.Join(cfg.StateDir, "files")), nil
+	return store, files.New(filepath.Join(cfg.StateDir, "files")), ignored, nil
 }
 
-// app is the wiring serve, poll and the end-to-end tests share.
+// app is the wiring serve, poll, device-add and the end-to-end tests share.
 type app struct {
-	store   *sqlite.Store
-	handler http.Handler // the device API
-	poller  *hub.Poller
-	users   []config.User
+	store            *sqlite.Store
+	handler          http.Handler // the device API
+	poller           *hub.Poller
+	manage           *hub.ManageService
+	users            []config.User
+	ignoredLibraries []reading.UserID
 }
 
 func newApp(ctx context.Context, cfg config.Config) (*app, error) {
-	store, fs, err := open(ctx, cfg)
+	store, fs, ignored, err := open(ctx, cfg)
 	if err != nil {
 		return nil, err
+	}
+	sources := map[reading.UserID][]string{}
+	logins := map[string]reading.UserID{}
+	for _, u := range cfg.Users {
+		sources[u.ID] = u.Sources()
+		if u.Login != "" {
+			logins[u.Login] = u.ID
+		}
+	}
+	manageTx := func(ctx context.Context, fn func(hub.ManageStore) error) error {
+		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
 	syncTx := func(ctx context.Context, fn func(hub.SyncStore) error) error {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
@@ -118,14 +134,36 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
 	return &app{
-		store:   store,
-		handler: httpapi.New(store, hub.NewSyncService(syncTx, fs), log),
-		poller:  hub.NewPoller(pollTx, fs),
-		users:   cfg.Users,
+		store:            store,
+		handler:          httpapi.New(store, hub.NewSyncService(syncTx, fs), log),
+		poller:           hub.NewPoller(pollTx, fs),
+		manage:           hub.NewManageService(manageTx, sources, logins),
+		users:            cfg.Users,
+		ignoredLibraries: ignored,
 	}, nil
 }
 
 func (a *app) Close() error { return a.store.Close() }
+
+// rootHandler serves the device API, and the web UI under /web/ when web is
+// not nil.
+func (a *app) rootHandler(web http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/", a.handler)
+	if web != nil {
+		mux.Handle("/web/", web)
+		mux.Handle("/web", web)
+		mux.Handle("GET /{$}", http.RedirectHandler("/web/", http.StatusSeeOther))
+	}
+	return mux
+}
+
+// warnIgnoredLibraries is logged by serve only.
+func (a *app) warnIgnoredLibraries() {
+	for _, u := range a.ignoredLibraries {
+		log.Warn("libraries in the configuration are ignored: managed in the web UI", "user", u)
+	}
+}
 
 // pollOnce runs, for each user, one poll cycle per configured source through
 // hc: Readeck first, then Miniflux. One source failing does not skip the other.
@@ -167,9 +205,25 @@ func serve(cfg config.Config, _ []string) error {
 		return err
 	}
 	defer func() { _ = a.Close() }()
+	a.warnIgnoredLibraries()
+	var webHandler http.Handler
+	if w := cfg.Web; w != nil {
+		secret, err := os.ReadFile(w.ClientSecretFile)
+		if err != nil {
+			return fmt.Errorf("web: %w", err)
+		}
+		clientSecret := strings.TrimSpace(string(secret))
+		if clientSecret == "" {
+			return fmt.Errorf("web: %s is empty", w.ClientSecretFile)
+		}
+		webHandler = web.New(web.Config{
+			URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
+			HTTPClient: &http.Client{Timeout: 10 * time.Second},
+		}, a.manage, log)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           a.handler,
+		Handler:           a.rootHandler(webHandler),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -213,7 +267,8 @@ func deviceAdd(cfg config.Config, args []string) error {
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	if *name == "" || (*client != "kobo" && *client != "crosspoint") {
+	clientType, err := hub.ParseClientType(*client)
+	if *name == "" || err != nil {
 		return errors.New("device-add needs --name and --client kobo|crosspoint")
 	}
 	known := false
@@ -224,27 +279,16 @@ func deviceAdd(cfg config.Config, args []string) error {
 		return fmt.Errorf("user %q is not in the configuration", *user)
 	}
 	ctx := context.Background()
-	store, _, err := open(ctx, cfg)
+	a, err := newApp(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = store.Close() }()
-	token, device, err := addDevice(ctx, store, reading.UserID(*user), *name, *client)
+	defer func() { _ = a.Close() }()
+	token, device, err := a.manage.AddDevice(ctx, reading.UserID(*user), *name, clientType)
 	if err != nil {
 		return err
 	}
 	log.Info("device added", "user", *user, "device", device, "name", *name)
 	fmt.Println(token) // shown once: only its hash is stored
 	return nil
-}
-
-// addDevice registers a device and returns its token: only its hash is stored.
-func addDevice(ctx context.Context, store *sqlite.Store, user reading.UserID, name, client string) (string, reading.DeviceID, error) {
-	secret := make([]byte, 32)
-	_, _ = rand.Read(secret) // never fails
-	token := base64.RawURLEncoding.EncodeToString(secret)
-	id := make([]byte, 8)
-	_, _ = rand.Read(id)
-	device := reading.DeviceID(hex.EncodeToString(id))
-	return token, device, store.PutDevice(ctx, user, device, name, hub.ClientType(client), hub.TokenHash(token), time.Now())
 }
