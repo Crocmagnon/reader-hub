@@ -30,6 +30,7 @@ type PollerStore interface {
 	Echoes
 	Outbox
 	Cursors
+	Spines
 }
 
 // PollerTx runs fn in a transaction: if fn fails, nothing it wrote is kept.

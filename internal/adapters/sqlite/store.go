@@ -33,6 +33,14 @@ var migrations = []string{
 	    user_id    TEXT NOT NULL REFERENCES users(id),
 	    expires_at INTEGER NOT NULL
 	);`,
+	/* v4 */ `ALTER TABLE documents ADD COLUMN file_tag TEXT NOT NULL DEFAULT '';
+	CREATE TABLE spines (
+	    version  TEXT NOT NULL,
+	    idx      INTEGER NOT NULL,
+	    hash     TEXT NOT NULL,
+	    text_len INTEGER NOT NULL,
+	    PRIMARY KEY (version, idx)
+	);`,
 }
 
 // Several processes write the database: transactions take the write lock when
@@ -212,13 +220,13 @@ func (s *Store) MarkLibrariesSeeded(ctx context.Context, user reading.UserID) er
 }
 
 const documentColumns = `id, user_id, source, upstream_id, title, site, lang, description,
-	authors, labels, added_at, file, file_size, deleted`
+	authors, labels, added_at, file, file_size, deleted, file_tag`
 
 func scanDocument(row interface{ Scan(...any) error }) (hub.Document, error) {
 	var d hub.Document
 	var authors, labels, added string
 	err := row.Scan(&d.ID, &d.User, &d.Source, &d.UpstreamID, &d.Title, &d.Site, &d.Lang, &d.Description,
-		&authors, &labels, &added, &d.File, &d.FileSize, &d.Deleted)
+		&authors, &labels, &added, &d.File, &d.FileSize, &d.Deleted, &d.FileTag)
 	if err != nil {
 		return d, err
 	}
@@ -260,15 +268,15 @@ func (s *Store) Document(ctx context.Context, user reading.UserID, id reading.Do
 
 func (s *Store) PutDocument(ctx context.Context, d hub.Document) error {
 	res, err := s.q.ExecContext(ctx, `INSERT INTO documents (`+documentColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET source = excluded.source, upstream_id = excluded.upstream_id,
 			title = excluded.title, site = excluded.site, lang = excluded.lang,
 			description = excluded.description, authors = excluded.authors, labels = excluded.labels,
 			added_at = excluded.added_at, file = excluded.file, file_size = excluded.file_size,
-			deleted = excluded.deleted
+			deleted = excluded.deleted, file_tag = excluded.file_tag
 		WHERE documents.user_id = excluded.user_id`,
 		d.ID, d.User, d.Source, d.UpstreamID, d.Title, d.Site, d.Lang, d.Description,
-		toJSON(d.Authors), toJSON(d.Labels), d.AddedAt.Format(time.RFC3339Nano), d.File, d.FileSize, d.Deleted)
+		toJSON(d.Authors), toJSON(d.Labels), d.AddedAt.Format(time.RFC3339Nano), d.File, d.FileSize, d.Deleted, d.FileTag)
 	if err != nil {
 		return err
 	}
@@ -282,6 +290,40 @@ func (s *Store) FileInUse(ctx context.Context, v reading.FileVersion) (bool, err
 	var used bool
 	err := s.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents WHERE file = ? AND deleted = 0)`, v).Scan(&used)
 	return used, err
+}
+
+func (s *Store) Spine(ctx context.Context, v reading.FileVersion) (reading.Spine, bool, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT hash, text_len FROM spines WHERE version = ? ORDER BY idx`, v)
+	if err != nil {
+		return reading.Spine{}, false, err
+	}
+	defer func() { _ = rows.Close() }()
+	sp := reading.Spine{File: v}
+	for rows.Next() {
+		var d reading.SpineDoc
+		if err := rows.Scan(&d.Hash, &d.TextLen); err != nil {
+			return reading.Spine{}, false, err
+		}
+		sp.Docs = append(sp.Docs, d)
+	}
+	return sp, len(sp.Docs) > 0, rows.Err()
+}
+
+// PutSpine stores sp in one transaction; a version already stored is kept as is.
+func (s *Store) PutSpine(ctx context.Context, sp reading.Spine) error {
+	return s.WithTx(ctx, func(tx *Store) error {
+		var stored bool
+		if err := tx.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM spines WHERE version = ?)`, sp.File).Scan(&stored); err != nil || stored {
+			return err
+		}
+		for i, d := range sp.Docs {
+			if _, err := tx.q.ExecContext(ctx, `INSERT INTO spines (version, idx, hash, text_len) VALUES (?, ?, ?, ?)`,
+				sp.File, i, d.Hash, d.TextLen); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) State(ctx context.Context, user reading.UserID, doc reading.DocumentID) (reading.State, error) {

@@ -45,6 +45,7 @@ type SyncStore interface {
 	Devices
 	Outbox
 	Users
+	Spines
 }
 
 // SyncTx runs fn in a transaction: if fn fails, nothing it wrote is kept.

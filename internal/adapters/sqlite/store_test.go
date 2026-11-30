@@ -82,7 +82,7 @@ func TestStore_Pragmas(t *testing.T) {
 		}
 	}
 	var v int
-	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 3 {
+	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
 		t.Fatalf("schema_version = %d, %v", v, err)
 	}
 }
@@ -423,13 +423,13 @@ func TestStore_MigratesV1(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 3 and does nothing
+	for range 2 { // the second open finds version 4 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 3 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		if !get(s.LibrariesSeeded(t.Context(), "a")).must(t) {
@@ -534,7 +534,7 @@ func TestStore_MigratesV2(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 3 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
@@ -689,5 +689,76 @@ func TestStore_DevicesScoped(t *testing.T) {
 	devs := get(s.UserDevices(ctx, "a")).must(t)
 	if devs[0].ID != "a0" || !devs[0].Added.IsZero() {
 		t.Fatalf("zero added: %+v", devs)
+	}
+}
+
+// TestStore_MigratesV3 starts from srv-1's state before slice 3: v3, with a document.
+func TestStore_MigratesV3(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{schema, migrations[0], migrations[1], `UPDATE schema_version SET version = 3`,
+		`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO documents (id, user_id, source, upstream_id, title, site, lang, description, authors, labels, added_at, file, file_size, deleted)
+		VALUES ('d', 'a', 'readeck', 'up', 'T', '', '', '', '[]', '[]', '2026-11-29T10:00:00Z', 'f1', 42, 0)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := hub.Document{ID: "d", User: "a", Source: "readeck", UpstreamID: "up", Title: "T",
+		Authors: []string{}, Labels: []string{}, AddedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC), File: "f1", FileSize: 42}
+	for range 2 { // the second open finds version 4 and does nothing
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
+			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		got, ok, err := s.Document(t.Context(), "a", "d")
+		if err != nil || !ok || !reflect.DeepEqual(got, want) {
+			t.Fatalf("document: got %+v %v %v, want %+v", got, ok, err, want)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStore_FileTagRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	if err := s.PutDocument(ctx, hub.Document{ID: "doc-a", User: "a", Source: "bookorbit", FileTag: "12:3456"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.Document(ctx, "a", "doc-a"); err != nil || !ok || got.FileTag != "12:3456" {
+		t.Fatalf("file tag = %q, %v %v", got.FileTag, ok, err)
+	}
+}
+
+func TestStore_SpineRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	if _, found, err := s.Spine(ctx, "v1"); err != nil || found {
+		t.Fatalf("missing spine: found %v, %v", found, err)
+	}
+	sp := reading.Spine{File: "v1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 300}}}
+	if err := s.PutSpine(ctx, sp); err != nil {
+		t.Fatal(err)
+	}
+	other := reading.Spine{File: "v1", Docs: []reading.SpineDoc{{Hash: "x", TextLen: 1}, {Hash: "y", TextLen: 2}, {Hash: "z", TextLen: 3}}}
+	if err := s.PutSpine(ctx, other); err != nil { // a version's spine never changes: no-op
+		t.Fatal(err)
+	}
+	got, found, err := s.Spine(ctx, "v1")
+	if err != nil || !found || !reflect.DeepEqual(got, sp) {
+		t.Fatalf("spine: got %+v %v %v, want %+v", got, found, err, sp)
 	}
 }
