@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>{{.Title}}</h1>
+{{if .Text}}<p>{{.Text}}</p>{{end}}
+{{if .LoginLink}}<p><a href="/web/login">Se connecter</a></p>{{end}}
+{{end}}
