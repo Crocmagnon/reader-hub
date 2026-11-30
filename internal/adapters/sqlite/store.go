@@ -42,6 +42,14 @@ var migrations = []string{
 	    PRIMARY KEY (version, idx)
 	);
 	ALTER TABLE libraries ADD COLUMN excluded_labels TEXT NOT NULL DEFAULT '[]';`,
+	/* v5 */ `CREATE TABLE poll_statuses (
+	    user_id     TEXT NOT NULL REFERENCES users(id),
+	    source      TEXT NOT NULL,
+	    last_ok_at  INTEGER,         -- NULL: never succeeded
+	    error_since INTEGER,         -- NULL: the latest poll succeeded
+	    error       TEXT NOT NULL,
+	    PRIMARY KEY (user_id, source)
+	);`,
 }
 
 // Several processes write the database: transactions take the write lock when
@@ -608,4 +616,38 @@ func (s *Store) PutCursor(ctx context.Context, user reading.UserID, source strin
 		ON CONFLICT (user_id, source) DO UPDATE SET time = excluded.time, retry = excluded.retry`,
 		user, source, t.Format(time.RFC3339Nano), toJSON(retry))
 	return err
+}
+
+func (s *Store) PutPollSuccess(ctx context.Context, user reading.UserID, source string, t time.Time) error {
+	_, err := s.q.ExecContext(ctx, `INSERT INTO poll_statuses (user_id, source, last_ok_at, error_since, error) VALUES (?, ?, ?, NULL, '')
+		ON CONFLICT (user_id, source) DO UPDATE SET last_ok_at = excluded.last_ok_at, error_since = NULL, error = ''`,
+		user, source, t.Unix())
+	return err
+}
+
+func (s *Store) PutPollError(ctx context.Context, user reading.UserID, source string, t time.Time, msg string) error {
+	_, err := s.q.ExecContext(ctx, `INSERT INTO poll_statuses (user_id, source, last_ok_at, error_since, error) VALUES (?, ?, NULL, ?, ?)
+		ON CONFLICT (user_id, source) DO UPDATE SET error_since = coalesce(error_since, excluded.error_since), error = excluded.error`,
+		user, source, t.Unix(), msg)
+	return err
+}
+
+func (s *Store) PollStatuses(ctx context.Context, user reading.UserID) ([]hub.PollStatus, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT source, last_ok_at, error_since, error
+		FROM poll_statuses WHERE user_id = ? ORDER BY source`, user)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []hub.PollStatus
+	for rows.Next() {
+		var st hub.PollStatus
+		var ok, since sql.NullInt64
+		if err := rows.Scan(&st.Source, &ok, &since, &st.Error); err != nil {
+			return nil, err
+		}
+		st.LastSuccess, st.ErrorSince = timeOrZero(ok), timeOrZero(since)
+		out = append(out, st)
+	}
+	return out, rows.Err()
 }

@@ -355,3 +355,33 @@ func TestWeb_Accessibility(t *testing.T) {
 		}
 	}
 }
+
+func TestWeb_SourceStatuses(t *testing.T) {
+	h := loggedIn(t)
+	ctx := t.Context()
+	row := func() string {
+		t.Helper()
+		home := h.get("/web/")
+		wantStatus(t, home, http.StatusOK)
+		m := regexp.MustCompile(`(?s)<tr>\s*<td>src</td>.*?</tr>`).FindString(home.body)
+		if m == "" {
+			t.Fatalf("no row for src:\n%s", home.body)
+		}
+		return m
+	}
+	if r := row(); !strings.Contains(r, "jamais") || strings.Contains(r, "OK") || strings.Contains(r, "Erreur") {
+		t.Errorf("never polled: %s", r)
+	}
+	if err := h.store.PutPollSuccess(ctx, "alice", "src", time.Date(2026, 7, 14, 10, 30, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if r := row(); !strings.Contains(r, "14/07/2026 12:30") || !strings.Contains(r, "OK") {
+		t.Errorf("polled: %s", r)
+	}
+	if err := h.store.PutPollError(ctx, "alice", "src", time.Date(2026, 7, 14, 11, 0, 0, 0, time.UTC), "<b>down</b>"); err != nil {
+		t.Fatal(err)
+	}
+	if r := row(); !strings.Contains(r, "14/07/2026 12:30") || !strings.Contains(r, "Erreur depuis 14/07/2026 13:00 : "+html.EscapeString("<b>down</b>")) {
+		t.Errorf("failing: %s", r)
+	}
+}

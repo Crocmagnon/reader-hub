@@ -153,6 +153,27 @@ func (s *ManageService) Sources(user reading.UserID) []string {
 	return slices.Clone(s.sources[user])
 }
 
+// SourceStatuses returns the poll status of each of the user's configured
+// sources, in their configured order; a source never polled has a zero status.
+func (s *ManageService) SourceStatuses(ctx context.Context, user reading.UserID) ([]PollStatus, error) {
+	var known []PollStatus
+	err := s.tx(ctx, func(tx ManageStore) (err error) {
+		known, err = tx.PollStatuses(ctx, user)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PollStatus, len(s.sources[user]))
+	for i, src := range s.sources[user] {
+		out[i] = PollStatus{Source: src}
+		if j := slices.IndexFunc(known, func(st PollStatus) bool { return st.Source == src }); j >= 0 {
+			out[i] = known[j]
+		}
+	}
+	return out, nil
+}
+
 // Libraries lists the user's libraries, with the number of documents the
 // manifest puts in each.
 func (s *ManageService) Libraries(ctx context.Context, user reading.UserID) ([]LibraryInfo, error) {

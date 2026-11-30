@@ -265,3 +265,18 @@ func TestManage_LibraryCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestManage_SourceStatuses(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := NewManageService(store.manageTx(), map[reading.UserID][]string{"a": {"readeck", "miniflux"}}, abLogins)
+	must(t, store.PutPollSuccess(ctx, "a", "miniflux", t0))
+	must(t, store.PutPollSuccess(ctx, "b", "readeck", t0))
+	must(t, store.PutPollSuccess(ctx, "a", "gone", t0)) // no longer configured
+	got, err := svc.SourceStatuses(ctx, "a")
+	must(t, err)
+	want := []PollStatus{{Source: "readeck"}, {Source: "miniflux", LastSuccess: t0}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

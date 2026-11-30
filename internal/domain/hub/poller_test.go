@@ -952,3 +952,61 @@ func TestPoller_RefusedPushWritesNothingAgain(t *testing.T) {
 		t.Fatalf("a cycle retrying the same push wrote %d times", n)
 	}
 }
+
+// failingChanges fails its listing while fail is set.
+type failingChanges struct {
+	*fakeSource
+	fail error
+}
+
+func (s *failingChanges) Changes(ctx context.Context, since time.Time) ([]Change, error) {
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	return s.fakeSource.Changes(ctx, since)
+}
+
+func pollStatus(t *testing.T, store *fakeStore) PollStatus {
+	t.Helper()
+	sts, err := store.PollStatuses(t.Context(), "alice")
+	must(t, err)
+	if len(sts) != 1 || sts[0].Source != "src" {
+		t.Fatalf("statuses %+v", sts)
+	}
+	return sts[0]
+}
+
+func TestPoller_RecordsPollStatus(t *testing.T) {
+	store, fs, p := pollerFixture()
+	src := &failingChanges{fakeSource: fs}
+	clock := t0
+	p.now = func() time.Time { clock = clock.Add(time.Minute); return clock }
+
+	cycle(t, p, src)
+	ok := clock
+	if st := pollStatus(t, store); !st.LastSuccess.Equal(ok) || !st.ErrorSince.IsZero() || st.Error != "" {
+		t.Fatalf("after a success: %+v", st)
+	}
+
+	src.fail = errors.New("boom " + strings.Repeat("x", 300))
+	if err := p.Cycle(t.Context(), "alice", src); err == nil {
+		t.Fatal("the cycle did not fail")
+	}
+	since := clock
+	st := pollStatus(t, store)
+	if !st.LastSuccess.Equal(ok) || !st.ErrorSince.Equal(since) || !strings.HasPrefix(st.Error, "changes of src: boom xxx") ||
+		len([]rune(st.Error)) > MaxPollErrorLen {
+		t.Fatalf("after a failure: %+v", st)
+	}
+	src.fail = errors.New("again")
+	_ = p.Cycle(t.Context(), "alice", src)
+	if st := pollStatus(t, store); !st.LastSuccess.Equal(ok) || !st.ErrorSince.Equal(since) || st.Error != "changes of src: again" {
+		t.Fatalf("after a second failure: %+v", st)
+	}
+
+	src.fail = nil
+	cycle(t, p, src)
+	if st := pollStatus(t, store); !st.LastSuccess.Equal(clock) || !st.ErrorSince.IsZero() || st.Error != "" {
+		t.Fatalf("after a new success: %+v", st)
+	}
+}

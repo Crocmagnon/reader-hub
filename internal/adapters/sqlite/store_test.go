@@ -18,15 +18,16 @@ import (
 )
 
 var (
-	_ hub.Users       = (*Store)(nil)
-	_ hub.Documents   = (*Store)(nil)
-	_ hub.States      = (*Store)(nil)
-	_ hub.Devices     = (*Store)(nil)
-	_ hub.Echoes      = (*Store)(nil)
-	_ hub.Outbox      = (*Store)(nil)
-	_ hub.Cursors     = (*Store)(nil)
-	_ hub.SyncStore   = (*Store)(nil)
-	_ hub.ManageStore = (*Store)(nil)
+	_ hub.Users        = (*Store)(nil)
+	_ hub.Documents    = (*Store)(nil)
+	_ hub.States       = (*Store)(nil)
+	_ hub.Devices      = (*Store)(nil)
+	_ hub.Echoes       = (*Store)(nil)
+	_ hub.Outbox       = (*Store)(nil)
+	_ hub.Cursors      = (*Store)(nil)
+	_ hub.PollStatuses = (*Store)(nil)
+	_ hub.SyncStore    = (*Store)(nil)
+	_ hub.ManageStore  = (*Store)(nil)
 )
 
 func open(t *testing.T, path string) *Store {
@@ -82,7 +83,7 @@ func TestStore_Pragmas(t *testing.T) {
 		}
 	}
 	var v int
-	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
+	if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
 		t.Fatalf("schema_version = %d, %v", v, err)
 	}
 }
@@ -423,13 +424,13 @@ func TestStore_MigratesV1(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 { // the second open finds version 4 and does nothing
+	for range 2 { // the second open finds version 5 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		if !get(s.LibrariesSeeded(t.Context(), "a")).must(t) {
@@ -534,7 +535,7 @@ func TestStore_MigratesV2(t *testing.T) {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
@@ -714,13 +715,13 @@ func TestStore_MigratesV3(t *testing.T) {
 	}
 	want := hub.Document{ID: "d", User: "a", Source: "readeck", UpstreamID: "up", Title: "T",
 		Authors: []string{}, Labels: []string{}, AddedAt: time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC), File: "f1", FileSize: 42}
-	for range 2 { // the second open finds version 4 and does nothing
+	for range 2 { // the second open finds version 5 and does nothing
 		s, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var v int
-		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
 		got, ok, err := s.Document(t.Context(), "a", "d")
@@ -764,5 +765,86 @@ func TestStore_SpineRoundTrip(t *testing.T) {
 	got, err := s.Spine(ctx, "v1")
 	if err != nil || !reflect.DeepEqual(got, sp) {
 		t.Fatalf("spine: got %+v %v, want %+v", got, err, sp)
+	}
+}
+
+// TestStore_MigratesV4 starts from srv-1's state before the poll statuses: v4, with a cursor.
+func TestStore_MigratesV4(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{schema, migrations[0], migrations[1], migrations[2], `UPDATE schema_version SET version = 4`,
+		`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO cursors (user_id, source, time, retry) VALUES ('a', 'readeck', '2026-11-29T10:00:00Z', '["x"]')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second open finds version 5 and does nothing
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v int
+		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 5 {
+			t.Fatalf("schema_version = %d, %v", v, err)
+		}
+		cur, retry, err := s.Cursor(t.Context(), "a", "readeck")
+		if err != nil || !cur.Equal(time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)) || !slices.Equal(retry, []string{"x"}) {
+			t.Fatalf("cursor: %v %v %v", cur, retry, err)
+		}
+		if sts := get(s.PollStatuses(t.Context(), "a")).must(t); len(sts) != 0 {
+			t.Fatalf("statuses: %+v", sts)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStore_PollStatusRoundTrip(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	at := func(m int) time.Time { return time.Date(2026, 11, 30, 10, m, 0, 0, time.UTC) }
+	want := func(step string, st ...hub.PollStatus) {
+		t.Helper()
+		got := get(s.PollStatuses(ctx, "a")).must(t)
+		if len(got) != len(st) {
+			t.Fatalf("%s: got %+v, want %+v", step, got, st)
+		}
+		for i := range st {
+			if got[i].Source != st[i].Source || !got[i].LastSuccess.Equal(st[i].LastSuccess) ||
+				!got[i].ErrorSince.Equal(st[i].ErrorSince) || got[i].Error != st[i].Error {
+				t.Fatalf("%s: got %+v, want %+v", step, got, st)
+			}
+		}
+	}
+	if err := s.PutPollError(ctx, "a", "miniflux", at(1), "down"); err != nil {
+		t.Fatal(err)
+	}
+	want("first poll failed", hub.PollStatus{Source: "miniflux", ErrorSince: at(1), Error: "down"})
+	if err := s.PutPollSuccess(ctx, "a", "miniflux", at(2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutPollSuccess(ctx, "a", "readeck", at(2)); err != nil {
+		t.Fatal(err)
+	}
+	want("success clears the error", hub.PollStatus{Source: "miniflux", LastSuccess: at(2)}, hub.PollStatus{Source: "readeck", LastSuccess: at(2)})
+	if err := s.PutPollError(ctx, "a", "readeck", at(3), "e1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutPollError(ctx, "a", "readeck", at(4), "e2"); err != nil {
+		t.Fatal(err)
+	}
+	want("failures keep the success and the first failure", hub.PollStatus{Source: "miniflux", LastSuccess: at(2)},
+		hub.PollStatus{Source: "readeck", LastSuccess: at(2), ErrorSince: at(3), Error: "e2"})
+	if sts := get(s.PollStatuses(ctx, "b")).must(t); len(sts) != 0 {
+		t.Fatalf("user b sees %+v", sts)
 	}
 }

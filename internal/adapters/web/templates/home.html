@@ -25,6 +25,27 @@
 <p><a class="button" href="/web/devices/new">Ajouter une liseuse</a></p>
 </section>
 <section>
+<h2 id="sources">Sources</h2>
+{{if .Sources}}
+<div class="table-scroll" role="region" aria-labelledby="sources" tabindex="0">
+<table>
+<thead><tr><th scope="col">Source</th><th scope="col">Dernier passage</th><th scope="col">État</th></tr></thead>
+<tbody>
+{{range .Sources}}
+<tr>
+<td>{{.Source}}</td>
+<td>{{date .LastSuccess "jamais"}}</td>
+<td>{{if .Error}}<span class="error">Erreur depuis {{date .ErrorSince "—"}} : {{.Error}}</span>{{else if .LastSuccess.IsZero}}—{{else}}OK{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p>Aucune source configurée.</p>
+{{end}}
+</section>
+<section>
 <h2 id="libraries">Collections</h2>
 {{if .Libraries}}
 <div class="table-scroll" role="region" aria-labelledby="libraries" tabindex="0">
