@@ -163,7 +163,8 @@ services. The design must not block that.
 
 - A document has exactly one current file: **EPUB only** in the first version, the one format both
   clients read well (CrossPoint does not render PDF). A book with an EPUB among several formats uses
-  the EPUB; a book without one (today's 8 PDFs) is not a document. *(Designer's call.)*
+  the EPUB, provided it is the book's primary file in BookOrbit (see "BookOrbit"); a book without one
+  (today's 8 PDFs) is not a document. *(Designer's call.)*
 - reader-hub keeps the file of the current version; a fetched file whose content signature equals
   the current version's is discarded (see below), so the stored bytes, and their sha256, do not churn
   with every download. Sources:
@@ -237,10 +238,16 @@ services. The design must not block that.
   fallback across versions, the import, and progress coming from a source. Such a position is
   **marked approximate**, and the anti-goal "never the wrong chapter" is relaxed for it: a client
   applies it as a best effort and may show that the position is approximate.
-- The manifest gives each device the position **both in the version it holds and in the current
-  version**, with the correspondence of spine indexes between the two, so that a device switching to
-  a downloaded version can translate its own local, not yet synced, position. A device never
-  replaces the file of the document open on screen: the switch happens once it is closed.
+- *(Designer's call, slice 3, replacing positions in both versions in the manifest:)* the manifest
+  gives the position **in the current version only**, and the server translates the other way: a
+  device update whose position names an older version is translated into the current one on
+  arrival (by the rules above), and when a new version is adopted the stored state is translated
+  into it without a new revision. **A client applies a manifest position only to the file version
+  it names**: while it still holds an older version (the document is open, or the new file is not
+  downloaded yet), it keeps its own position and sends it as usual. Applying a position to another
+  version could land in the wrong chapter. A device never replaces the file of the document open on
+  screen: the switch happens once it is closed, and the client then applies the manifest's position.
+  Giving positions in the held version too is deferred until a client needs it.
 
 ### Reading state and reconciliation
 
@@ -387,43 +394,63 @@ Read in BookOrbit's source at v3.9.0 (paths under `server/src/`); v3.10.0 does n
 - **Access**: one BookOrbit API key per reader-hub user, read-write, with the `LibraryDownload`
   permission; a key acts as its owner, so reading state is that user's. Keys expire after 90 days
   by default: create them without expiry (unless the admin caps it) and treat a 401 as an alert.
-- **Catalogue**: `POST /api/v1/libraries/:id/books` (200 per page) returns cards with title, authors,
-  series and index, language, genres, tags, `addedAt`, `updatedAt`, `coverVersion`, the user's
-  `readStatus` (with its `source`, `auto` or `manual`, to be confirmed on the card) and
-  `readingProgress`, and file references (`id`, `format`, `role`). The detail
-  (`GET /books/:id`) adds the description and, per file, `fileHash` and `contentVersion` (the file
-  row's update time). The EPUB is the file with format `epub` and role `primary` or `content`.
-  Covers come from `GET /books/:id/cover`, keyed by `coverVersion`.
-- **Change detection**: no "changed since" filter, no webhook. The catalogue can be sorted by
-  `updatedAt`, which moves on metadata edits, covers and file status changes, but **not** when a
-  file's content is replaced or rewritten, nor when authors or tags are renamed or merged. reader-hub
-  therefore polls the first pages sorted by `updatedAt` for quick changes, and runs a **periodic full
-  comparison** (catalogue plus each book's file `contentVersion`) for the rest, deletions and merges
-  included. Socket.IO events (`book:progress-changed`, `book:missing`…) could shorten the delay
-  later; there is no event for metadata edits or deletions.
+- **Catalogue**: `POST /api/v1/books/query` (every library the key may see; 200 per page, sorted by
+  `addedAt` with `id` as BookOrbit's own tie-breaker) returns cards with title, authors, series and
+  index, language, genres, tags, `addedAt`, `updatedAt`, `coverVersion`, the user's `readStatus`
+  (with its `source`, `auto` or `manual`: confirmed on the card), `readingProgress` (the **primary
+  file's** only) and file references (`id`, `format`, `role`, `sizeBytes`; the primary file has role
+  `primary`). The detail (`GET /books/:id`) adds the description and, per file, `fileHash` and
+  `contentVersion`; reader-hub does not use it. **A book is a document only when its primary file is
+  an EPUB** *(designer's call, slice 3: the card's progress is the primary file's, so a secondary
+  EPUB would echo another file's progress; BookOrbit's default format priority puts EPUB first)*.
+  Labels are BookOrbit's tags (calibre-web's tags import as tags; genres come from metadata
+  providers). Covers come from `GET /books/:id/cover`, keyed by `coverVersion` (not used yet: devices
+  read the cover inside the EPUB).
+- **Change detection**: no "changed since" filter, no webhook. The catalogue's `updatedAt` does not
+  move when a file's content is replaced, nor on a status or progress change. *(Designer's call,
+  slice 3, replacing "first pages by `updatedAt` plus a periodic full comparison with each book's
+  `contentVersion`":)* every poll lists the **whole catalogue** (one request per 200 books), which is
+  at once the change listing, the source of each book's data and the full comparison, deletions and
+  merges included; status-only changes are therefore seen at the next poll. The file marker is the
+  card's primary file `id:sizeBytes`: a change makes reader-hub fetch the file again, and the
+  content-signature rule decides whether it is a new version. A file replaced by one of exactly the
+  same size is missed until its size changes (the detail's `contentVersion` is the upgrade path, one
+  request per book). A listing is refused when its `total` changes between pages or its distinct IDs
+  differ from it: a deletion while paging shifts the offsets. Socket.IO events
+  (`book:progress-changed`, `book:missing`…) could shorten the delay later.
 - **Download**: `GET /books/files/:fileId/download` streams the stored file as is. BookOrbit
   rewrites the library file itself on metadata edits only when the library's `file_write_enabled`
-  setting is on (off by default); the content-signature rule absorbs both cases.
-- **Reading state**: per user and per file. Statuses are `unread`, `want_to_read`, `reading`,
-  `on_hold`, `rereading`, `read`, `skimmed`, `abandoned`; a status set by hand is `manual`. Whether a
-  manual status really stops BookOrbit from deriving it from progress is to be re-checked (the guard
-  sits after an early return in the reading-attempt path). Inbound mapping *(designer's call)*, for
-  manual statuses only: `read`, `skimmed` and `abandoned` → read; `unread`, `want_to_read` → unread;
-  the others do not change reader-hub's status. Changes to state are read from the catalogue cards (sorted by last read for quick
-  detection, a status-only change being caught by the full comparison).
-- **Writing**: progress through `PUT /reading-progress` (`{writes: [{fileId, percentage, koreader?}]}`,
-  up to 25 per call). `editedAt` is optional and left out, which avoids `superseded` answers. A write
-  without `cfi` or `koreader` clears them on BookOrbit's side, so reader-hub sends the Kobo client's
-  cached xpointer in `koreader` when it has one; BookOrbit's web reader loses its own precise resume
-  point, an accepted cost. Status through
-  `PATCH /books/:id/status`. reader-hub writes the status only for "read" and "unread", and only
-  progress for "reading", so that BookOrbit keeps deriving "reading" itself instead of freezing a
-  manual status. A progress write may trigger BookOrbit's own Hardcover or StoryGraph sync if the
-  user enabled it there.
+  setting is on (off by default, and off on srv-1); the content-signature rule absorbs both cases.
+- **Reading state**: statuses are **per user and per book** (`user_book_status`); progress is per
+  user and per file, a percentage 0–100 stored as a float32 (reader-hub compares it rounded to one
+  decimal). Statuses are `unread`, `want_to_read`, `reading`, `on_hold`, `rereading`, `read`,
+  `skimmed`, `abandoned`; a status set by hand is `manual`. **A manual status does not stop BookOrbit
+  from deriving one from progress** (checked at v3.9.0: every progress write goes through the
+  reading-attempt path, which projects an `auto` status over a manual one; the guard of the older
+  path is unreachable), with one exception: after a completed read, progress changes nothing unless
+  it went at least 10 points backward, so a manual `unread` set after a completed read survives
+  later progress. Inbound mapping *(designer's call)*, for manual statuses only: `read`, `skimmed`
+  and `abandoned` → read; `unread`, `want_to_read` → unread (from read, or from progress above 0;
+  not on a book never started, where it would open a useless cycle); the others do not change
+  reader-hub's status. Changes to state are read from the catalogue cards.
+- **Writing**: progress through `PUT /reading-progress` (`{writes: [{fileId, percentage}]}`, up to
+  25 per call), clamped to 97 % while reading so that BookOrbit does not derive "read" at its default
+  98 % threshold (a library can lower it: check it on deployment). `editedAt` is left out, which
+  avoids `superseded` answers. A write without `text.cfi` or `koreader` clears them on BookOrbit's
+  side: BookOrbit's web reader loses its own precise resume point, an accepted cost (sending the
+  Kobo client's xpointer in `koreader` waits for the native locator cache). Status through
+  `PATCH /books/:id/status`: reader-hub writes "read" and "unread", and for "reading" only progress,
+  **except** when the confirmed status is a manual `read` or `unread`: after the progress, it sends
+  `reading` *(designer's call, slice 3)*, otherwise a re-read after a completed read would keep the
+  manual `unread` and the progress push would never be confirmed. On a book read before, BookOrbit
+  turns that `reading` into a manual `rereading`, read back as progress. Progress goes first, so that
+  a failure between the two calls never shows the old percentage under a new status. A progress
+  write may trigger BookOrbit's own Hardcover or StoryGraph sync if the user enabled it there.
 - **IDs**: book and file IDs are integers that change when books are merged or deduplicated in
   BookOrbit. BookOrbit resolves merged IDs through aliases on some routes (`@ResolvesMergedBook`);
   reader-hub does not rely on it and treats a merge as a deletion plus a new book, see "carried
-  over" under "Deleted upstream".
+  over" under "Deleted upstream". A merge keeps the target book's ID and moves the source book's
+  files to it with their IDs; the source book disappears.
 
 **Deleted upstream** *(raised in review)*: when a source deletes a record (Miniflux purges read
 entries, a book is removed from BookOrbit), the document is **soft-deleted**: it leaves every
@@ -436,7 +463,8 @@ dropped, so reading done offline during a BookOrbit merge survives. When a book 
 content signature as a soft-deleted book of the same user (a merge in BookOrbit), it is **carried
 over**: it takes the old document's reading state. The check runs both when a document appears and
 when one is deleted, since a merge can show the new book before the full comparison removes the old
-one. Articles are not carried over: Readeck embeds the bookmark ID in the article, so a page saved
+one. *(Not built in slice 3: BookOrbit merges are rare, and the target book keeps its ID, so only
+the reader-hub state of the merged-away book is lost.)* Articles are not carried over: Readeck embeds the bookmark ID in the article, so a page saved
 again never matches. *(Raised in review.)*
 
 ### Libraries
@@ -494,8 +522,9 @@ again never matches. *(Raised in review.)*
   effect, and a device restored from a backup cannot collide with its own past updates. *(Replaces
   per-device sequence numbers, whose renumbering after a restore was fragile; raised in review.)*
   The device drops an update from its queue only once it has the answer.
-- **Positions in the manifest** are given in the version each device holds and in the current
-  version (see "Positions").
+- **Positions in the manifest** are given in the current version only, and a client applies one only
+  to the file version it names (see "Positions"). A position update may name an older version: the
+  server translates it.
 - **Files and covers** are separate downloads, after the sync answer. They can run in the background
   and resume.
 - The protocol is designed for two offline-first clients that keep their own outbound queue: no call

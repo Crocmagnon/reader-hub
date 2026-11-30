@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.27, `modernc.org/sqlite` (no new dependency), stdlib `archive/zip`, `encoding/xml`, `net/http`; BookOrbit 3.9.0 (`ghcr.io/bookorbit/bookorbit:3.9.0`, PostgreSQL with pgvector) for the local stack; NixOS module in `Crocmagnon/nixos-config`.
 
-**Spec:** `docs/superpowers/specs/2026-11-28-reader-hub-design.md`: "Books store", "Files, versions and document identity", "Positions" (across versions, approximate positions, overall percentage), "State coming from sources" (BookOrbit bullet), "Replication with the sources" and its "BookOrbit" section, "Deleted upstream", "Risks". `docs/superpowers/specs/2026-11-30-web-ui-design.md` binds for collections (managed in the database, sources = the user's configured sources). Conventions come from `docs/superpowers/plans/2026-11-30-slice-2-miniflux.md`.
+**Spec:** `docs/superpowers/specs/2026-11-28-reader-hub-design.md`: "Books store", "Files, versions and document identity", "Positions" (across versions, approximate positions, overall percentage), "State coming from sources" (BookOrbit bullet), "Replication with the sources" and its "BookOrbit" section, "Deleted upstream", "Risks". `docs/superpowers/specs/2026-11-30-web-ui-design.md` binds for collections (managed in the database, sources = the user's configured sources). Conventions come from `docs/superpowers/plans/2026-11-30-slice-2-miniflux.md`. The spec was updated with this plan (its "BookOrbit", "Positions" and "Device protocol" sections) to say what this slice does; the plan does not contradict it.
 
 ## Global Constraints
 
@@ -37,7 +37,7 @@
   - covers as separate downloads (devices read the cover inside the EPUB) and the book description (it needs a detail request per book);
   - series, series index and a series sort key (no collection uses them; a field, a column and a wire change when one does);
   - **carry-over** of a soft-deleted book's state to a merged one: a BookOrbit merge keeps the target book's ID, moves the files with their IDs (so their progress) and reconciles statuses, so the target's next listing already carries the manual status and the progress, which first sight adopts; only the exact position is lost, in a rare case. Doing it right needs a check at appearance and at deletion (the comparison runs after the changes in a cycle);
-  - the native locator cache and the `koreader` field of progress writes; positions in the held version in the manifest (the server translates a device position from an older version on arrival instead; a client applies a manifest position only to the file version it names);
+  - the native locator cache and the `koreader` field of progress writes; positions in the held version in the manifest (the server translates a device position from an older version on arrival instead; a client applies a manifest position only to the file version it names: both written into the spec's "Positions" and "Device protocol" by this plan's PR);
   - new versions of Readeck articles (their `FileTag` stays empty), Socket.IO, the one-time import.
 
 ## Review Focus
