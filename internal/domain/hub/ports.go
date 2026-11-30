@@ -111,6 +111,7 @@ type Sessions interface {
 type ManageStore interface {
 	SyncStore
 	Sessions
+	PollStatuses
 }
 
 // TokenHash is how a device token is stored and looked up: never in clear.
@@ -145,6 +146,28 @@ type Cursors interface {
 	Cursor(ctx context.Context, user reading.UserID, source string) (time.Time, []string, error)
 	// PutCursor replaces the position and the retry list.
 	PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time, retry []string) error
+}
+
+// PollStatus is the outcome of a source's polls. A zero time is never.
+type PollStatus struct {
+	Source      string
+	LastSuccess time.Time
+	// ErrorSince is the first failed poll since the last success, zero if the
+	// latest poll succeeded; Error is the latest failure's message.
+	ErrorSince time.Time
+	Error      string
+}
+
+// PollStatuses holds the outcome of each source's polls: one row per user and
+// source, updated in place.
+type PollStatuses interface {
+	// PutPollSuccess records a poll that succeeded at t and clears the error.
+	PutPollSuccess(ctx context.Context, user reading.UserID, source string, t time.Time) error
+	// PutPollError records a poll that failed at t; ErrorSince keeps the first
+	// failure since the last success.
+	PutPollError(ctx context.Context, user reading.UserID, source string, t time.Time, msg string) error
+	// PollStatuses lists the user's sources ever polled, by source.
+	PollStatuses(ctx context.Context, user reading.UserID) ([]PollStatus, error)
 }
 
 // Spines holds the spine of each file version, kept after its bytes are freed.

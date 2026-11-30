@@ -185,9 +185,15 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading
 		s.fail(w, r, "libraries", err)
 		return
 	}
+	sources, err := s.manage.SourceStatuses(r.Context(), user)
+	if err != nil {
+		s.fail(w, r, "sources", err)
+		return
+	}
 	s.render(w, http.StatusOK, "home", struct {
 		page
 		Devices   []hub.DeviceInfo
+		Sources   []hub.PollStatus
 		Libraries []hub.LibraryInfo
-	}{page{User: user}, devs, libs})
+	}{page{User: user}, devs, sources, libs})
 }

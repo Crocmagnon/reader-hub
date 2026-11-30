@@ -212,6 +212,17 @@ tbody td:last-child {
   white-space: nowrap;
 }
 
+/* A source's state is text, not actions: it wraps, left-aligned, and an error
+   keeps a readable width (cells ignore min-width; the table scrolls instead). */
+[aria-labelledby="sources"] tbody td:last-child {
+  text-align: left;
+  white-space: normal;
+}
+
+[aria-labelledby="sources"] .error {
+  min-width: 16rem;
+}
+
 tbody td:last-child a + a {
   margin-left: 1rem;
 }

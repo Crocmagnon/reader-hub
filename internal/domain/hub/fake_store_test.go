@@ -40,6 +40,7 @@ type fakeData struct {
 	cursors   map[cursorKey]fakeCursor
 	sessions  map[string]fakeSession // by token hash
 	spines    map[reading.FileVersion]reading.Spine
+	polls     map[cursorKey]PollStatus
 	writes    int // committed calls to the poller's write methods
 }
 
@@ -88,6 +89,7 @@ func newFakeStore() *fakeStore {
 		cursors:   map[cursorKey]fakeCursor{},
 		sessions:  map[string]fakeSession{},
 		spines:    map[reading.FileVersion]reading.Spine{},
+		polls:     map[cursorKey]PollStatus{},
 	}}
 }
 
@@ -107,6 +109,7 @@ func (d *fakeData) clone() *fakeData {
 	c.cursors = maps.Clone(d.cursors)
 	c.sessions = maps.Clone(d.sessions)
 	c.spines = maps.Clone(d.spines)
+	c.polls = maps.Clone(d.polls)
 	return &c
 }
 
@@ -489,4 +492,31 @@ func (f *fakeStore) DeleteSession(_ context.Context, tokenHash string) error {
 func (f *fakeStore) DeleteExpiredSessions(_ context.Context, now time.Time) error {
 	maps.DeleteFunc(f.data.sessions, func(_ string, s fakeSession) bool { return !s.expires.After(now) })
 	return nil
+}
+
+// The poll status is not counted in writes: every cycle rewrites it by design.
+func (f *fakeStore) PutPollSuccess(_ context.Context, user reading.UserID, source string, t time.Time) error {
+	f.data.polls[cursorKey{user, source}] = PollStatus{Source: source, LastSuccess: t}
+	return nil
+}
+
+func (f *fakeStore) PutPollError(_ context.Context, user reading.UserID, source string, t time.Time, msg string) error {
+	st := f.data.polls[cursorKey{user, source}]
+	st.Source, st.Error = source, msg
+	if st.ErrorSince.IsZero() {
+		st.ErrorSince = t
+	}
+	f.data.polls[cursorKey{user, source}] = st
+	return nil
+}
+
+func (f *fakeStore) PollStatuses(_ context.Context, user reading.UserID) ([]PollStatus, error) {
+	var out []PollStatus
+	for k, st := range f.data.polls {
+		if k.user == user {
+			out = append(out, st)
+		}
+	}
+	slices.SortFunc(out, func(a, b PollStatus) int { return cmp.Compare(a.Source, b.Source) })
+	return out, nil
 }

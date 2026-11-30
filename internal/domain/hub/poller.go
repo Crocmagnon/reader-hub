@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,27 +33,55 @@ type PollerStore interface {
 	Outbox
 	Cursors
 	Spines
+	PollStatuses
 }
 
 // PollerTx runs fn in a transaction: if fn fails, nothing it wrote is kept.
 type PollerTx func(ctx context.Context, fn func(PollerStore) error) error
 
+// MaxPollErrorLen is the length, in runes, a poll error is cut to when recorded.
+const MaxPollErrorLen = 150
+
 // Poller mirrors sources into the store and pushes the reading state back.
 type Poller struct {
 	tx    PollerTx
 	files Files
+	now   func() time.Time
 	// ConfirmDeletions lets a full comparison delete past the mass-deletion guard.
 	ConfirmDeletions bool
 }
 
 func NewPoller(tx PollerTx, files Files) *Poller {
-	return &Poller{tx: tx, files: files}
+	return &Poller{tx: tx, files: files, now: time.Now}
 }
 
 // Cycle polls src for the user's changes, then pushes the queued states. Calls
 // to src never happen inside a transaction. It returns the first error, after
-// doing everything that did not depend on it.
+// doing everything that did not depend on it, and records the outcome.
 func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) error {
+	err := p.cycle(ctx, user, src)
+	// One row rewritten per source and cycle, even when nothing changed: the
+	// price of showing the last poll in the web UI.
+	ctx, now := context.WithoutCancel(ctx), p.now()
+	statusErr := p.tx(ctx, func(tx PollerStore) error {
+		if err != nil {
+			return tx.PutPollError(ctx, user, src.Name(), now, truncate(err.Error(), MaxPollErrorLen))
+		}
+		return tx.PutPollSuccess(ctx, user, src.Name(), now)
+	})
+	return cmp.Or(err, statusErr)
+}
+
+// truncate cuts s to n runes, the last one an ellipsis.
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
+func (p *Poller) cycle(ctx context.Context, user reading.UserID, src Source) error {
 	var cursor time.Time
 	var retry []string
 	err := p.tx(ctx, func(tx PollerStore) (err error) {
