@@ -19,7 +19,15 @@
 </html>
 {{end}}
 {{/* A collection's filters and sort, for the home page and its preview. */}}
-{{define "labels"}}{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}{{with .ExcludedLabels}} sauf {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}{{end}}{{end}}
+{{define "labels"}}{{or (join .Labels) "toutes"}}{{with .ExcludedLabels}} sauf {{join .}}{{end}}{{end}}
+{{define "repeat"}}{{if eq . "label"}}étiquette{{else if eq . "author"}}auteur{{else}}série{{end}}{{end}}
+{{/* The filter rows of a collection's or a group template's summary list. */}}
+{{define "summary"}}<div><dt>Sources</dt><dd>{{join .Sources}}</dd></div>
+<div><dt>Étiquettes</dt><dd>{{template "labels" .}}</dd></div>
+<div><dt>Auteurs</dt><dd>{{or (join .Authors) "tous"}}</dd></div>
+<div><dt>Séries</dt><dd>{{or (join .Series) "toutes"}}</dd></div>
+<div><dt>Statut</dt><dd>{{template "status" .}}</dd></div>
+<div><dt>Tri</dt><dd>{{template "sort" .}}</dd></div>{{end}}
 {{define "status"}}{{if .Status}}Pas encore lues{{else}}Toutes{{end}}{{end}}
 {{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else if eq $k.Field "author"}}Auteur{{else if eq $k.Field "series"}}Série{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
 {{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
@@ -82,13 +90,15 @@
 {{with .Errors.max}}<span class="error" id="max-error">{{.}}</span>{{end}}
 </p>{{end}}
 {{/* A collection preview's document count and documents, in rank order. */}}
+{{define "members"}}<p>{{template "count" .}}</p>
+{{template "documents" .}}{{end}}
 {{define "count"}}{{len .Documents}} document{{if gt (len .Documents) 1}}s{{end}}{{if and .Library.Max (gt .Matching .Library.Max)}}, limité à {{.Library.Max}} sur {{.Matching}} (les documents en cours restent au-delà){{end}}{{end}}
 {{define "documents"}}{{if .Documents}}
 <ol class="preview">
 {{range .Documents}}
 <li>
 <span class="doc-title">{{or .Doc.Title "Sans titre"}}</span>
-{{if or .Doc.Authors .Doc.Site}}<span class="doc-by">{{range $i, $a := .Doc.Authors}}{{if $i}}, {{end}}{{$a}}{{end}}{{if and .Doc.Authors .Doc.Site}} · {{end}}{{.Doc.Site}}</span>{{end}}
+{{if or .Doc.Authors .Doc.Site}}<span class="doc-by">{{join .Doc.Authors}}{{if and .Doc.Authors .Doc.Site}} · {{end}}{{.Doc.Site}}</span>{{end}}
 <span class="doc-meta">{{$st := .State.Status.String}}<span class="status status-{{$st}}">{{if eq $st "read"}}Lu{{else if eq $st "reading"}}En cours{{if .HasProgress}} · {{percent .Progress}}{{end}}{{else}}Non lu{{end}}</span> · {{.Doc.Source}} · <span class="nowrap">ajouté le {{date .Doc.AddedAt "—"}}</span></span>
 {{with .Doc.Labels}}<ul class="labels" aria-label="Étiquettes">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </li>
