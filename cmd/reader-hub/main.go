@@ -47,6 +47,7 @@ const sourceTimeout = 30 * time.Second
 var log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 func main() {
+	slog.SetDefault(log) // the domain logs through the default logger
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
