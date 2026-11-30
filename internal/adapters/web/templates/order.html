@@ -1,0 +1,22 @@
+{{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
+{{define "content"}}
+<h1>Ordre d'affichage</h1>
+<p>Les liseuses affichent les groupes et les collections dans cet ordre. Dans un groupe, les collections générées suivent, par ordre alphabétique.</p>
+{{template "tree" .}}
+<p><a href="/web/">Retour à l'accueil</a></p>
+{{end}}
+{{define "tree"}}<ol id="order" class="order">
+{{range .Rows}}<li>{{template "row" .}}
+{{if eq .Kind "groups"}}<ol>
+{{range .Collections}}<li>{{template "row" .}}</li>
+{{end}}{{range .Generated}}<li class="generated">{{.Name}}</li>
+{{end}}</ol>
+{{end}}</li>
+{{end}}</ol>
+{{end}}
+{{/* An item's name and its move buttons, each only when the move is possible. */}}
+{{define "row"}}<div class="order-row"><span>{{.Name}}</span>
+{{if or .Up .Down}}<form method="post" action="/web/{{.Kind}}/{{.ID}}/move" hx-post="/web/{{.Kind}}/{{.ID}}/move" hx-target="#order" hx-swap="outerHTML">
+{{if .Up}}<button name="dir" value="up" id="up-{{.Kind}}-{{.ID}}" aria-label="Monter « {{.Name}} »">↑</button>{{end}}
+{{if .Down}}<button name="dir" value="down" id="down-{{.Kind}}-{{.ID}}" aria-label="Descendre « {{.Name}} »">↓</button>{{end}}
+</form>{{end}}</div>{{end}}

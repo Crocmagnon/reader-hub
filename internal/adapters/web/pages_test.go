@@ -81,7 +81,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 	for _, path := range []string{
 		"/web/", "/web/devices/new", "/web/devices/d1/revoke",
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
-		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete",
+		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete", "/web/order",
 	} {
 		wantRedirect(t, h.get(path), http.StatusSeeOther, "/web/login")
 		wantRedirect(t, h.do(http.MethodHead, path), http.StatusSeeOther, "/web/login")
@@ -90,6 +90,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 		"/web/devices", "/web/devices/d1/revoke",
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
 		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete",
+		"/web/libraries/l1/move", "/web/groups/g1/move",
 	} {
 		r := h.post(path, libForm("x"))
 		wantStatus(t, r, http.StatusUnauthorized)
@@ -922,4 +923,100 @@ func TestWeb_StatusCheckboxes(t *testing.T) {
 	for _, want := range []string{"<td>en cours</td>", "<td>toutes</td>", "<td>pas encore lues</td>", "<td>non lus, lus</td>"} {
 		wantBody(t, home, want)
 	}
+}
+
+// orderFixture gives alice, in display order: the lone collection A, the group
+// G (repeating by label, hand-made notes, generated go), the lone collection B.
+func orderFixture(t *testing.T) *harness {
+	t.Helper()
+	h := loggedIn(t)
+	h.putDocs(hub.Document{ID: "d1", Title: "Premier", Labels: []string{"go"}})
+	h.putGroups("alice", hub.Group{ID: "G", Name: "Veille", Position: 1, Repeat: &hub.Repeat{By: hub.RepeatLabel,
+		Template: hub.Library{Status: hub.AllStatuses, Sources: []string{"src"}, Labels: []string{"go"}}}})
+	h.putLibraries("alice",
+		hub.Library{Status: hub.AllStatuses, ID: "A", Name: "Aube", Sources: []string{"src"}, Position: 0},
+		hub.Library{Status: hub.AllStatuses, ID: "notes", Name: "Notes", Sources: []string{"src"}, Group: "G", Position: 0},
+		hub.Library{Status: hub.AllStatuses, ID: "B", Name: "Bise", Sources: []string{"src"}, Position: 2})
+	return h
+}
+
+func TestWeb_OrderPage(t *testing.T) {
+	h := orderFixture(t)
+	r := h.get("/web/order")
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, `<script src="/web/static/htmx.min.js?v=`, `id="up-groups-G"`, `id="down-groups-G"`,
+		`id="down-libraries-A"`, `id="up-libraries-B"`, `<li class="generated">go</li>`,
+		`action="/web/groups/G/move"`, `hx-post="/web/groups/G/move"`, `hx-target="#order"`, `href="/web/"`)
+	wantOrder(t, r.body, `<ol id="order"`, "Aube", "Veille", "Notes", ">go<", "Bise")
+	for _, absent := range []string{`id="up-libraries-A"`, `id="down-libraries-B"`, `id="up-libraries-notes"`, `id="down-libraries-notes"`, "G%3Ago", "G:go"} {
+		if strings.Contains(r.body, absent) {
+			t.Errorf("body has %q:\n%s", absent, r.body)
+		}
+	}
+	wantBody(t, h.get("/web/"), `href="/web/order"`)
+}
+
+// topOrder returns alice's top-level IDs in display order.
+func (h *harness) topOrder() []string {
+	h.t.Helper()
+	top := map[int]string{}
+	for _, g := range h.groups("alice") {
+		top[g.Position] = string(g.ID)
+	}
+	for _, l := range h.libraries("alice") {
+		if l.Group == "" {
+			top[l.Position] = string(l.ID)
+		}
+	}
+	var ids []string
+	for i := range len(top) {
+		ids = append(ids, top[i])
+	}
+	return ids
+}
+
+func TestWeb_MoveWithoutJS(t *testing.T) {
+	h := orderFixture(t)
+	wantRedirect(t, h.post("/web/groups/G/move", url.Values{"dir": {"up"}}), http.StatusSeeOther, "/web/order")
+	if got := h.topOrder(); !slices.Equal(got, []string{"G", "A", "B"}) {
+		t.Errorf("top order = %v", got)
+	}
+	wantRedirect(t, h.post("/web/libraries/A/move", url.Values{"dir": {"down"}}), http.StatusSeeOther, "/web/order")
+	if got := h.topOrder(); !slices.Equal(got, []string{"G", "B", "A"}) {
+		t.Errorf("top order = %v", got)
+	}
+}
+
+func wantFragment(t *testing.T, r result) {
+	t.Helper()
+	wantStatus(t, r, http.StatusOK)
+	if !strings.HasPrefix(r.body, `<ol id="order"`) || strings.Contains(r.body, "<html") {
+		t.Errorf("not the order fragment:\n%s", r.body)
+	}
+}
+
+func TestWeb_MoveWithHtmx(t *testing.T) {
+	h := orderFixture(t)
+	r := h.post("/web/groups/G/move", url.Values{"dir": {"up"}}, "HX-Request", "true")
+	wantFragment(t, r)
+	wantOrder(t, r.body, "Veille", "Aube", "Bise")
+	if got := h.topOrder(); !slices.Equal(got, []string{"G", "A", "B"}) {
+		t.Errorf("top order = %v", got)
+	}
+}
+
+func TestWeb_MoveErrors(t *testing.T) {
+	h := orderFixture(t)
+	h.putLibraries("bob", hub.Library{Status: hub.AllStatuses, ID: "boblib", Name: "Bob", Sources: []string{"src"}})
+	up := url.Values{"dir": {"up"}}
+	wantStatus(t, h.post("/web/groups/G/move", url.Values{"dir": {"sideways"}}), http.StatusBadRequest)
+	wantStatus(t, h.post("/web/groups/G/move", nil), http.StatusBadRequest)
+	wantStatus(t, h.post("/web/libraries/G%3Ago/move", up), http.StatusNotFound)
+	wantStatus(t, h.post("/web/libraries/boblib/move", up), http.StatusNotFound)
+	wantStatus(t, h.post("/web/groups/nope/move", up), http.StatusNotFound)
+	wantStatus(t, h.post("/web/groups/G/move", up, "Sec-Fetch-Site", "cross-site"), http.StatusForbidden)
+	if got := h.topOrder(); !slices.Equal(got, []string{"A", "G", "B"}) {
+		t.Errorf("top order changed: %v", got)
+	}
+	wantFragment(t, h.post("/web/libraries/gone/move", up, "HX-Request", "true"))
 }
