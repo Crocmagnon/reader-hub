@@ -101,30 +101,58 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 // BookOrbit's offsets, so the listing fails rather than miss a book.
 func (c *Client) Changes(ctx context.Context, _ time.Time) ([]hub.Change, error) {
 	c.cards = nil
-	cards := map[string]card{}
-	var out []hub.Change
+	cards, order, pages, err := c.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A deletion and an addition while paging keep the total and the count, yet
+	// skip a book: a second listing must give the same books.
+	// ponytail: doubles the listing requests on catalogues over one page (200
+	// books); a cheaper check when that costs too much.
+	if pages > 1 {
+		again, _, _, err := c.list(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Equal(slices.Sorted(maps.Keys(cards)), slices.Sorted(maps.Keys(again))) {
+			return nil, errors.New("bookorbit: catalogue changed while listing (a second listing gave other books)")
+		}
+	}
+	out := make([]hub.Change, len(order))
+	for i, id := range order {
+		out[i] = hub.Change{ID: id}
+	}
+	c.cards = cards
+	return out, nil
+}
+
+// list pages through the catalogue once; order is the listing order. It fails
+// when any page's total differs from page 0's, or the books collected from it.
+func (c *Client) list(ctx context.Context) (cards map[string]card, order []string, pages int, err error) {
+	cards = map[string]card{}
 	total := -1
-	for page := 0; ; page++ {
+	for {
 		body := map[string]any{
 			"sort":       []map[string]string{{"field": "addedAt", "dir": "asc"}},
-			"pagination": map[string]int{"page": page, "size": pageSize},
+			"pagination": map[string]int{"page": pages, "size": pageSize},
 		}
+		pages++
 		var r struct {
 			Items []card `json:"items"`
 			Total int    `json:"total"`
 		}
 		if err := c.do(ctx, http.MethodPost, "/books/query", body, &r); err != nil {
-			return nil, err
+			return nil, nil, 0, err
 		}
 		if total == -1 {
 			total = r.Total
 		} else if r.Total != total {
-			return nil, fmt.Errorf("bookorbit: catalogue changed while listing (%d books reported, then %d)", total, r.Total)
+			return nil, nil, 0, fmt.Errorf("bookorbit: catalogue changed while listing (%d books reported, then %d)", total, r.Total)
 		}
 		for _, b := range r.Items {
 			id := strconv.FormatInt(b.ID, 10)
 			if _, seen := cards[id]; !seen {
-				out = append(out, hub.Change{ID: id})
+				order = append(order, id)
 			}
 			cards[id] = b
 		}
@@ -133,10 +161,9 @@ func (c *Client) Changes(ctx context.Context, _ time.Time) ([]hub.Change, error)
 		}
 	}
 	if len(cards) != total {
-		return nil, fmt.Errorf("bookorbit: catalogue changed while listing (%d books listed, %d reported)", len(cards), total)
+		return nil, nil, 0, fmt.Errorf("bookorbit: catalogue changed while listing (%d books listed, %d reported)", len(cards), total)
 	}
-	c.cards = cards
-	return out, nil
+	return cards, order, pages, nil
 }
 
 func (c *Client) card(id string) (card, error) {

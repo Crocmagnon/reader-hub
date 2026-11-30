@@ -157,7 +157,8 @@ func TestClient_ListsWholeCatalogue(t *testing.T) {
 	f.books[2]["language"] = nil
 	f.books[2]["tags"] = []string{}
 	ch := list(t, c)
-	if !slices.Equal(f.reqs, []string{"query page=0 size=2", "query page=1 size=2", "query page=2 size=2"}) {
+	pages := []string{"query page=0 size=2", "query page=1 size=2", "query page=2 size=2"}
+	if !slices.Equal(f.reqs, append(pages, pages...)) { // a stable catalogue of several pages, listed twice
 		t.Errorf("requests %q", f.reqs)
 	}
 	var ids []string
@@ -208,6 +209,26 @@ func TestClient_ListingShiftedByDeletion(t *testing.T) {
 	}
 	if _, err := c.Changes(t.Context(), time.Time{}); err == nil {
 		t.Fatal("addition: no error")
+	}
+}
+
+func TestClient_ListingShiftedByDeletionAndAddition(t *testing.T) {
+	setPageSize(t, 2)
+	// Book 2 deleted after page 0 and book 6 added: every total is 5 and 5 books
+	// are collected, but book 3 is skipped.
+	f, c := newFake(t, book(1, "epub"), book(2, "epub"), book(3, "epub"), book(4, "epub"), book(5, "epub"))
+	done := false
+	f.afterPage = func(page int) {
+		if page == 0 && !done {
+			done = true
+			f.books = append(slices.Delete(f.books, 1, 2), book(6, "epub"))
+		}
+	}
+	if _, err := c.Changes(t.Context(), time.Time{}); err == nil || !strings.Contains(err.Error(), "catalogue changed while listing") {
+		t.Fatalf("no listing error: %v", err)
+	}
+	if _, err := c.IDs(t.Context()); err == nil {
+		t.Error("IDs after a failed listing")
 	}
 }
 
