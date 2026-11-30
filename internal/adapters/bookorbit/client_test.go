@@ -33,14 +33,15 @@ func book(n int64, format string) map[string]any {
 // fakeBO serves the BookOrbit routes the client uses. Progress is stored as a
 // PostgreSQL real (float32) and served as float64(float32(x)).
 type fakeBO struct {
-	t         *testing.T
-	books     []map[string]any
-	progress  map[int64]float32 // by book
-	status    map[int64]string  // manual status by book
-	reqs      []string          // "METHOD path body"
-	afterPage func(page int)
-	fail      map[string]int // "METHOD path" → status code
-	result    string         // the PUT's result status; "" is saved
+	t          *testing.T
+	books      []map[string]any
+	progress   map[int64]float32 // by book
+	status     map[int64]string  // manual status by book
+	reqs       []string          // "METHOD path body"
+	afterPage  func(page int)
+	fail       map[string]int // "METHOD path" → status code
+	result     string         // the PUT's result status; "" is saved
+	ignorePage bool           // serve page 0 whatever the page asked
 }
 
 func newFake(t *testing.T, books ...map[string]any) (*fakeBO, *Client) {
@@ -62,6 +63,7 @@ func (f *fakeBO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if code := f.fail[route]; code != 0 {
 		w.WriteHeader(code)
+		_, _ = fmt.Fprintf(w, `{"message":"failed with %d"}`, code)
 		return
 	}
 	switch {
@@ -114,6 +116,9 @@ func (f *fakeBO) query(w http.ResponseWriter, body []byte) {
 	}
 	f.reqs = append(f.reqs, fmt.Sprintf("query page=%d size=%d", b.Pagination.Page, b.Pagination.Size))
 	p, s := b.Pagination.Page, b.Pagination.Size
+	if f.ignorePage {
+		p = 0
+	}
 	items := []map[string]any{}
 	for _, bk := range f.books[min(p*s, len(f.books)):min(p*s+s, len(f.books))] {
 		c := map[string]any{}
@@ -229,6 +234,41 @@ func TestClient_ListingShiftedByDeletionAndAddition(t *testing.T) {
 	}
 	if _, err := c.IDs(t.Context()); err == nil {
 		t.Error("IDs after a failed listing")
+	}
+}
+
+func TestClient_ListingServerIgnoresPage(t *testing.T) {
+	setPageSize(t, 2)
+	f, c := newFake(t, book(1, "epub"), book(2, "epub"), book(3, "epub"), book(4, "epub"), book(5, "epub"))
+	f.ignorePage = true
+	if _, err := c.Changes(t.Context(), time.Time{}); err == nil || !strings.Contains(err.Error(), "(2 books listed, 5 reported)") {
+		t.Fatalf("error %v", err)
+	}
+	if !slices.Equal(f.reqs, []string{"query page=0 size=2", "query page=1 size=2", "query page=2 size=2"}) {
+		t.Errorf("requests %q", f.reqs)
+	}
+}
+
+func TestClient_ListingExactPages(t *testing.T) {
+	setPageSize(t, 2)
+	// The total bounds the pages: no empty page after the last full one.
+	f, c := newFake(t, book(1, "epub"), book(2, "epub"), book(3, "epub"), book(4, "epub"))
+	if got := list(t, c); len(got) != 4 {
+		t.Fatalf("changes %+v", got)
+	}
+	pages := []string{"query page=0 size=2", "query page=1 size=2"}
+	if !slices.Equal(f.reqs, append(pages, pages...)) {
+		t.Errorf("requests %q", f.reqs)
+	}
+}
+
+func TestClient_ErrorBody(t *testing.T) {
+	f, c := newFake(t, book(7, "epub"))
+	list(t, c)
+	f.fail["PATCH /api/v1/books/7/status"] = http.StatusForbidden
+	err := c.Push(t.Context(), "7", "p=10.0", "read")
+	if err == nil || !strings.Contains(err.Error(), `status 403: {"message":"failed with 403"}`) {
+		t.Errorf("error %v", err)
 	}
 }
 

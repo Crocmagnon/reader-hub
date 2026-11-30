@@ -71,11 +71,12 @@ func (c *Client) send(ctx context.Context, method, path string, body any) (*http
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		_ = resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode == http.StatusUnauthorized {
 			return nil, errUnauthorized
 		}
-		return nil, fmt.Errorf("bookorbit %s %s: status %d", method, path, resp.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 200)) // e.g. a 403 API_KEY_READ_ONLY
+		return nil, fmt.Errorf("bookorbit %s %s: status %d: %s", method, path, resp.StatusCode, msg)
 	}
 	return resp, nil
 }
@@ -156,7 +157,9 @@ func (c *Client) list(ctx context.Context) (cards map[string]card, order []strin
 			}
 			cards[id] = b
 		}
-		if len(r.Items) < pageSize {
+		// The total bounds the pages too: a server ignoring the page cannot loop
+		// forever (the count check below then fails).
+		if len(r.Items) < pageSize || pages*pageSize >= total {
 			break
 		}
 	}
