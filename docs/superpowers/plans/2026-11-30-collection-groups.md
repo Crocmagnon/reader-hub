@@ -4,7 +4,7 @@
 
 **Goal:** Collections gain author and series filters and sort keys, documents gain a series (from BookOrbit), and collections can be gathered into groups, some of which generate one collection per label, author or series. The generated collections are computed when they are listed and never stored. The Kobo shows each group as one directory in its top bar, with the group's collections in a second row.
 
-**Architecture:** One pure domain function, `hub.Expand(libs, groups, docs, states) []Library`, turns the stored groups and documents into ordinary collections, called by `buildManifest`. The device manifest, the web home page counts and the group preview all go through `buildManifest`, so nothing else learns about generated collections. SQLite migration v6 adds the `library_groups` table and a few columns. The protocol only adds fields: `group` on a library, `groups` on the manifest, `series` and `series_index` on a document. reader-kobo nests a grouped collection's virtual directory under its group's directory.
+**Architecture:** One pure domain function, `hub.Expand(libs, groups, docs, states) []Library`, turns the stored groups and documents into ordinary collections, called by `buildManifest` (the device manifest and the web home page counts) and by the group preview. Nothing else learns about generated collections. SQLite migration v6 adds the `library_groups` table and a few columns. The protocol only adds fields: `group` on a library, `groups` on the manifest, `series` and `series_index` on a document. reader-kobo nests a grouped collection's virtual directory under its group's directory.
 
 **Tech Stack:** Go 1.27, `modernc.org/sqlite`, `html/template` (no new dependency); Rust (reader-kobo, Plato fork, `serde`, `unicode-normalization` already present); NixOS module in `Crocmagnon/nixos-config`.
 
@@ -200,7 +200,7 @@
 **Interfaces:**
 - Consumes: Task 1.
 - Produces (reused by Task 8's group form):
-  - `{{define "filters"}}` in `layout.html`, next to `labels`, `status` and `sort`, since each page is parsed with `layout.html` and its own file only. It holds sources, labels, excluded labels, **« Auteurs »** and **« Séries »** (comma-separated, read with `splitLabels`, « vide = tous » / « vide = toutes »), status, the sort keys (options gain `author` « Auteur » and `series` « Série ») and the maximum. `library_form.html` uses it.
+  - `{{define "filters"}}` in `layout.html`, next to `labels`, `status` and `sort`, since each page is parsed with `layout.html` and its own file only. `{{define "sortfield"}}` (the sort `<option>`s, today at the top of `library_form.html`) moves there too, since `filters` calls it. It holds sources, labels, excluded labels, **« Auteurs »** and **« Séries »** (comma-separated, read with `splitLabels`, « vide = tous » / « vide = toutes »), status, the sort keys (options gain `author` « Auteur » and `series` « Série ») and the maximum. `library_form.html` uses it.
   - Go side: `type filterForm struct` (those fields and their errors), `filtersFromLibrary(lib hub.Library, configured []string) filterForm`, and `parseFilters(r *http.Request, configured []string) (hub.Library, filterForm, bool)`. `libraryForm` embeds `filterForm`. One parser and one template for both forms.
   - `{{define "sort"}}` names every field: `title` Titre, `added` Date d'ajout, `author` Auteur, `series` Série. Today everything that is not `title` shows as « Date d'ajout ». The preview summary (`library_preview.html`) gains « Auteurs » and « Séries » lines (`tous` / `toutes` when empty).
 
