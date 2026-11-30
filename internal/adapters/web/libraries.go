@@ -49,13 +49,13 @@ type sourceOption struct {
 
 type libraryForm struct {
 	page
-	ID                                      hub.LibraryID // empty for a new one
-	Name, Labels, Status, Sort1, Sort2, Max string
-	Sort1Desc, Sort2Desc                    bool
-	Sources                                 []sourceOption
-	Errors                                  map[string]string // by field
-	FormError                               string
-	Other                                   hub.LibraryID // the collection FormError is about
+	ID                                                      hub.LibraryID // empty for a new one
+	Name, Labels, ExcludedLabels, Status, Sort1, Sort2, Max string
+	Sort1Desc, Sort2Desc                                    bool
+	Sources                                                 []sourceOption
+	Errors                                                  map[string]string // by field
+	FormError                                               string
+	Other                                                   hub.LibraryID // the collection FormError is about
 }
 
 // sourceOptions lists the configured sources, then the checked ones no longer configured.
@@ -74,7 +74,8 @@ func sourceOptions(configured, checked []string) []sourceOption {
 
 func formFromLibrary(lib hub.Library, configured []string) libraryForm {
 	f := libraryForm{ID: lib.ID, Name: lib.Name, Labels: strings.Join(lib.Labels, ", "),
-		Status: "any", Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
+		ExcludedLabels: strings.Join(lib.ExcludedLabels, ", "),
+		Status:         "any", Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
 	if lib.Status == hub.NotRead {
 		f.Status = "not_read"
 	}
@@ -93,16 +94,13 @@ func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub
 	_ = r.ParseForm() // a malformed body leaves the fields empty: the domain rejects them
 	sources := r.PostForm["sources"]
 	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), Labels: r.PostFormValue("labels"),
-		Status: r.PostFormValue("status"), Max: strings.TrimSpace(r.PostFormValue("max")),
+		ExcludedLabels: r.PostFormValue("excluded_labels"),
+		Status:         r.PostFormValue("status"), Max: strings.TrimSpace(r.PostFormValue("max")),
 		Sort1: r.PostFormValue("sort1_field"), Sort1Desc: r.PostFormValue("sort1_desc") != "",
 		Sort2: r.PostFormValue("sort2_field"), Sort2Desc: r.PostFormValue("sort2_desc") != "",
 		Sources: sourceOptions(configured, sources), Errors: map[string]string{}}
 	lib := hub.Library{ID: f.ID, Name: f.Name, Sources: sources}
-	for l := range strings.SplitSeq(f.Labels, ",") {
-		if l = strings.TrimSpace(l); l != "" {
-			lib.Labels = append(lib.Labels, l)
-		}
-	}
+	lib.Labels, lib.ExcludedLabels = splitLabels(f.Labels), splitLabels(f.ExcludedLabels)
 	switch f.Status {
 	case "any":
 		lib.Status = hub.Any
@@ -256,4 +254,15 @@ func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, use
 		s.log.Info("library deleted", "user", user, "library", lib.ID, "name", lib.Name)
 		http.Redirect(w, r, "/web/", http.StatusSeeOther)
 	}
+}
+
+// splitLabels parses a comma-separated list: trimmed, empties dropped.
+func splitLabels(s string) []string {
+	var out []string
+	for l := range strings.SplitSeq(s, ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }

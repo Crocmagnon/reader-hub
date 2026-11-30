@@ -200,6 +200,7 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 
 	form := libForm("Tech")
 	form.Set("labels", " tech, ,news ")
+	form.Set("excluded_labels", " hors-liseuse , ")
 	form.Set("status", "not_read")
 	form.Set("sort1_field", "title")
 	form.Set("sort2_field", "added")
@@ -211,18 +212,18 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 		t.Fatalf("libraries = %+v", libs)
 	}
 	lib := libs[0]
-	want := hub.Library{ID: lib.ID, Name: "Tech", Sources: []string{"src"}, Labels: []string{"tech", "news"},
+	want := hub.Library{ID: lib.ID, Name: "Tech", Sources: []string{"src"}, Labels: []string{"tech", "news"}, ExcludedLabels: []string{"hors-liseuse"},
 		Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortTitle}, {Field: hub.SortAdded, Desc: true}}, Max: 5}
-	if lib.Name != want.Name || !slices.Equal(lib.Labels, want.Labels) || !slices.Equal(lib.Sources, want.Sources) ||
+	if lib.Name != want.Name || !slices.Equal(lib.Labels, want.Labels) || !slices.Equal(lib.ExcludedLabels, want.ExcludedLabels) || !slices.Equal(lib.Sources, want.Sources) ||
 		lib.Status != want.Status || !slices.Equal(lib.Sort, want.Sort) || lib.Max != want.Max {
 		t.Errorf("library = %+v; want %+v", lib, want)
 	}
 	home := h.get("/web/")
-	wantBody(t, home, "Tech", "1 document<", "/web/libraries/"+string(lib.ID))
+	wantBody(t, home, "Tech", "sauf hors-liseuse", "1 document<", "/web/libraries/"+string(lib.ID))
 
 	edit := h.get("/web/libraries/" + string(lib.ID))
 	wantStatus(t, edit, http.StatusOK)
-	wantBody(t, edit, `value="tech, news"`, `value="5"`)
+	wantBody(t, edit, `value="tech, news"`, `value="hors-liseuse"`, `value="5"`)
 	form.Set("name", "Technique")
 	wantRedirect(t, h.post("/web/libraries/"+string(lib.ID), form), http.StatusSeeOther, "/web/")
 	if libs := h.libraries("alice"); len(libs) != 1 || libs[0].ID != lib.ID || libs[0].Name != "Technique" {

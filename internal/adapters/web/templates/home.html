@@ -32,7 +32,7 @@
 <tr>
 <td>{{.Name}}</td>
 <td>{{range $i, $s := .Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</td>
-<td>{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}</td>
+<td>{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}{{with .ExcludedLabels}} sauf {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}{{end}}</td>
 <td>{{if .Status}}Pas encore lues{{else}}Toutes{{end}}</td>
 <td>{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}</td>
 <td>{{if .Max}}{{.Max}}{{else}}sans limite{{end}}</td>

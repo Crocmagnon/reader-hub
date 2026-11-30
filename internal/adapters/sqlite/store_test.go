@@ -435,7 +435,7 @@ func TestStore_MigratesV1(t *testing.T) {
 		if !get(s.LibrariesSeeded(t.Context(), "a")).must(t) {
 			t.Fatal("existing user not marked seeded")
 		}
-		want := []hub.Library{{ID: "l", Name: "L", Sources: []string{"readeck"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
+		want := []hub.Library{{ID: "l", Name: "L", Sources: []string{"readeck"}, Labels: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}}}
 		if got := get(s.Libraries(t.Context(), "a")).must(t); !reflect.DeepEqual(got, want) {
 			t.Fatalf("libraries: got %+v, want %+v", got, want)
 		}
@@ -475,7 +475,7 @@ func TestStore_RefusesInvalidSchema(t *testing.T) {
 
 func TestStore_LibraryMaxRoundTrip(t *testing.T) {
 	s := newStore(t)
-	libs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Max: 50}}
+	libs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, ExcludedLabels: []string{"hors-liseuse"}, Max: 50}}
 	if err := s.PutLibraries(t.Context(), "a", libs); err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +537,7 @@ func TestStore_MigratesV2(t *testing.T) {
 		if err := s.db.QueryRow("SELECT version FROM schema_version").Scan(&v); err != nil || v != 4 {
 			t.Fatalf("schema_version = %d, %v", v, err)
 		}
-		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
+		wantLibs := []hub.Library{{ID: "flux", Name: "Flux", Sources: []string{"miniflux"}, Labels: []string{}, ExcludedLabels: []string{}, Status: hub.NotRead, Sort: []hub.SortKey{}, Max: 50}}
 		if got := get(s.Libraries(ctx, "a")).must(t); !reflect.DeepEqual(got, wantLibs) {
 			t.Fatalf("libraries: got %+v, want %+v", got, wantLibs)
 		}
@@ -701,6 +701,7 @@ func TestStore_MigratesV3(t *testing.T) {
 	}
 	for _, q := range []string{schema, migrations[0], migrations[1], `UPDATE schema_version SET version = 3`,
 		`INSERT INTO users (id) VALUES ('a');
+		INSERT INTO libraries (user_id, id, position, name, sources, labels, status, sort, max_count) VALUES ('a', 'l', 0, 'L', '["readeck"]', '[]', 0, '[]', 0);
 		INSERT INTO documents (id, user_id, source, upstream_id, title, site, lang, description, authors, labels, added_at, file, file_size, deleted)
 		VALUES ('d', 'a', 'readeck', 'up', 'T', '', '', '', '[]', '[]', '2026-11-29T10:00:00Z', 'f1', 42, 0)`,
 	} {
@@ -725,6 +726,9 @@ func TestStore_MigratesV3(t *testing.T) {
 		got, ok, err := s.Document(t.Context(), "a", "d")
 		if err != nil || !ok || !reflect.DeepEqual(got, want) {
 			t.Fatalf("document: got %+v %v %v, want %+v", got, ok, err, want)
+		}
+		if libs := get(s.Libraries(t.Context(), "a")).must(t); len(libs) != 1 || len(libs[0].ExcludedLabels) != 0 {
+			t.Fatalf("libraries: %+v", libs)
 		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)

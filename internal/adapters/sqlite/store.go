@@ -40,7 +40,8 @@ var migrations = []string{
 	    hash     TEXT NOT NULL,
 	    text_len INTEGER NOT NULL,
 	    PRIMARY KEY (version, idx)
-	);`,
+	);
+	ALTER TABLE libraries ADD COLUMN excluded_labels TEXT NOT NULL DEFAULT '[]';`,
 }
 
 // Several processes write the database: transactions take the write lock when
@@ -167,7 +168,7 @@ func (s *Store) PutUser(ctx context.Context, user reading.UserID, oidcSubject st
 }
 
 func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Library, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT id, name, sources, labels, status, sort, max_count
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, sources, labels, excluded_labels, status, sort, max_count
 		FROM libraries WHERE user_id = ? ORDER BY position`, user)
 	if err != nil {
 		return nil, err
@@ -176,12 +177,12 @@ func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Libra
 	var out []hub.Library
 	for rows.Next() {
 		var l hub.Library
-		var sources, labels, sort string
-		if err := rows.Scan(&l.ID, &l.Name, &sources, &labels, &l.Status, &sort, &l.Max); err != nil {
+		var sources, labels, excluded, sort string
+		if err := rows.Scan(&l.ID, &l.Name, &sources, &labels, &excluded, &l.Status, &sort, &l.Max); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(sources), &l.Sources),
-			json.Unmarshal([]byte(labels), &l.Labels), json.Unmarshal([]byte(sort), &l.Sort)); err != nil {
+			json.Unmarshal([]byte(labels), &l.Labels), json.Unmarshal([]byte(excluded), &l.ExcludedLabels), json.Unmarshal([]byte(sort), &l.Sort)); err != nil {
 			return nil, fmt.Errorf("library %s: %w", l.ID, err)
 		}
 		out = append(out, l)
@@ -196,8 +197,8 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 		}
 		for i, l := range libs {
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO libraries
-				(user_id, id, position, name, sources, labels, status, sort, max_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				user, l.ID, i, l.Name, toJSON(l.Sources), toJSON(l.Labels), l.Status, toJSON(l.Sort), l.Max); err != nil {
+				(user_id, id, position, name, sources, labels, excluded_labels, status, sort, max_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				user, l.ID, i, l.Name, toJSON(l.Sources), toJSON(l.Labels), toJSON(l.ExcludedLabels), l.Status, toJSON(l.Sort), l.Max); err != nil {
 				return err
 			}
 		}

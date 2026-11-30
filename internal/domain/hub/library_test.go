@@ -104,3 +104,12 @@ func TestMembers_MaxKeepsReading(t *testing.T) {
 func TestMembers_MaxZeroIsUnlimited(t *testing.T) {
 	wantMembers(t, maxFixture(t, reading.Unread, 0), "d5", "d4", "d3", "d2", "d1")
 }
+
+func TestMembers_ExcludedLabels(t *testing.T) {
+	docs := []Document{doc("a", "A", 0, "go"), doc("b", "B", 1, "go", "hors-liseuse"), doc("c", "C", 2)}
+	lib := Library{ID: "l", Sources: []string{"src"}, ExcludedLabels: []string{"hors-liseuse"}, Sort: []SortKey{{Field: SortAdded}}}
+	wantMembers(t, Members(lib, docs, nil), "a", "c")
+
+	lib.Labels = []string{"go"}
+	wantMembers(t, Members(lib, docs, nil), "a")
+}
