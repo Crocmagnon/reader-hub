@@ -2,9 +2,7 @@ package web
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -28,12 +26,6 @@ func setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 		Name: name, Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 	})
-}
-
-func randomString() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b) // never fails
-	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // provider runs the discovery on first success; a failure is retried on the next call.
@@ -73,7 +65,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.issuerDown(w, err)
 		return
 	}
-	state, nonce, verifier := randomString(), randomString(), oauth2.GenerateVerifier()
+	state, nonce, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
 	setCookie(w, loginCookie, state+"."+nonce+"."+verifier, loginMaxAge)
 	http.Redirect(w, r, s.oauth(p).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
@@ -141,7 +133,7 @@ func (s *server) authenticate(ctx context.Context, p *oidc.Provider, code, nonce
 	if !ok {
 		return "", errors.New("no id_token in the token response")
 	}
-	idToken, err := p.Verifier(&oidc.Config{ClientID: s.cfg.ClientID, SupportedSigningAlgs: []string{oidc.RS256}}).Verify(ctx, raw)
+	idToken, err := p.Verifier(&oidc.Config{ClientID: s.cfg.ClientID, SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256}}).Verify(ctx, raw)
 	if err != nil {
 		return "", fmt.Errorf("verify id token: %w", err)
 	}

@@ -83,10 +83,14 @@ func newHarness(t *testing.T) *harness {
 	logs := &lockedBuffer{}
 	ui := httptest.NewUnstartedServer(nil)
 	uiURL := "https://" + ui.Listener.Addr().String()
-	ui.Config.Handler = web.New(web.Config{
+	handler, err := web.New(web.Config{
 		URL: uiURL, DeviceURL: deviceURL, Issuer: f.URL,
 		ClientID: clientID, ClientSecret: clientSecret, HTTPClient: f.Client(),
 	}, manage, slog.New(slog.NewTextHandler(logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui.Config.Handler = handler
 	ui.StartTLS()
 	t.Cleanup(ui.Close)
 
@@ -470,4 +474,10 @@ func TestLogin_UserInfoErrorBodyNotLogged(t *testing.T) {
 func TestWeb_HeadWithoutSessionRedirects(t *testing.T) {
 	h := newHarness(t)
 	wantRedirect(t, h.do(http.MethodHead, "/web/"), http.StatusSeeOther, "/web/login")
+}
+
+func TestNew_RequiresHTTPClient(t *testing.T) {
+	if _, err := web.New(web.Config{}, nil, slog.New(slog.DiscardHandler)); err == nil {
+		t.Fatal("New without HTTPClient succeeded")
+	}
 }

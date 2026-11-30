@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -38,11 +37,16 @@ type ManageService struct {
 	tx      ManageTx
 	sources map[reading.UserID][]string
 	logins  map[string]reading.UserID
+	users   map[reading.UserID]bool // the users that have a login
 	now     func() time.Time
 }
 
 func NewManageService(tx ManageTx, sources map[reading.UserID][]string, logins map[string]reading.UserID) *ManageService {
-	return &ManageService{tx: tx, sources: sources, logins: logins, now: time.Now}
+	users := map[reading.UserID]bool{}
+	for _, u := range logins {
+		users[u] = true
+	}
+	return &ManageService{tx: tx, sources: sources, logins: logins, users: users, now: time.Now}
 }
 
 // newToken returns 32 random bytes, base64url: a device or session token.
@@ -95,7 +99,7 @@ func (s *ManageService) SessionUser(ctx context.Context, token string) (reading.
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(slices.Collect(maps.Values(s.logins)), user) {
+		if !s.users[user] {
 			removed = true // returning nil keeps the deletion
 			return tx.DeleteSession(ctx, TokenHash(token))
 		}

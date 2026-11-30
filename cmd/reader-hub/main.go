@@ -172,7 +172,7 @@ func (a *app) webHandler(w config.Web, hc *http.Client) (http.Handler, error) {
 	return web.New(web.Config{
 		URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
 		HTTPClient: hc,
-	}, a.manage, log), nil
+	}, a.manage, log)
 }
 
 // warnIgnoredLibraries is logged by serve only.
