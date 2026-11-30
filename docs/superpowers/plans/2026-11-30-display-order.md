@@ -35,7 +35,7 @@
 ### Task 1 (reader-kobo): The top bar follows the server's order in virtual-directory mode
 
 **Files:**
-- Modify: `crates/core/src/library.rs` (new method + test), `crates/core/src/view/home/directories_bar.rs`, `crates/core/src/view/home/navigation_bar.rs`, `crates/core/src/reader_hub/adapters/plato.rs` (test only)
+- Modify: `crates/core/src/library.rs` (new method + test), `crates/core/src/view/home/directories_bar.rs`, `crates/core/src/view/home/navigation_bar.rs`, `crates/core/src/reader_hub/adapters/plato.rs` (name reservation + tests)
 
 **Interfaces:**
 - Produces:
@@ -43,12 +43,13 @@
   - `pub fn display_order(dirs: &BTreeSet<PathBuf>, rank: impl Fn(&Path) -> Option<usize>) -> Vec<PathBuf>` in `directories_bar.rs`: sort key `(rank(p).unwrap_or(usize::MAX), asciify(file name).to_lowercase(), path)`. Without virtual dirs every rank is `None`, so the alphabetical order is unchanged.
   - `DirectoriesBar::update_content(&mut self, directories: &[PathBuf], current_directory: &Path, fonts: &mut Fonts)`: takes the already ordered list (no sorting inside); `make_page`/`make_children` take `&[PathBuf]`. `DirectoriesBar::dirs(&self) -> Vec<PathBuf>` returns the directories in shown order, so `resize_child` re-lays them out unchanged without a library.
   - `navigation_bar.rs` `set_path`: both `update_content` calls first compute `display_order(dirs, |d| context.library.dir_rank(d))` into a local `Vec` (then borrow `context.fonts`). `guess_bar_size` and `dirs_from_path` keep their `BTreeSet`.
-- `plato.rs::virtual_dirs` already builds `VirtualDirs.order` in manifest order: no code change there.
+- `plato.rs::virtual_dirs` already builds `VirtualDirs.order` in manifest order. But it hands out unique names (`unique`, « (2) » suffixes) in that order too, and a group may bear a lone collection's name: once the order is chosen, moving group « Veille » above collection « Veille » would swap their directory names (and `select_directory` would keep the user on the path that now shows the other one). Fix: a first pass over `manifest.libraries` reserves in `top` the names of the libraries without a known group, in order; group names are then assigned in order from what is left. A lone collection keeps its name whatever the order; only two groups of the same name still depend on it.
 
 - [ ] **Step 1: Write the failing tests**
   - `library.rs` `dir_rank_is_first_appearance`: virtual dirs `[("Zeta", [a]), ("Auteurs/B", [b]), ("Alpha", [c]), ("Auteurs/A", [a])]` → `dir_rank(home/Zeta) == Some(0)`, `home/Auteurs` → `Some(1)`, `home/Alpha` → `Some(2)`, `home/Auteurs/B` → `Some(1)`, `home/Auteurs/A` → `Some(3)`, `home/Nope` → `None`; after `set_virtual_dirs(None)`, `home/Zeta` → `None`.
   - `directories_bar.rs` `display_order_follows_rank`: dirs `/lib/zola`, `/lib/Adam`, `/lib/Émile` with ranks zola 0, Émile 1, Adam 2 → `zola`, `Émile`, `Adam`. The existing `display_order_folds_case_and_accents` passes `|_| None` and keeps its expectation.
   - `plato.rs` `virtual_dirs_keep_manifest_order` (pins the protocol contract; passes on current code): groups `[("g", "Auteurs")]`, libraries `[("z","Zeta",""), ("g:B","B","g"), ("a","Alpha",""), ("g:A","A","g")]` → `dir_paths == ["Zeta", "Auteurs/B", "Alpha", "Auteurs/A"]`.
+  - `plato.rs` `virtual_dirs_lone_collection_keeps_its_name`: groups `[("v", "Veille")]`, libraries `[("v:go","go","v"), ("veille","Veille","")]` (group first) → `dir_paths == ["Veille (2)/go", "Veille"]`. The existing `virtual_dirs_names_are_safe_and_unique` keeps its expectations.
 - [ ] **Step 2:** `cargo test -p plato-core dir_rank display_order` → FAIL (compile errors on the new signatures count).
 - [ ] **Step 3:** Implement the interfaces above.
 - [ ] **Step 4:** `cargo test -p plato-core` → PASS; the crate builds (`cargo build -p plato-core`).
