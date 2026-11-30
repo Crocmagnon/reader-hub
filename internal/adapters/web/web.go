@@ -66,7 +66,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("GET /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
 	mux.HandleFunc("POST /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
 	mux.HandleFunc("GET /web/libraries/new", s.authed(s.handleLibraryForm))
-	mux.HandleFunc("POST /web/libraries", s.authed(s.handleLibraryForm))
+	mux.HandleFunc("POST /web/libraries/new", s.authed(s.handleLibraryForm)) // the form posts to its own URL
 	mux.HandleFunc("GET /web/libraries/{id}", s.authed(s.handleLibraryForm))
 	mux.HandleFunc("POST /web/libraries/{id}", s.authed(s.handleLibraryForm))
 	mux.HandleFunc("GET /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))

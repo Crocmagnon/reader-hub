@@ -198,7 +198,7 @@ func libraryIDs(home string) []string {
 func (b *browser) createLibrary(form url.Values) string {
 	b.e.t.Helper()
 	before := libraryIDs(b.wantHome(b.get("/web/")))
-	after := libraryIDs(b.wantHome(b.post("/web/libraries", form)))
+	after := libraryIDs(b.wantHome(b.post("/web/libraries/new", form)))
 	for _, id := range after {
 		if !slices.Contains(before, id) {
 			return id
