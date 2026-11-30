@@ -385,3 +385,68 @@ func TestWeb_SourceStatuses(t *testing.T) {
 		t.Errorf("failing: %s", r)
 	}
 }
+
+func TestWeb_LibraryPreview(t *testing.T) {
+	h := loggedIn(t)
+	ctx := t.Context()
+	put := func(id, title string, added time.Time, st reading.State, authors, labels []string, site string) {
+		t.Helper()
+		d := hub.Document{ID: reading.DocumentID(id), User: "alice", Source: "src", UpstreamID: id, Title: title,
+			Authors: authors, Labels: labels, Site: site, AddedAt: added}
+		if err := h.store.PutDocument(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.PutState(ctx, "alice", d.ID, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(status reading.Status, file reading.FileVersion, spine int, fraction float64) reading.State {
+		t.Helper()
+		pos, err := reading.NewPosition(1, file, spine, fraction, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := reading.RestoreState(1, status, pos, 1, "", reading.Writer{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if err := h.store.PutSpine(ctx, reading.Spine{File: "f1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 100}}}); err != nil {
+		t.Fatal(err)
+	}
+	day := func(m time.Month) time.Time { return time.Date(2026, m, 1, 8, 0, 0, 0, time.UTC) }
+	put("d1", "Ancien", day(1), state(reading.Reading, "f1", 1, 0.5), []string{"Ann Leckie"}, nil, "")
+	put("d2", "Milieu", day(2), reading.NewState(""), nil, nil, "")
+	put("d3", "<b>Récent</b>", day(3), reading.NewState(""), nil, []string{"tech", "<i>x</i>"}, "example.org")
+	put("d4", "Fini", day(4), state(reading.Read, "", 0, 0), nil, nil, "")
+	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Tout <3", Sources: []string{"src"},
+		Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}, Max: 2})
+	h.putLibraries("bob", hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}})
+
+	wantBody(t, h.get("/web/"), `href="/web/libraries/l1/preview"`)
+	wantBody(t, h.get("/web/libraries/l1"), `href="/web/libraries/l1/preview"`)
+
+	r := h.get("/web/libraries/l1/preview")
+	wantStatus(t, r, http.StatusOK)
+	// The maximum keeps the two most recent, and the document being read beyond it.
+	order := []string{"Fini", html.EscapeString("<b>Récent</b>"), "Ancien"}
+	last := -1
+	for _, title := range order {
+		i := strings.Index(r.body, title)
+		if i <= last {
+			t.Fatalf("%q not after the previous title:\n%s", title, r.body)
+		}
+		last = i
+	}
+	if strings.Contains(r.body, "Milieu") {
+		t.Error("Milieu is cut by the maximum")
+	}
+	wantBody(t, r, html.EscapeString("Tout <3"), "3 documents", "limité à 2", "sur 4",
+		"Ann Leckie", "example.org", "tech", html.EscapeString("<i>x</i>"),
+		"01/03/2026 09:00", "Lu", "Non lu", "En cours", "75")
+
+	wantStatus(t, h.get("/web/libraries/nope/preview"), http.StatusNotFound)
+	wantStatus(t, h.get("/web/libraries/boblib/preview"), http.StatusNotFound)
+	wantRedirect(t, newHarness(t).get("/web/libraries/l1/preview"), http.StatusSeeOther, "/web/login")
+}

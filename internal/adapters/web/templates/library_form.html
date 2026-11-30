@@ -55,6 +55,6 @@
 <input type="number" id="max" name="max" min="0" value="{{.Max}}"{{if .Errors.max}} aria-invalid="true" aria-describedby="max-error"{{end}}>
 {{with .Errors.max}}<span class="error" id="max-error">{{.}}</span>{{end}}
 </p>
-<p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a></p>
+<p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/libraries/{{.ID}}/preview">Aperçu</a>{{end}}</p>
 </form>
 {{end}}

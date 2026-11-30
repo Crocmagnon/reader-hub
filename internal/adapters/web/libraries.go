@@ -216,6 +216,28 @@ func otherInvalid(other hub.Library, e *hub.LibraryError) string {
 	return "La collection « " + other.Name + " » est invalide : " + string(unicode.ToLower(first)) + msg[size:]
 }
 
+// handleLibraryPreview lists the documents of collection {id} as the devices get them.
+func (s *server) handleLibraryPreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	lib, err := s.manage.Library(r.Context(), user, hub.LibraryID(r.PathValue("id")))
+	if errors.Is(err, hub.ErrNotFound) {
+		s.notFound(w)
+		return
+	} else if err != nil {
+		s.fail(w, r, "library", err)
+		return
+	}
+	p, err := s.manage.Preview(r.Context(), user, lib)
+	if err != nil {
+		s.fail(w, r, "library preview", err)
+		return
+	}
+	s.render(w, http.StatusOK, "library_preview", struct {
+		page
+		Library hub.Library
+		hub.LibraryPreview
+	}{page{User: user, Title: "Aperçu de « " + lib.Name + " »"}, lib, p})
+}
+
 // handleDeleteLibrary shows the confirmation on GET and deletes on POST.
 func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	lib, err := s.manage.Library(r.Context(), user, hub.LibraryID(r.PathValue("id")))
