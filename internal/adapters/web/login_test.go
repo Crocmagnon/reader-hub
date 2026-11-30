@@ -30,6 +30,7 @@ const (
 	sessionCookie = "__Host-reader-hub-session"
 	loginCookie   = "__Host-reader-hub-login"
 	unknownLogin  = "Ce compte Authelia n'a pas d'accès à reader-hub."
+	deviceURL     = "https://reader-hub.example"
 )
 
 // lockedBuffer collects the UI's logs, written from the server's goroutines.
@@ -56,6 +57,7 @@ type harness struct {
 	ui     *httptest.Server
 	client *http.Client
 	logs   *lockedBuffer
+	store  *sqlite.Store
 }
 
 func newHarness(t *testing.T) *harness {
@@ -82,7 +84,7 @@ func newHarness(t *testing.T) *harness {
 	ui := httptest.NewUnstartedServer(nil)
 	uiURL := "https://" + ui.Listener.Addr().String()
 	ui.Config.Handler = web.New(web.Config{
-		URL: uiURL, DeviceURL: uiURL, Issuer: f.URL,
+		URL: uiURL, DeviceURL: deviceURL, Issuer: f.URL,
 		ClientID: clientID, ClientSecret: clientSecret, HTTPClient: f.Client(),
 	}, manage, slog.New(slog.NewTextHandler(logs, nil)))
 	ui.StartTLS()
@@ -94,7 +96,7 @@ func newHarness(t *testing.T) *harness {
 		Jar:           jar,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &harness{t: t, issuer: f, ui: ui, client: client, logs: logs}
+	return &harness{t: t, issuer: f, ui: ui, client: client, logs: logs, store: store}
 }
 
 type result struct {
@@ -111,6 +113,11 @@ func (h *harness) do(method, target string) result {
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	return h.send(req)
+}
+
+func (h *harness) send(req *http.Request) result {
+	h.t.Helper()
 	resp, err := h.client.Do(req)
 	if err != nil {
 		h.t.Fatal(err)
