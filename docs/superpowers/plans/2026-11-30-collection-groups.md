@@ -138,7 +138,7 @@
 **Interfaces:**
 - Consumes: Tasks 1–3.
 - Produces:
-  - `Manifest.Groups []Group` (the groups sent: Global Constraints). `buildManifest` reads the groups, sets `libs = Expand(libs, groups, docs, states)`, then ranks as today. `ManageService.Libraries` therefore counts generated collections with no change of its own.
+  - `Manifest.Groups []Group` (the groups sent: Global Constraints). `buildManifest` reads the groups and, right after `liveDocuments`, sets `libs = Expand(libs, groups, docs, states)`, then ranks as today. `ManageService.Libraries` therefore counts generated collections with no change of its own.
   - `ManageService` methods: `Groups(ctx, user) ([]Group, error)`, `Group(ctx, user, id GroupID) (Group, error)` (`ErrNotFound` for a missing or another user's group), `CreateGroup(ctx, user, g Group) (GroupID, error)` (new ID from `newID()`), `UpdateGroup(ctx, user, g Group) error`, and `DeleteGroup(ctx, user, id GroupID) error`, which sets `Group = ""` on its collections in the same transaction.
   - `changeLibraries` validates with the stored groups. A new `changeGroups(ctx, user, change func([]Group, []Library) ([]Group, []Library, error))` validates the groups (`ValidateGroups`) and writes both lists in one transaction.
 
@@ -192,8 +192,6 @@
 
 ### Task 7: Groups and the new filters in the web UI
 
-The collection preview (branch `web-library-preview`, `GET /web/libraries/{id}/preview`) is being added on `main` in parallel and changes the same files. Start from a `main` that includes it if it is merged by then, and rebase onto it otherwise.
-
 **Files:**
 - Create: `internal/adapters/web/groups.go`, `internal/adapters/web/templates/group_form.html`, `internal/adapters/web/templates/group_delete.html`, `internal/adapters/web/templates/filters.html` (the filter fields shared by both forms)
 - Modify: `internal/adapters/web/libraries.go`, `internal/adapters/web/web.go` (routes, page list, home data), `internal/adapters/web/templates/library_form.html`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/static/style.css` (only if the nested group tables need a rule), `internal/adapters/web/pages_test.go`, `cmd/reader-hub/webui_e2e_test.go`
@@ -223,23 +221,26 @@ The collection preview (branch `web-library-preview`, `GET /web/libraries/{id}/p
 
 ### Task 8: Group preview
 
-**Depends on the collection preview PR (branch `web-library-preview`) being merged into `main`.** If it is not merged when this task comes up, the task waits: the controller says so and moves on to Tasks 9–10, then comes back. Read that PR first. This task reuses its member-list fragment (the template that formats one collection's documents in device order), its route shape and, if it has one, its live preview.
+The collection preview is on `main` (PR #57): `ManageService.Preview(ctx, user, lib) (LibraryPreview, error)` computes one collection's `[]PreviewDoc` (document, state, progress through the spine) and `Matching`, and `templates/library_preview.html` renders it. This task makes the group preview go through the same code.
 
 **Files:**
-- Modify: `internal/domain/hub/manage.go`, `internal/domain/hub/manage_test.go`, `internal/adapters/web/groups.go`, `internal/adapters/web/web.go`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/pages_test.go`
+- Modify: `internal/domain/hub/manage.go`, `internal/domain/hub/manage_test.go`, `internal/adapters/web/groups.go`, `internal/adapters/web/libraries.go` (preview handler), `internal/adapters/web/web.go`, `internal/adapters/web/templates/layout.html`, `internal/adapters/web/templates/library_preview.html`, `internal/adapters/web/templates/home.html`, `internal/adapters/web/pages_test.go`
 - Create: `internal/adapters/web/templates/group_preview.html`
 
 **Interfaces:**
-- Consumes: Task 4's `buildManifest`, the collection preview's fragment and its domain type for one collection's members. If it has none, use `type CollectionPreview struct { Library Library; Docs []Document }` (docs in rank order).
+- Consumes: Task 2's `Expand`, Task 4's group methods, `liveDocuments`, `LibraryPreview`, `PreviewDoc`.
 - Produces:
-  - `func (s *ManageService) GroupPreview(ctx context.Context, user reading.UserID, id GroupID) (Group, []CollectionPreview, error)`: one `buildManifest`, then each of `m.Libraries` with `Group == id`, in manifest order, with its documents sorted by `Ranks[lib.ID]`. No second computation: whatever the device receives is what the page shows, and empty generated collections are absent because `Expand` dropped them. `ErrNotFound` for a missing or another user's group.
-  - `GET /web/groups/{id}/preview`: the group's name, then per collection its name and the collection preview's fragment. With no collection: « Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer. » Home: an « Aperçu » link per group. Each generated collection's name links to its group's preview: generated collections have no form, so this is how they are previewed.
-  - **Live preview:** only if the collection form has one when this task starts. It is built with htmx, embedded, pinned and served from `/web/static`. The group form then gets the same behaviour through the same htmx setup and fragment approach: a fragment route that previews the posted, unsaved group, computed through `Expand` and `Members` exactly as the manifest does. Without it on the collection form, no live preview here either.
+  - `func preview(ctx context.Context, tx SyncStore, lib Library, docs []Document, states map[reading.DocumentID]reading.State) (LibraryPreview, error)`: the body of today's `Preview` (its `Matching`, `Members` and spine progress), extracted. `Preview` becomes `liveDocuments` + `preview` in its transaction.
+  - `type CollectionPreview struct { Library Library; LibraryPreview }` and `func (s *ManageService) GroupPreview(ctx context.Context, user reading.UserID, id GroupID) (Group, []CollectionPreview, error)`. In one transaction it reads the libraries and groups, finds the group (`ErrNotFound` for a missing or another user's), calls `liveDocuments` and `Expand` exactly as `buildManifest` does, and then `preview` for each expanded collection with `Group == id`, in manifest order. That is the same `Expand` and `Members` as the device's manifest, with no second logic.
+  - Templates: the `<ol class="preview">…</ol>` list and its empty message move out of `library_preview.html` into `{{define "preview_docs"}}` in `layout.html`, next to `labels`, `status` and `sort`. Each page is parsed with `layout.html` and its own file only. `library_preview.html` uses it unchanged in output. `group_preview.html` shows the group's name, its repeat key and filters for a repeating group, then per collection an `<h2>` with its name, its document count and `{{template "preview_docs" .}}`. With no collection, it shows « Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer. »
+  - `GET /web/groups/{id}/preview`. Home: an « Aperçu » link per group. Each generated collection's name links to its group's preview: generated collections have no form, so that is where they are previewed.
+  - **Live preview, only if it is on `main` when this task starts.** A live preview of the collection form is being built on branch `web-live-preview`, with htmx 4.0.2 embedded and served from `/web/static`, and `POST /web/libraries/{id|new}/preview` returning the list fragment. Check with `git fetch && git grep -n "hx-post" origin/main -- internal/adapters/web/templates/library_form.html`. If that finds it, the group form gets the same behaviour with the same htmx setup and the same fragment approach: `POST /web/groups/{id|new}/preview` parses the posted, unsaved group, then renders the `group_preview` collections fragment from `GroupPreview`'s computation applied to that unsaved group. To allow this, the domain takes the group as a value: `groupPreview(ctx, tx, user, g Group)`, which `GroupPreview` calls after loading the group. If the grep finds nothing, there is no live preview and nothing in this paragraph is built.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `TestManage_GroupPreview`: a repeating group by label (one value's only document read under `NotRead`, so that collection is dropped) plus one hand-made collection assigned to it → the preview lists the hand-made collection and the non-empty generated ones in manifest order, documents in rank order, and the order and contents equal what `buildManifest` gives the device. Another user's group → `ErrNotFound`.
-  - `TestWeb_GroupPreview`: the page lists each collection and its documents' titles in device order, and shows the empty-group message for a group without collections. The home page links each group and each generated collection to `/web/groups/{id}/preview`. Foreign ID → 404.
-  - With a live preview: the fragment route answers the preview of the posted form without saving it.
+  - `TestManage_GroupPreview`: a repeating group by label (one value's only document is read under `NotRead`, so no collection for it) plus one hand-made collection assigned to it. The preview lists the hand-made collection, then the generated ones, in the same order as `Manifest.Libraries` filtered on the group. Each collection's documents equal `Preview(ctx, user, thatLibrary)`'s, progress included. Another user's group → `ErrNotFound`.
+  - The existing collection preview tests pass unchanged (the fragment extraction changes no output).
+  - `TestWeb_GroupPreview`: the page lists each collection and its documents' titles in device order. A group without collections shows the message. The home page links each group and each generated collection to `/web/groups/{id}/preview`. Foreign ID → 404.
+  - With a live preview: `POST /web/groups/new/preview` with a repeating form answers the fragment listing the generated collections, and stores nothing.
 - [ ] **Step 2:** `mise run test` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
