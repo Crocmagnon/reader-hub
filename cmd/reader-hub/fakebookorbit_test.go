@@ -228,7 +228,7 @@ func (b *fakeBook) card() map[string]any {
 		c["seriesName"] = b.series
 	}
 	if b.seriesIndex != 0 {
-		c["seriesIndex"] = b.seriesIndex
+		c["seriesIndex"] = strconv.FormatFloat(b.seriesIndex, 'f', -1, 64) // a string, as BookOrbit serves it
 	}
 	if b.hasProg {
 		c["readingProgress"] = float64(b.progress) // float32 read back as a float64, as PostgreSQL's real

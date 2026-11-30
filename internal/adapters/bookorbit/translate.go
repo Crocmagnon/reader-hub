@@ -20,7 +20,7 @@ type card struct {
 	Authors         []string    `json:"authors"`
 	Language        string      `json:"language"`
 	SeriesName      *string     `json:"seriesName"`
-	SeriesIndex     *float64    `json:"seriesIndex"`
+	SeriesIndex     *string     `json:"seriesIndex"` // a label such as "2" or "2.5", not a number
 	Tags            []string    `json:"tags"`
 	AddedAt         time.Time   `json:"addedAt"`
 	Files           []bookFile  `json:"files"`

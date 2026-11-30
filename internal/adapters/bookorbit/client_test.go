@@ -161,7 +161,9 @@ func TestClient_ListsWholeCatalogue(t *testing.T) {
 	f, c := newFake(t, book(1, "epub"), book(2, "epub"), book(3, "epub"), book(4, "epub"), book(5, "epub"))
 	f.books[2]["language"] = nil
 	f.books[2]["tags"] = []string{}
-	f.books[0]["seriesName"], f.books[0]["seriesIndex"] = "Arsène Lupin", 2.5
+	f.books[0]["seriesName"], f.books[0]["seriesIndex"] = "Arsène Lupin", "2.5"
+	f.books[3]["seriesName"], f.books[3]["seriesIndex"] = "Saga", "tome un"
+	f.books[4]["seriesName"] = "Saga" // seriesIndex absent: null
 	f.books[2]["seriesName"], f.books[2]["seriesIndex"] = nil, nil
 	ch := list(t, c)
 	pages := []string{"query page=0 size=2", "query page=1 size=2", "query page=2 size=2"}
@@ -188,6 +190,12 @@ func TestClient_ListsWholeCatalogue(t *testing.T) {
 		!it.Readable || it.FileTag != "10:1234" || it.Raw != "p=0.0" ||
 		it.Series != "Arsène Lupin" || it.SeriesIndex != 2.5 {
 		t.Errorf("item %+v", it)
+	}
+	if it, err := c.Item(t.Context(), "4"); err != nil || it.Series != "Saga" || it.SeriesIndex != 0 {
+		t.Errorf("item 4 (non-numeric label) %+v, %v", it, err)
+	}
+	if it, err := c.Item(t.Context(), "5"); err != nil || it.Series != "Saga" || it.SeriesIndex != 0 {
+		t.Errorf("item 5 (null index) %+v, %v", it, err)
 	}
 	if it, err := c.Item(t.Context(), "3"); err != nil || it.Lang != "" || len(it.Labels) != 0 || it.Series != "" || it.SeriesIndex != 0 {
 		t.Errorf("item 3 %+v, %v", it, err)

@@ -208,7 +208,9 @@ func (c *Client) Item(_ context.Context, id string) (hub.Item, error) {
 		it.Series = *b.SeriesName
 	}
 	if b.SeriesIndex != nil {
-		it.SeriesIndex = *b.SeriesIndex
+		// ponytail: "2.10" and "2.1" collapse to the same float (BookOrbit orders
+		// segment-wise); an unparsable label is 0, never an error. Compare segments if it matters.
+		it.SeriesIndex, _ = strconv.ParseFloat(*b.SeriesIndex, 64)
 	}
 	// ponytail: a file replaced by one of exactly the same size keeps its old
 	// version until its size changes; the book detail's contentVersion (one
