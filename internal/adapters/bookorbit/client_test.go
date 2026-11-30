@@ -161,6 +161,8 @@ func TestClient_ListsWholeCatalogue(t *testing.T) {
 	f, c := newFake(t, book(1, "epub"), book(2, "epub"), book(3, "epub"), book(4, "epub"), book(5, "epub"))
 	f.books[2]["language"] = nil
 	f.books[2]["tags"] = []string{}
+	f.books[0]["seriesName"], f.books[0]["seriesIndex"] = "Arsène Lupin", 2.5
+	f.books[2]["seriesName"], f.books[2]["seriesIndex"] = nil, nil
 	ch := list(t, c)
 	pages := []string{"query page=0 size=2", "query page=1 size=2", "query page=2 size=2"}
 	if !slices.Equal(f.reqs, append(pages, pages...)) { // a stable catalogue of several pages, listed twice
@@ -183,10 +185,11 @@ func TestClient_ListsWholeCatalogue(t *testing.T) {
 	if it.ID != "1" || it.Title != "Book 1" || it.Site != "" || it.Description != "" ||
 		!slices.Equal(it.Authors, []string{"Ann", "Bob"}) || !slices.Equal(it.Labels, []string{"sf"}) ||
 		it.Lang != "fr" || !it.Created.Equal(time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)) ||
-		!it.Readable || it.FileTag != "10:1234" || it.Raw != "p=0.0" {
+		!it.Readable || it.FileTag != "10:1234" || it.Raw != "p=0.0" ||
+		it.Series != "Arsène Lupin" || it.SeriesIndex != 2.5 {
 		t.Errorf("item %+v", it)
 	}
-	if it, err := c.Item(t.Context(), "3"); err != nil || it.Lang != "" || len(it.Labels) != 0 {
+	if it, err := c.Item(t.Context(), "3"); err != nil || it.Lang != "" || len(it.Labels) != 0 || it.Series != "" || it.SeriesIndex != 0 {
 		t.Errorf("item 3 %+v, %v", it, err)
 	}
 }

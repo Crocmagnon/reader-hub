@@ -203,9 +203,12 @@ type Change struct {
 type Item struct {
 	ID, Title, Site, Lang, Description string
 	Authors, Labels                    []string
-	Created                            time.Time
-	Readable                           bool
-	Raw                                upstream.Raw
+	// Series is the series name ("" = none); SeriesIndex the position in it (0 = none).
+	Series      string
+	SeriesIndex float64
+	Created     time.Time
+	Readable    bool
+	Raw         upstream.Raw
 	// FileTag changes whenever the source's file may have changed; empty for
 	// sources whose files never change.
 	FileTag string

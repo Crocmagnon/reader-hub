@@ -204,6 +204,12 @@ func (c *Client) Item(_ context.Context, id string) (hub.Item, error) {
 		ID: id, Title: b.Title, Authors: b.Authors, Labels: b.Tags, Lang: b.Language,
 		Created: b.AddedAt, Readable: readable(b), Raw: rawOf(b),
 	}
+	if b.SeriesName != nil {
+		it.Series = *b.SeriesName
+	}
+	if b.SeriesIndex != nil {
+		it.SeriesIndex = *b.SeriesIndex
+	}
 	// ponytail: a file replaced by one of exactly the same size keeps its old
 	// version until its size changes; the book detail's contentVersion (one
 	// request per book) would catch it.

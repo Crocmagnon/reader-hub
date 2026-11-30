@@ -243,6 +243,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone
 		d.Title, d.Site, d.Lang, d.Description = it.Title, it.Site, it.Lang, it.Description
 		d.Authors, d.Labels = it.Authors, it.Labels
+		d.Series, d.SeriesIndex = it.Series, it.SeriesIndex
 		// Rewriting an unchanged document is free: the store's upsert writes nothing for it.
 		if err := tx.PutDocument(ctx, d); err != nil {
 			return err
