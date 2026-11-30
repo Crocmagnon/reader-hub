@@ -15,6 +15,7 @@ import (
 	"time"
 	_ "time/tzdata" // the NixOS unit has no guaranteed zoneinfo for Europe/Paris
 
+	"github.com/Crocmagnon/reader-hub/internal/adapters/bookorbit"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/config"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/httpapi"
@@ -184,7 +185,7 @@ func (a *app) warnIgnoredLibraries() {
 }
 
 // pollOnce runs, for each user, one poll cycle per configured source through
-// hc: Readeck first, then Miniflux. One source failing does not skip the other.
+// hc: Readeck, Miniflux, then BookOrbit. One source failing does not skip the others.
 func (a *app) pollOnce(ctx context.Context, hc *http.Client) error {
 	var errs []error
 	for _, u := range a.users {
@@ -196,6 +197,12 @@ func (a *app) pollOnce(ctx context.Context, hc *http.Client) error {
 		if m := u.Miniflux; m != nil {
 			errs = append(errs, a.cycle(ctx, u.ID, m.TokenFile, func(token string) hub.Source {
 				return miniflux.New(m.URL, m.PublicURL, token, hc)
+			}))
+		}
+		if b := u.BookOrbit; b != nil {
+			// A Client keeps its listing unlocked: it is built here, for this one cycle.
+			errs = append(errs, a.cycle(ctx, u.ID, b.TokenFile, func(token string) hub.Source {
+				return bookorbit.New(b.URL, token, hc)
 			}))
 		}
 	}

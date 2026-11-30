@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
@@ -151,5 +152,30 @@ func TestConfig_Web(t *testing.T) {
 	}
 	if _, err := Load(write(t, webJSON("https://h", "https://d", "id", "http://auth", "s"))); err == nil {
 		t.Error("http issuer accepted")
+	}
+}
+
+func TestConfig_BookOrbit(t *testing.T) {
+	t.Setenv("CREDENTIALS_DIRECTORY", "/creds")
+	cfg, err := Load(write(t, `{"state_dir":"/s","users":[{"id":"a",
+		"readeck":{"url":"http://r","token_file":"t"},
+		"bookorbit":{"url":"http://localhost:3000","token_file":"bookorbit-a"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := cfg.Users[0]
+	if want := (Conn{URL: "http://localhost:3000", TokenFile: "/creds/bookorbit-a"}); u.BookOrbit == nil || *u.BookOrbit != want {
+		t.Errorf("bookorbit = %+v, want %+v", u.BookOrbit, want)
+	}
+	if got := u.Sources(); !slices.Equal(got, []string{"readeck", "bookorbit"}) {
+		t.Errorf("sources = %v", got)
+	}
+	for name, content := range map[string]string{
+		"no url":   `{"state_dir":"/s","users":[{"id":"a","bookorbit":{"token_file":"t"}}]}`,
+		"no token": `{"state_dir":"/s","users":[{"id":"a","bookorbit":{"url":"http://b"}}]}`,
+	} {
+		if _, err := Load(write(t, content)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
 	}
 }

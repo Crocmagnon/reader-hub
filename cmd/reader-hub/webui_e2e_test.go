@@ -388,3 +388,19 @@ func TestE2E_EditDoesNotTouchOtherUser(t *testing.T) {
 		t.Fatalf("claire's manifest changed:\n%+v\nwant\n%+v", after, before)
 	}
 }
+
+func TestE2E_CollectionFormOffersBookOrbit(t *testing.T) {
+	e := newEnvOpts(t, envOpts{web: true, bookorbit: true})
+	id := e.bo.add("Dune", []string{"sf"}, epubFile(testEPUB("One")))
+	e.poll()
+
+	b := e.browser()
+	if p := b.get("/web/libraries/new"); p.status != http.StatusOK ||
+		!regexp.MustCompile(`<input type="checkbox"[^>]* name="sources" value="bookorbit"`).MatchString(p.body) {
+		t.Fatalf("form = %d, no bookorbit checkbox\n%s", p.status, p.body)
+	}
+	form := libForm("Romans", "sf")
+	form.Set("sources", "bookorbit")
+	romans := b.createLibrary(form)
+	wantLibrary(t, e.kobo.sync(), romans, bookID(id))
+}
