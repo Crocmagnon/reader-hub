@@ -23,10 +23,11 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   (BookOrbit's compose image, `postgres:18` with pgvector), data on a tmpfs, labelled
   `stack=<this directory>/` so `down.sh` removes only this stack's containers.
 - Miniflux: a pinned release (version and SHA-256 at the top of `up.sh`), downloaded once into
-  `.cache/`, on the shared PostgreSQL. A throwaway admin `dev` and its password are generated per run, then an API key, a category
-  `tech` and a feed on the articles' `feed.xml`. Its `BASE_URL` says `localhost` while
-  reader-hub dials `127.0.0.1`, with the media proxy on for every image: entries' image URLs
-  point at the public URL, as in production, and reader-hub's `public_url` maps them back.
+  `.cache/`, on the shared PostgreSQL. A throwaway admin `dev` and its password are generated per
+  run, then an API key, a category `tech` and a feed on the articles' `feed.xml`. Its
+  `BASE_URL` says `localhost` while reader-hub dials `127.0.0.1`, with the media proxy on for
+  every image: entries' image URLs point at the public URL, as in production, and reader-hub's
+  `public_url` maps them back.
 - BookOrbit: a pinned image (`ghcr.io/bookorbit/bookorbit`, version at the top of `up.sh`), in
   Docker on the host network, its database `bookorbit` on the shared PostgreSQL and its `/data`
   on a tmpfs. Two EPUBs built by `stack.py epub` from the articles, one folder per book under
@@ -48,9 +49,9 @@ in `run/*.log` while the stack runs.
 Shell-sourceable `KEY=value` lines: `ARTICLES_URL`, `READECK_URL`, `READECK_USER`,
 `READECK_PASSWORD`, `READECK_TOKEN`, `MINIFLUX_URL`, `MINIFLUX_USER`, `MINIFLUX_PASSWORD`,
 `MINIFLUX_TOKEN`, `BOOKORBIT_URL`, `BOOKORBIT_USER`, `BOOKORBIT_PASSWORD`, `BOOKORBIT_TOKEN` (the
-API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's) and the `*_PID` of each
-process (`POSTGRES_PID` and `BOOKORBIT_PID` are the attached `docker run`s). `up.sh` also prints the `[reader-hub]` section of a Kobo
-`Settings.toml`.
+API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's) and the `*_PID` of each process
+(`POSTGRES_PID` and `BOOKORBIT_PID` are the attached `docker run`s). `up.sh` also prints the
+`[reader-hub]` section of a Kobo `Settings.toml`.
 
 ## Driving the sources
 

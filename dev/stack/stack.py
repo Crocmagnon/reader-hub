@@ -28,7 +28,8 @@ Usable as a library (import stack) or as a CLI:
                                                      an EPUB, one chapter per article's <article>
     stack.py wait-url <url>                          wait until something answers at the URL
 
-Except `readeck token`, `miniflux key`, `bookorbit seed`, `feed` and `epub`, the commands read URLs and tokens from run/env.
+Except `readeck token`, `miniflux key`, `bookorbit seed`, `feed` and `epub`, the commands read
+URLs and tokens from run/env.
 Standard library only.
 """
 

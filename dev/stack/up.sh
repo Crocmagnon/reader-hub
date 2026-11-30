@@ -84,7 +84,7 @@ for a in "${articles[@]}"; do
 	stack readeck add "$ARTICLES_URL/$(basename "$a")" >/dev/null
 done
 
-# --- PostgreSQL (in Docker), for Miniflux and BookOrbit., an API key, the articles' feed.
+# --- PostgreSQL (in Docker), for Miniflux and BookOrbit.
 pg_port=$(free_port)
 pg_password=$(secret)
 pg_container=reader-hub-dev-pg-$pg_port
