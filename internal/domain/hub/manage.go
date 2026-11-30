@@ -490,57 +490,32 @@ type CollectionPreview struct {
 	LibraryPreview
 }
 
-// GroupPreview returns the user's group id and its collections as the devices
-// get them; ErrNotFound for a missing or foreign one.
-func (s *ManageService) GroupPreview(ctx context.Context, user reading.UserID, id GroupID) (g Group, cs []CollectionPreview, err error) {
-	err = s.tx(ctx, func(tx ManageStore) error {
-		groups, err := tx.Groups(ctx, user)
-		if err != nil {
-			return err
-		}
-		i, err := groupIndex(groups, user, id)
-		if err != nil {
-			return err
-		}
-		g = groups[i]
-		cs, err = groupPreview(ctx, tx, user, g)
-		return err
-	})
-	return g, cs, err
-}
-
 // PreviewGroup returns the collections of g, saved or not, as the devices would get them.
 func (s *ManageService) PreviewGroup(ctx context.Context, user reading.UserID, g Group) (cs []CollectionPreview, err error) {
 	if g.ID == "" {
 		g.ID = GroupID(newID()) // else the collections without a group would be its own
 	}
 	err = s.tx(ctx, func(tx ManageStore) error {
-		cs, err = groupPreview(ctx, tx, user, g)
-		return err
+		libs, err := tx.Libraries(ctx, user)
+		if err != nil {
+			return err
+		}
+		docs, states, err := liveDocuments(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		// Expanded as the manifest does, previewed in manifest order.
+		for _, lib := range Expand(libs, []Group{g}, docs, states) {
+			if lib.Group != g.ID {
+				continue
+			}
+			p, err := preview(ctx, tx, lib, docs, states)
+			if err != nil {
+				return err
+			}
+			cs = append(cs, CollectionPreview{lib, p})
+		}
+		return nil
 	})
 	return cs, err
-}
-
-// groupPreview expands g as the manifest does, and previews its collections in manifest order.
-func groupPreview(ctx context.Context, tx ManageStore, user reading.UserID, g Group) ([]CollectionPreview, error) {
-	libs, err := tx.Libraries(ctx, user)
-	if err != nil {
-		return nil, err
-	}
-	docs, states, err := liveDocuments(ctx, tx, user)
-	if err != nil {
-		return nil, err
-	}
-	var out []CollectionPreview
-	for _, lib := range Expand(libs, []Group{g}, docs, states) {
-		if lib.Group != g.ID {
-			continue
-		}
-		p, err := preview(ctx, tx, lib, docs, states)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, CollectionPreview{lib, p})
-	}
-	return out, nil
 }

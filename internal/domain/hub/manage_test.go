@@ -419,11 +419,10 @@ func TestManage_GroupPreview(t *testing.T) {
 	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "Seule", Sources: []string{"src"}})
 	must(t, err)
 
-	g, got, err := svc.GroupPreview(ctx, "a", gid)
+	g, err := svc.Group(ctx, "a", gid)
 	must(t, err)
-	if g.ID != gid || g.Name != "Par étiquette" {
-		t.Errorf("group = %+v", g)
-	}
+	got, err := svc.PreviewGroup(ctx, "a", g)
+	must(t, err)
 	infos, err := svc.Libraries(ctx, "a")
 	must(t, err)
 	var want []Library
@@ -449,9 +448,6 @@ func TestManage_GroupPreview(t *testing.T) {
 		t.Errorf("go documents = %+v", d)
 	}
 
-	if _, _, err := svc.GroupPreview(ctx, "b", gid); !errors.Is(err, ErrNotFound) {
-		t.Errorf("another user's group: %v", err)
-	}
 	unsaved, err := svc.PreviewGroup(ctx, "a", Group{Name: "Neuf", Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}}}})
 	must(t, err)
 	if len(unsaved) != 3 || unsaved[0].Library.Name != "go" || unsaved[2].Library.Name != "rust" {

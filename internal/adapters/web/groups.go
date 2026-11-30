@@ -127,11 +127,16 @@ func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.Group
 
 // handleGroupPreview lists the collections of group {id} as the devices get them.
 func (s *server) handleGroupPreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
-	g, cs, err := s.manage.GroupPreview(r.Context(), user, hub.GroupID(r.PathValue("id")))
+	g, err := s.manage.Group(r.Context(), user, hub.GroupID(r.PathValue("id")))
 	if errors.Is(err, hub.ErrNotFound) {
 		s.notFound(w)
 		return
 	} else if err != nil {
+		s.fail(w, r, "group", err)
+		return
+	}
+	cs, err := s.manage.PreviewGroup(r.Context(), user, g)
+	if err != nil {
 		s.fail(w, r, "group preview", err)
 		return
 	}
