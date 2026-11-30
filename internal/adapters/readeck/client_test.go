@@ -167,7 +167,7 @@ func TestClient_SaveURL(t *testing.T) {
 }
 
 func TestClient_SaveURLErrors(t *testing.T) {
-	for code, rejected := range map[int]bool{422: true, 403: true, 429: false, 408: false, 500: false, 503: false} {
+	for code, rejected := range map[int]bool{400: true, 422: true, 401: false, 403: false, 404: false, 408: false, 429: false, 500: false, 503: false} {
 		c := server(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) })
 		err := c.SaveURL(t.Context(), "https://example.com/a")
 		if err == nil || errors.Is(err, hub.ErrRejected) != rejected {

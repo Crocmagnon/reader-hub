@@ -114,16 +114,22 @@ func (s *SyncService) Sync(ctx context.Context, user reading.UserID, device read
 	return m, err
 }
 
-// save saves each link and returns the results of those handled: a transient
-// failure is left out, for the device to send it again.
+// save saves each link and returns the results of those handled. The first
+// transient failure stops it: that link and the next ones are left out, for
+// the device to send them again, and a stuck Readeck delays a sync once only.
 // ponytail: a reply lost after Readeck accepted a link makes the retry save
 // it twice; a duplicate bookmark is acceptable.
 func (s *SyncService) save(ctx context.Context, user reading.UserID, reqs []SaveRequest) []SaveResult {
+	if s.saver == nil {
+		return nil
+	}
 	var out []SaveResult
+	seen := map[string]bool{}
 	for _, r := range reqs {
-		if r.ID == "" { // cannot be acknowledged: would be saved on every sync
+		if r.ID == "" || seen[r.ID] { // cannot be acknowledged, or already handled
 			continue
 		}
+		seen[r.ID] = true
 		res := SaveResult{ID: r.ID}
 		if u, err := url.Parse(r.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			res.Error = "Lien non pris en charge"
@@ -134,7 +140,7 @@ func (s *SyncService) save(ctx context.Context, user reading.UserID, reqs []Save
 			res.Error = "Readeck a refusé le lien"
 		} else if err != nil {
 			slog.WarnContext(ctx, "link not saved, the device will retry", "user", user, "err", err)
-			continue
+			break
 		}
 		out = append(out, res)
 	}

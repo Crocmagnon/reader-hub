@@ -569,7 +569,10 @@ func TestE2E_SaveLinkToReadeck(t *testing.T) {
 	if urls := e.rd.urls(); !slices.Equal(urls, []string{"https://example.com/a"}) {
 		t.Fatalf("bookmarks = %v", urls)
 	}
-	e.poll() // the bookmark still loading is not a document yet
+	e.poll()
+	if m := e.kobo.sync(); len(m.Documents) != 0 {
+		t.Fatalf("the bookmark still loading is a document: %+v", m.Documents)
+	}
 }
 
 func TestE2E_ReadOnDevice(t *testing.T) {

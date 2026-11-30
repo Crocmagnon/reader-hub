@@ -348,10 +348,12 @@ func TestSync_Saves(t *testing.T) {
 		{ID: "s1", URL: "https://ok.example/a"},
 		{ID: "s2", URL: "ftp://ok.example/a"},
 		{ID: "s3", URL: "https://bad.example/"},
-		{ID: "s4", URL: "https://down.example/"},  // transient: not acknowledged, the device retries
 		{ID: "", URL: "https://ok.example/no-id"}, // cannot be acknowledged: never saved
+		{ID: "s1", URL: "https://ok.example/dup"}, // the same ID twice: the first one only
 		{ID: "s5", URL: "http://ok.example/b"},
 		{ID: "s6", URL: "https:///no-host"},
+		{ID: "s7", URL: "https://down.example/"}, // transient: not acknowledged, the device retries
+		{ID: "s8", URL: "https://ok.example/c"},  // after a transient failure: left for the next sync
 	}}
 	m, err := svc.Sync(t.Context(), "alice", "kobo", req)
 	must(t, err)
@@ -376,5 +378,15 @@ func TestSync_Saves(t *testing.T) {
 	must(t, err)
 	if want := []SaveResult{{ID: "b1", Error: "Readeck n'est pas configuré"}}; !slices.Equal(m.Saves, want) {
 		t.Fatalf("bob's saves = %+v, want %+v", m.Saves, want)
+	}
+}
+
+func TestSync_SavesWithoutSaver(t *testing.T) {
+	_, svc := syncFixture(t) // no saver
+	m, err := svc.Sync(t.Context(), "alice", "kobo", SyncRequest{Saves: []SaveRequest{
+		{ID: "s1", URL: "https://ok.example/"}, {ID: "s2", URL: "ftp://ok.example/"}}})
+	must(t, err)
+	if len(m.Saves) != 0 || !m.Complete {
+		t.Fatalf("saves = %+v, complete %v; want none handled", m.Saves, m.Complete)
 	}
 }

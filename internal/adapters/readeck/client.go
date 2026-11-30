@@ -167,15 +167,15 @@ func (c *Client) Push(ctx context.Context, id string, confirmed, target upstream
 	return resp.Body.Close()
 }
 
-// SaveURL creates a bookmark of u, without labels. A 4xx other than a timeout
-// or a rate limit is wrapped in hub.ErrRejected: sending u again would fail.
+// SaveURL creates a bookmark of u, without labels. A 400 or 422, a fault of
+// the link, is wrapped in hub.ErrRejected: sending u again would fail. Any
+// other error, a bad token included, may pass later.
 func (c *Client) SaveURL(ctx context.Context, u string) error {
 	resp, err := c.do(ctx, http.MethodPost, "/api/bookmarks", "application/json", struct {
 		URL string `json:"url"`
 	}{u})
 	var se statusError
-	if errors.As(err, &se) && se.code >= 400 && se.code < 500 &&
-		se.code != http.StatusRequestTimeout && se.code != http.StatusTooManyRequests {
+	if errors.As(err, &se) && (se.code == http.StatusBadRequest || se.code == http.StatusUnprocessableEntity) {
 		return fmt.Errorf("%w: %w", hub.ErrRejected, err)
 	}
 	if err != nil {
