@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Helpers for the local stack: Readeck's and Miniflux's APIs, reader-hub's device API, waiting.
+"""Helpers for the local stack: the sources' APIs, reader-hub's device API, EPUBs, waiting.
 
 Usable as a library (import stack) or as a CLI:
 
@@ -14,11 +14,22 @@ Usable as a library (import stack) or as a CLI:
     stack.py miniflux unread <id>
     stack.py miniflux flush                          delete the read entries (flush history)
     stack.py miniflux refresh                        refresh every feed
+    stack.py bookorbit seed <url> <setup-token> <user> <password>
+                                                     create the owner, a library on /books and an
+                                                     API key; print the key
+    stack.py bookorbit books                         one line per book: id, status, read status,
+                                                     progress, title
+    stack.py bookorbit status <id> <status>          read, unread, reading…
+    stack.py bookorbit progress <id> <0-100>         on the book's primary file
+    stack.py bookorbit scan                          rescan every library
     stack.py hub count                               number of documents a device sees
     stack.py feed <template> <articles-dir> <articles-url>   print the articles' RSS feed
+    stack.py epub <out> <title> <author> <lang> <chapter.html>…
+                                                     an EPUB, one chapter per article's <article>
     stack.py wait-url <url>                          wait until something answers at the URL
 
-Except `readeck token`, `miniflux key` and `feed`, the commands read URLs and tokens from run/env.
+Except `readeck token`, `miniflux key`, `bookorbit seed`, `feed` and `epub`, the commands read
+URLs and tokens from run/env.
 Standard library only.
 """
 
@@ -27,6 +38,7 @@ import glob
 import html
 import http.cookiejar
 import json
+import mimetypes
 import os
 import re
 import sys
@@ -34,6 +46,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV_FILE = os.path.join(HERE, "run", "env")
@@ -179,6 +193,102 @@ def miniflux_from_env(env=None):
     return Miniflux(env["MINIFLUX_URL"], env["MINIFLUX_TOKEN"])
 
 
+class BookOrbit:
+    def __init__(self, url, token):
+        self.url, self.token = url, token
+
+    def _call(self, method, path, body=None, token=None):
+        return request(method, self.url + "/api/v1" + path, token or self.token, body)[2]
+
+    def books(self):
+        return self._call("POST", "/books/query", {"sort": [{"field": "addedAt", "dir": "asc"}],
+                                                   "pagination": {"page": 0, "size": 200}})["items"]
+
+    def set_status(self, book_id, status):
+        self._call("PATCH", f"/books/{int(book_id)}/status", {"status": status})
+
+    def set_progress(self, book_id, percentage):
+        book = next(b for b in self.books() if b["id"] == int(book_id))
+        file_id = next(f["id"] for f in book["files"] if f["role"] == "primary")
+        self._call("PUT", "/reading-progress", {"writes": [{"fileId": file_id, "percentage": percentage}]})
+
+    def scan(self, user, password):
+        """Rescans every library; needs a session (manage_libraries), which keys do not get."""
+        session = self._call("POST", "/auth/login", {"username": user, "password": password})["accessToken"]
+        for library in self._call("GET", "/libraries", token=session):
+            self._call("POST", f"/scanner/libraries/{library['id']}/scan", token=session)
+
+
+def bookorbit_seed(url, setup_token, user, password):
+    """Creates the owner, a library on /books (which starts a scan) and an API key; returns its token.
+
+    Keys cannot create keys: the key comes from the setup session.
+    """
+    bo = BookOrbit(url, None)
+    session = request("POST", url + "/api/v1/auth/setup", body={
+        "username": user, "name": "Dev", "email": "dev@example.invalid", "password": password,
+    }, headers={"X-Setup-Token": setup_token})[2]["accessToken"]
+    bo._call("POST", "/libraries", {"name": "Livres", "icon": "book", "folders": ["/books"]}, token=session)
+    key = bo._call("POST", "/api-keys", {"name": "reader-hub", "access": "write",
+                                         "permissions": ["library_download"], "expiresInDays": None},
+                   token=session)
+    return key["token"]
+
+
+def bookorbit_from_env(env=None):
+    env = env or read_env()
+    return BookOrbit(env["BOOKORBIT_URL"], env["BOOKORBIT_TOKEN"])
+
+
+def epub(out, title, author, lang, chapters):
+    """Writes an EPUB 3: one XHTML chapter per article's <article>, with the images it references."""
+    xhtml = []
+    images = {}
+    for path in chapters:
+        with open(path) as f:
+            page = f.read()
+        body = re.search(r"<article>(.*?)</article>", page, re.S).group(1)
+        body = re.sub(r"<(img|br|hr)\b([^>]*?)\s*/?>", r"<\1\2/>", body)  # XHTML void elements
+        for src in re.findall(r'src="([^":]+)"', body):
+            images[src] = os.path.join(os.path.dirname(path), src)
+        name = re.search(r"<title>(.*?)</title>", page, re.S).group(1)
+        xhtml.append((name, f'<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
+                            f'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{lang}" lang="{lang}">'
+                            f"<head><title>{name}</title></head><body>{body}</body></html>\n"))
+    files = [(f"ch{i + 1}.xhtml", "application/xhtml+xml", body) for i, (_, body) in enumerate(xhtml)]
+    nav = "".join(f'<li><a href="ch{i + 1}.xhtml">{name}</a></li>' for i, (name, _) in enumerate(xhtml))
+    files.append(("nav.xhtml", "application/xhtml+xml",
+                  '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n'
+                  '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+                  f'<head><title>{html.escape(title)}</title></head><body><nav epub:type="toc"><ol>{nav}</ol>'
+                  "</nav></body></html>\n"))
+    manifest = "".join(f'<item id="ch{i + 1}" href="ch{i + 1}.xhtml" media-type="application/xhtml+xml"/>'
+                       for i in range(len(xhtml)))
+    manifest += '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+    manifest += "".join(f'<item id="img{i}" href="{src}" media-type="{mimetypes.guess_type(src)[0]}"/>'
+                        for i, src in enumerate(images))
+    spine = "".join(f'<itemref idref="ch{i + 1}"/>' for i in range(len(xhtml)))
+    opf = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+           '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           f'<dc:identifier id="id">urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, title)}</dc:identifier>'
+           f"<dc:title>{html.escape(title)}</dc:title><dc:creator>{html.escape(author)}</dc:creator>"
+           f'<dc:language>{lang}</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
+           f"</metadata><manifest>{manifest}</manifest><spine>{spine}</spine></package>\n")
+    container = ('<?xml version="1.0" encoding="utf-8"?>\n'
+                 '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                 '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+                 "</rootfiles></container>\n")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", zipfile.ZIP_STORED)  # first, stored
+        z.writestr("META-INF/container.xml", container)
+        z.writestr("OEBPS/content.opf", opf)
+        for name, _, body in files:
+            z.writestr("OEBPS/" + name, body)
+        for src, path in images.items():
+            z.write(path, "OEBPS/" + src)
+
+
 def feed(template, articles_dir, articles_url):
     """The RSS feed of the articles: each one's <article> inline, its images by absolute URL."""
     items = []
@@ -226,6 +336,21 @@ def main(args):
             miniflux_from_env().flush()
         case ["miniflux", "refresh"]:
             miniflux_from_env().refresh()
+        case ["bookorbit", "seed", url, setup_token, user, password]:
+            print(bookorbit_seed(url, setup_token, user, password))
+        case ["bookorbit", "books"]:
+            for b in bookorbit_from_env().books():
+                read = (b["readStatus"] or {}).get("status", "-")
+                print(b["id"], b["status"], read, b["readingProgress"], b["title"], sep="\t")
+        case ["bookorbit", "status", book_id, status]:
+            bookorbit_from_env().set_status(book_id, status)
+        case ["bookorbit", "progress", book_id, percentage]:
+            bookorbit_from_env().set_progress(book_id, float(percentage))
+        case ["bookorbit", "scan"]:
+            env = read_env()
+            bookorbit_from_env(env).scan(env["BOOKORBIT_USER"], env["BOOKORBIT_PASSWORD"])
+        case ["epub", out, title, author, lang, *chapters] if chapters:
+            epub(out, title, author, lang, chapters)
         case ["feed", template, articles_dir, articles_url]:
             print(feed(template, articles_dir, articles_url))
         case ["hub", "count"]:
