@@ -173,3 +173,13 @@ func TestExpand_PlainGroupGeneratesNothing(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, libs)
 	}
 }
+
+func TestExpand_HandMadeBeforeGenerated(t *testing.T) {
+	docs := []Document{rdoc("d1", "D1", "go"), rdoc("d2", "D2", "rust")}
+	notes := validLib("notes", "Notes")
+	notes.Group = "g"
+	a := validLib("a", "A")
+	a.Position = 1
+	got := expand(t, []Library{a, notes}, []Group{repeating("g", RepeatLabel, nil)}, docs, unreadStates(t, docs))
+	wantIDs(t, got, "notes", "g:go", "g:rust", "a")
+}

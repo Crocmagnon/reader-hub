@@ -199,8 +199,8 @@ func (s *Store) PutUser(ctx context.Context, user reading.UserID, oidcSubject st
 }
 
 func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Library, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT id, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count
-		FROM libraries WHERE user_id = ? ORDER BY position`, user)
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count, position
+		FROM libraries WHERE user_id = ? ORDER BY position, rowid`, user)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +209,7 @@ func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Libra
 	for rows.Next() {
 		var l hub.Library
 		var sources, labels, authors, series, excluded, sort string
-		if err := rows.Scan(&l.ID, &l.Name, &l.Group, &sources, &labels, &authors, &series, &excluded, &l.Status, &sort, &l.Max); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.Group, &sources, &labels, &authors, &series, &excluded, &l.Status, &sort, &l.Max, &l.Position); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(sources), &l.Sources),
@@ -228,11 +228,11 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 		if _, err := tx.q.ExecContext(ctx, `DELETE FROM libraries WHERE user_id = ?`, user); err != nil {
 			return err
 		}
-		for i, l := range libs {
+		for _, l := range libs {
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO libraries
 				(user_id, id, position, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				user, l.ID, i, l.Name, l.Group, toJSON(l.Sources), toJSON(l.Labels), toJSON(l.Authors), toJSON(l.Series),
+				user, l.ID, l.Position, l.Name, l.Group, toJSON(l.Sources), toJSON(l.Labels), toJSON(l.Authors), toJSON(l.Series),
 				toJSON(l.ExcludedLabels), l.Status, toJSON(l.Sort), l.Max); err != nil {
 				return err
 			}
@@ -242,8 +242,8 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 }
 
 func (s *Store) Groups(ctx context.Context, user reading.UserID) ([]hub.Group, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT id, name, repeat_by, template
-		FROM library_groups WHERE user_id = ? ORDER BY position`, user)
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, repeat_by, template, position
+		FROM library_groups WHERE user_id = ? ORDER BY position, rowid`, user)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func (s *Store) Groups(ctx context.Context, user reading.UserID) ([]hub.Group, e
 		var by hub.RepeatKey
 		var tmpl hub.Library
 		var template string
-		if err := rows.Scan(&g.ID, &g.Name, &by, &template); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &by, &template, &g.Position); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(template), &tmpl); err != nil {
@@ -273,13 +273,13 @@ func (s *Store) PutGroups(ctx context.Context, user reading.UserID, groups []hub
 		if _, err := tx.q.ExecContext(ctx, `DELETE FROM library_groups WHERE user_id = ?`, user); err != nil {
 			return err
 		}
-		for i, g := range groups {
+		for _, g := range groups {
 			var r hub.Repeat
 			if g.Repeat != nil {
 				r = *g.Repeat
 			}
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO library_groups (user_id, id, position, name, repeat_by, template)
-				VALUES (?, ?, ?, ?, ?, ?)`, user, g.ID, i, g.Name, r.By, toJSON(r.Template)); err != nil {
+				VALUES (?, ?, ?, ?, ?, ?)`, user, g.ID, g.Position, g.Name, r.By, toJSON(r.Template)); err != nil {
 				return err
 			}
 		}

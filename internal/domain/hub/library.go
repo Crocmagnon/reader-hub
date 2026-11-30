@@ -59,6 +59,7 @@ type Library struct {
 	Status         StatusFilter
 	Sort           []SortKey
 	Max            int // 0 = no maximum; documents being read are kept beyond it
+	Position       int // display order, see arrange
 }
 
 // Members returns the IDs of the documents in lib, in order: the index is the rank.
