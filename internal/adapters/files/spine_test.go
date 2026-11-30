@@ -95,3 +95,42 @@ func TestFiles_SpineNotEPUB(t *testing.T) {
 		}
 	}
 }
+
+// TestFiles_SpineEncodings: a Latin-1 or windows-1252 declaration is read, and
+// a chapter whose text cannot be read gets an estimated length instead of
+// failing the whole spine.
+func TestFiles_SpineEncodings(t *testing.T) {
+	const (
+		latin1  = "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><html><body><p>\xe9t\xe9</p></body></html>"
+		cp1252  = "<?xml version=\"1.0\" encoding=\"windows-1252\"?><html><body><p>\x93ok\x94</p></body></html>"
+		broken  = "<html><body><p>caf\xe9</p></body></html>"
+		good    = `<html><body><p>Two</p></body></html>`
+		opfHead = "<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n<package><manifest>"
+	)
+	b := epub(t,
+		[2]string{"META-INF/container.xml", `<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>`},
+		[2]string{"c.opf", opfHead + "<item id=\"a\" href=\"a.xhtml\" title=\"\xe9\"/><item id=\"b\" href=\"b.xhtml\"/><item id=\"c\" href=\"c.xhtml\"/><item id=\"d\" href=\"d.xhtml\"/></manifest><spine><itemref idref=\"a\"/><itemref idref=\"b\"/><itemref idref=\"c\"/><itemref idref=\"d\"/></spine></package>"},
+		[2]string{"a.xhtml", latin1},
+		[2]string{"b.xhtml", cp1252},
+		[2]string{"c.xhtml", broken},
+		[2]string{"d.xhtml", good},
+	)
+	s := New(t.TempDir())
+	v, _, err := s.Put(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Spine(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := reading.Spine{File: v, Docs: []reading.SpineDoc{
+		{Hash: sha(latin1), TextLen: 3},
+		{Hash: sha(cp1252), TextLen: 4},
+		{Hash: sha(broken), TextLen: len(broken)},
+		{Hash: sha(good), TextLen: 3},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

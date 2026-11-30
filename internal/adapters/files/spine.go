@@ -46,7 +46,9 @@ func (s *Store) Spine(v reading.FileVersion) (reading.Spine, error) {
 		}
 		n, err := textLen(b)
 		if err != nil {
-			return reading.Spine{}, fmt.Errorf("epub %s: %s: %w", v, href, err)
+			// ponytail: an unreadable chapter counts its markup too, so it weighs more than
+			// it should; text lengths only feed percentages, so it beats an unknown spine.
+			n = utf8.RuneCount(b)
 		}
 		sum := sha256.Sum256(b)
 		sp.Docs = append(sp.Docs, reading.SpineDoc{Hash: hex.EncodeToString(sum[:]), TextLen: n})
@@ -114,7 +116,7 @@ func unmarshalEntry(z *zip.Reader, name string, v any) error {
 	if err != nil {
 		return err
 	}
-	if err := xml.Unmarshal(b, v); err != nil {
+	if err := newDecoder(b).Decode(v); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
@@ -124,7 +126,7 @@ func unmarshalEntry(z *zip.Reader, name string, v any) error {
 // whitespace runs collapsed to one space. Each text chunk is followed by a
 // space, so an inline tag inside a word adds one: an accepted approximation.
 func textLen(b []byte) (int, error) {
-	d := xml.NewDecoder(bytes.NewReader(b))
+	d := newDecoder(b)
 	d.Strict = false
 	d.AutoClose = xml.HTMLAutoClose
 	d.Entity = xml.HTMLEntity
@@ -155,6 +157,32 @@ func textLen(b []byte) (int, error) {
 		}
 	}
 	return utf8.RuneCountInString(strings.Join(strings.Fields(text.String()), " ")), nil
+}
+
+func newDecoder(b []byte) *xml.Decoder {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.CharsetReader = latin1
+	return d
+}
+
+// latin1 decodes ISO-8859-1 and windows-1252 to UTF-8, each byte as the code
+// point of the same value: windows-1252's 0x80-0x9F become control characters
+// instead of quotes and dashes (0x85 even a space): text lengths barely move.
+func latin1(charset string, r io.Reader) (io.Reader, error) {
+	switch strings.ToLower(charset) {
+	case "iso-8859-1", "iso8859-1", "latin1", "latin-1", "windows-1252", "cp1252":
+	default:
+		return nil, fmt.Errorf("unsupported encoding %q", charset)
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	rs := make([]rune, len(b))
+	for i, c := range b {
+		rs[i] = rune(c)
+	}
+	return strings.NewReader(string(rs)), nil
 }
 
 func skipped(n xml.Name) bool {
