@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/adapters/config"
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
@@ -100,7 +101,7 @@ func newEnvWith(t *testing.T, withMiniflux bool) *env {
 }
 
 func (e *env) newDevice(name, client string) *device {
-	token, _, err := addDevice(e.t.Context(), e.app.store, e2eUser, name, client)
+	token, _, err := e.app.manage.AddDevice(e.t.Context(), e2eUser, name, hub.ClientType(client))
 	if err != nil {
 		e.t.Fatal(err)
 	}
