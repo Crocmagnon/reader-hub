@@ -2,6 +2,7 @@ package hub
 
 import (
 	"cmp"
+	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -35,6 +36,8 @@ const (
 	// SortAuthor and SortSeries put documents without the value last in both directions.
 	SortAuthor SortField = "author"
 	SortSeries SortField = "series"
+	// SortRandom shuffles at every build; it is only valid as the first key.
+	SortRandom SortField = "random"
 )
 
 type SortKey struct {
@@ -83,8 +86,23 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 		}
 		in = append(in, d)
 	}
+	if len(lib.Sort) > 0 && lib.Sort[0].Field == SortRandom {
+		rand.Shuffle(len(in), func(i, j int) { in[i], in[j] = in[j], in[i] })
+	} else {
+		sortDocuments(in, lib.Sort)
+	}
+	ids := make([]reading.DocumentID, 0, len(in))
+	for i, d := range in {
+		if lib.Max == 0 || i < lib.Max || states[d.ID].Status() == reading.Reading {
+			ids = append(ids, d.ID)
+		}
+	}
+	return ids
+}
+
+func sortDocuments(in []Document, keys []SortKey) {
 	slices.SortFunc(in, func(a, b Document) int {
-		for _, k := range lib.Sort {
+		for _, k := range keys {
 			var c int
 			missing := false
 			switch k.Field {
@@ -109,13 +127,6 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 		}
 		return cmp.Or(a.AddedAt.Compare(b.AddedAt), cmp.Compare(a.ID, b.ID))
 	})
-	ids := make([]reading.DocumentID, 0, len(in))
-	for i, d := range in {
-		if lib.Max == 0 || i < lib.Max || states[d.ID].Status() == reading.Reading {
-			ids = append(ids, d.ID)
-		}
-	}
-	return ids
 }
 
 func firstAuthor(d Document) string {

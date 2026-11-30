@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -173,4 +174,52 @@ func TestMembers_SortSeries(t *testing.T) {
 	wantMembers(t, Members(lib, docs, nil), "l1", "l25", "e1", "f1", "n")
 	lib.Sort[0].Desc = true
 	wantMembers(t, Members(lib, docs, nil), "f1", "e1", "l25", "l1", "n")
+}
+
+func randomLib(max int) (Library, []Document, map[reading.DocumentID]reading.State) {
+	var docs []Document
+	for i := range 20 {
+		docs = append(docs, doc(reading.DocumentID(fmt.Sprintf("d%02d", i)), "t", i))
+	}
+	lib := Library{ID: "l", Sources: []string{"src"}, Status: AllStatuses, Max: max, Sort: []SortKey{{Field: SortRandom}, {Field: SortTitle}}}
+	return lib, docs, nil
+}
+
+func TestMembers_RandomIsAPermutation(t *testing.T) {
+	lib, docs, states := randomLib(0)
+	got := Members(lib, docs, states)
+	if len(got) != 20 {
+		t.Fatalf("len = %d, want 20", len(got))
+	}
+	want := make([]reading.DocumentID, len(docs))
+	for i, d := range docs {
+		want[i] = d.ID
+	}
+	slices.Sort(got)
+	wantMembers(t, got, want...)
+}
+
+func TestMembers_RandomDrawsAgain(t *testing.T) {
+	lib, docs, states := randomLib(0)
+	first := Members(lib, docs, states)
+	for range 5 {
+		if !slices.Equal(first, Members(lib, docs, states)) {
+			return
+		}
+	}
+	t.Fatal("six builds gave the same order")
+}
+
+func TestMembers_RandomKeepsMaxAndReading(t *testing.T) {
+	lib, docs, _ := randomLib(5)
+	states := map[reading.DocumentID]reading.State{"d00": statusState(t, reading.Reading), "d19": statusState(t, reading.Reading)}
+	for range 20 {
+		got := Members(lib, docs, states)
+		if !slices.Contains(got, "d00") || !slices.Contains(got, "d19") {
+			t.Fatalf("a document being read was dropped: %v", got)
+		}
+		if len(got) < 5 || len(got) > 7 {
+			t.Fatalf("len = %d, want 5 to 7", len(got))
+		}
+	}
 }

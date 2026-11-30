@@ -21,6 +21,7 @@ const (
 	ProblemUnknownSource
 	ProblemTooMany
 	ProblemNegative
+	ProblemNotPrimary
 )
 
 func (p Problem) String() string {
@@ -37,6 +38,8 @@ func (p Problem) String() string {
 		return "too many"
 	case ProblemNegative:
 		return "negative"
+	case ProblemNotPrimary:
+		return "not primary"
 	}
 	return fmt.Sprintf("problem %d", int(p))
 }
@@ -158,9 +161,11 @@ func checkFilter(l Library, sources []string) (string, Problem, bool) {
 	case len(l.Sort) > 2:
 		return "sort", ProblemTooMany, false
 	case slices.ContainsFunc(l.Sort, func(k SortKey) bool {
-		return k.Field != SortAdded && k.Field != SortTitle && k.Field != SortAuthor && k.Field != SortSeries
+		return k.Field != SortAdded && k.Field != SortTitle && k.Field != SortAuthor && k.Field != SortSeries && k.Field != SortRandom
 	}):
 		return "sort", ProblemInvalid, false
+	case len(l.Sort) > 1 && l.Sort[1].Field == SortRandom:
+		return "sort", ProblemNotPrimary, false
 	case l.Max < 0:
 		return "max", ProblemNegative, false
 	}
