@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -644,4 +645,62 @@ func (s *ManageService) PreviewGroup(ctx context.Context, user reading.UserID, g
 		return nil
 	})
 	return cs, err
+}
+
+// Suggestions are the distinct labels, authors and series of a user's live
+// documents, sorted ignoring case and accents: what the forms' filters complete.
+// Values differing only by case or accents stay apart, as the filters match exactly.
+type Suggestions struct {
+	Labels, Authors, Series []Suggestion
+}
+
+// Suggestion is a value and the sources whose documents carry it, sorted.
+type Suggestion struct {
+	Value   string
+	Sources []string
+}
+
+func (s *ManageService) Suggestions(ctx context.Context, user reading.UserID) (sg Suggestions, err error) {
+	err = s.tx(ctx, func(tx ManageStore) error {
+		docs, _, err := liveDocuments(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		var labels, authors, series []Suggestion
+		for _, d := range docs {
+			for _, v := range d.Labels {
+				labels = append(labels, Suggestion{v, []string{d.Source}})
+			}
+			for _, v := range d.Authors {
+				authors = append(authors, Suggestion{v, []string{d.Source}})
+			}
+			series = append(series, Suggestion{d.Series, []string{d.Source}})
+		}
+		sg = Suggestions{Labels: distinct(labels), Authors: distinct(authors), Series: distinct(series)}
+		return nil
+	})
+	return sg, err
+}
+
+// distinct sorts vs by Fold, then exactly, and merges equal values, their
+// sources joined; empty values are dropped.
+func distinct(vs []Suggestion) []Suggestion {
+	slices.SortStableFunc(vs, func(a, b Suggestion) int {
+		return cmp.Or(cmp.Compare(Fold(a.Value), Fold(b.Value)), cmp.Compare(a.Value, b.Value))
+	})
+	var out []Suggestion
+	for _, v := range vs {
+		switch {
+		case v.Value == "":
+		case len(out) > 0 && out[len(out)-1].Value == v.Value:
+			last := &out[len(out)-1]
+			if !slices.Contains(last.Sources, v.Sources[0]) {
+				last.Sources = append(last.Sources, v.Sources[0])
+				slices.Sort(last.Sources)
+			}
+		default:
+			out = append(out, v)
+		}
+	}
+	return out
 }

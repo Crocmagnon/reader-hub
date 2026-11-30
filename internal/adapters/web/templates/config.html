@@ -1,0 +1,18 @@
+{{define "content"}}
+<h1>Configuration</h1>
+<section class="card">
+<div class="card-head"><h2>Liseuses</h2> <a class="button primary small" href="/web/devices/new">Ajouter une liseuse</a></div>
+{{with .Devices}}<ul class="items">
+{{range .}}<li class="line"><span class="name">{{.Name}}</span> <a class="edit danger-link" href="/web/devices/{{.ID}}/revoke" aria-label="Révoquer « {{.Name}} »">Révoquer</a>
+<span class="brief">{{.Client}} · dernière synchronisation {{date .LastSync "jamais"}}{{if not .Added.IsZero}} · ajoutée le {{date .Added ""}}{{end}}</span></li>
+{{end}}</ul>{{else}}<p class="empty">Aucune liseuse.</p>{{end}}
+</section>
+<section class="card">
+<div class="card-head"><h2>Sources</h2></div>
+{{with .Sources}}<ul class="items">
+{{range .}}<li class="line"><span class="name">{{.Source}}</span> <span class="count">{{if .Error}}<span class="pill pill-error">Erreur</span>{{else if .LastSuccess.IsZero}}<span class="pill">Jamais interrogée</span>{{else}}<span class="pill pill-ok">OK</span>{{end}}</span>
+{{if or .Error (not .LastSuccess.IsZero)}}<span class="brief">{{if .Error}}en erreur depuis {{date .ErrorSince "—"}} · {{end}}dernier passage réussi {{date .LastSuccess "jamais"}}</span>{{end}}
+{{with .Error}}<code class="error-message">{{.}}</code>{{end}}</li>
+{{end}}</ul>{{else}}<p class="empty">Aucune source configurée.</p>{{end}}
+</section>
+{{end}}

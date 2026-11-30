@@ -23,6 +23,7 @@
   --accent: #1f5c6e;
   --accent-ink: #ffffff;
   --danger: #a1281c;
+  --ok: #2e6b45;
   --focus: #1f5c6e;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
@@ -38,6 +39,7 @@
     --accent: #8cc3d1;
     --accent-ink: #10181a;
     --danger: #f29285;
+    --ok: #8fcfa3;
     --focus: #8cc3d1;
   }
 }
@@ -401,29 +403,9 @@ p.error {
 }
 
 /* Collection preview: the filters as a definition list, then the documents in rank order. */
-.summary {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.375rem 1.5rem;
-  max-width: 38rem;
-  margin: 0 0 1.5rem;
-}
 
-.summary > div {
-  display: contents;
-}
 
-.summary dt {
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.85; /* the baseline of the 16px value next to it */
-}
 
-.summary dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 
 .actions {
   display: flex;
@@ -529,13 +511,44 @@ p.error {
 }
 
 .order {
-  max-width: 38rem;
+  max-width: 40rem;
   margin-bottom: 1.5rem;
-  border-top: 1px solid var(--ink);
 }
 
-.order ol {
+.order > li.card {
+  margin: 0 0 1rem;
+}
+
+.order > li > .order-row {
+  padding-inline: 1rem;
+}
+
+.order ol > li > .order-row,
+.order .generated {
+  padding-inline: 1rem 1rem;
   margin-left: 1.5rem;
+}
+
+.order ol > li:last-child > .order-row,
+.order .generated {
+  border-bottom: 0;
+}
+
+header nav a {
+  color: var(--muted);
+  text-decoration: none;
+  padding-bottom: 0.25rem;
+  border-bottom: 2px solid transparent;
+}
+
+header nav a:hover {
+  color: var(--ink);
+}
+
+header nav a[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
 }
 
 .order > li > .order-row {
@@ -554,7 +567,20 @@ p.error {
 }
 
 .order .generated {
+  display: block;
   color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.order .generated summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+}
+
+.order .generated ul {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+  columns: 12rem;
 }
 
 .order-row > span {
@@ -584,4 +610,344 @@ p.error {
 
 .order-row button[value="up"]:only-child {
   margin-right: 2.625rem;
+}
+
+/* Navigation between the collections and the configuration. */
+header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-right: auto;
+  margin-left: 1.5rem;
+}
+
+/* The home page: a card per group, one line per collection, the whole line a link to its preview. */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.page-head > .actions {
+  margin: 0;
+}
+
+.button.small {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.button.primary {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+
+.card {
+  margin: 1.5rem 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.card-head > h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.edit {
+  font-size: 0.875rem;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.items > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+a.row,
+.items > li.line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.125rem 1rem;
+  padding: 0.625rem 1rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.row:hover {
+  background: var(--paper);
+}
+
+.items > li.line {
+  padding: 0.625rem 1rem;
+}
+
+a.row .name,
+li.line .name {
+  font-weight: 600;
+}
+
+a.row.generated .name {
+  font-weight: 400;
+  font-style: italic;
+}
+
+a.row .count,
+li.line .count,
+li.line .edit {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+a.row .brief,
+li.line .brief {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.card > .empty {
+  margin: 0;
+  padding: 0.625rem 1rem;
+  color: var(--muted);
+}
+
+.danger-link {
+  color: var(--danger);
+}
+
+/* A group preview's collections, folded. */
+details.collection {
+  border-bottom: 1px solid var(--rule);
+  padding: 0.5rem 0;
+}
+
+details.collection > summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+details.collection > summary::before {
+  content: "▸";
+  color: var(--muted);
+}
+
+details.collection[open] > summary::before {
+  content: "▾";
+}
+
+details.collection > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.collection > summary > h3 {
+  display: inline;
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+details.collection > summary .count {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* A source's state: a coloured dot and its word. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.pill::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pill-ok {
+  color: var(--ok);
+}
+
+.pill-error {
+  color: var(--danger);
+}
+
+/* A source's last error, under its line. */
+.error-message {
+  grid-column: 1 / -1;
+  margin-top: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  border-left: 3px solid var(--danger);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+/* Forms: cards of fields, chips for checkboxes and radios, a save bar. */
+.card-body {
+  padding: 1rem;
+}
+
+form.cards .card {
+  margin: 0 0 1.25rem;
+}
+
+.field,
+fieldset.chips,
+fieldset.sort {
+  display: block;
+  margin: 0 0 1.25rem;
+}
+
+.card-body > :last-child {
+  margin-bottom: 0;
+}
+
+.field > input,
+.field > select {
+  display: block;
+}
+
+.hint {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.field > .error,
+fieldset > .error {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The box stays in the page, focusable and announced; its label is the chip. */
+.chip-row > input,
+.sort-key > input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+label.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 400;
+  cursor: pointer;
+  user-select: none;
+}
+
+label.chip:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+input:checked + label.chip {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+input:focus-visible + label.chip {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+input[aria-invalid="true"] + label.chip {
+  border-color: var(--danger);
+}
+
+.sort-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.sort-key > select {
+  width: auto;
+}
+
+.sort-key > label:not(.chip) {
+  margin: 0;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.form-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.form-bar > .delete {
+  margin-left: auto;
+}
+
+/* A group without repetition has no filters nor template. */
+form:has(#repeat-none:checked) .template,
+form:has(#repeat-none:checked) .repeat-hint {
+  display: none;
+}
+
+/* The form and its live preview side by side on wide screens. */
+@media (min-width: 64rem) {
+  .editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+
+  .editor > .live-preview {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
 }

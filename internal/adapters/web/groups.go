@@ -23,11 +23,11 @@ type groupForm struct {
 // groupFields are the group form's fields a *hub.GroupError can be shown next to.
 var groupFields = []string{"name", "repeat", "sources", "status", "sort", "max"}
 
-// groupView is a group of the home page and its collections, generated ones included.
+// groupView is a group of the home page: its manual collections and how many it generates.
 type groupView struct {
 	Group     hub.Group
-	Libraries []hub.LibraryInfo
-	Generated int // how many of Libraries are generated
+	Manual    []hub.LibraryInfo
+	Generated int // how many generated collections it has
 }
 
 // handleGroupForm shows (GET) or saves (POST) a new group, or the one of ID {id}.
@@ -39,7 +39,7 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 	if id != "" {
 		g, err := s.manage.Group(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
-			s.notFound(w)
+			s.notFound(w, user)
 			return
 		} else if err != nil {
 			s.fail(w, r, "group", err)
@@ -52,12 +52,14 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 	}
 	f.page = page{User: user, Title: title}
 	if r.Method != http.MethodPost {
+		f.Suggestions = s.suggest(r, user)
 		s.render(w, http.StatusOK, "group_form", f)
 		return
 	}
 
 	g, ok := parseGroupForm(r, &f, configured)
 	if !ok {
+		f.Suggestions = s.suggest(r, user)
 		s.render(w, http.StatusUnprocessableEntity, "group_form", f)
 		return
 	}
@@ -77,12 +79,13 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 		return
 	}
 	if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w)
+		s.notFound(w, user)
 		return
 	} else if err != nil {
 		s.fail(w, r, "save group", err)
 		return
 	}
+	f.Suggestions = s.suggest(r, user)
 	s.render(w, http.StatusUnprocessableEntity, "group_form", f)
 }
 
@@ -114,30 +117,7 @@ func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.Group
 	return err
 }
 
-// handleGroupPreview lists the collections of group {id} as the devices get them.
-func (s *server) handleGroupPreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
-	g, err := s.manage.Group(r.Context(), user, hub.GroupID(r.PathValue("id")))
-	if errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w)
-		return
-	} else if err != nil {
-		s.fail(w, r, "group", err)
-		return
-	}
-	cs, err := s.manage.PreviewGroup(r.Context(), user, g)
-	if err != nil {
-		s.fail(w, r, "group preview", err)
-		return
-	}
-	s.render(w, http.StatusOK, "group_preview", struct {
-		page
-		Group       hub.Group
-		Collections []hub.CollectionPreview
-	}{page{User: user, Title: "Aperçu de « " + g.Name + " »"}, g, cs})
-}
-
-// handleGroupLivePreview renders the group the form posts as the preview page
-// lists it, or the errors saving it would meet, saving nothing: the form's
+// handleGroupLivePreview renders the collections of the group the form posts, or the errors saving it would meet, saving nothing: the form's
 // live preview.
 func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.GroupID(r.PathValue("id"))
@@ -146,7 +126,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 	if ok {
 		if err := s.manage.CheckGroup(r.Context(), user, g); err != nil {
 			if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
-				s.notFound(w)
+				s.notFound(w, user)
 				return
 			} else if err != nil {
 				s.fail(w, r, "check group", err)
@@ -160,7 +140,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 		FormError   string
 	}{Errors: f.Errors, FormError: f.FormError}
 	if len(f.Errors) > 0 || f.FormError != "" {
-		s.renderPart(w, http.StatusUnprocessableEntity, "group_preview", "group_live", data)
+		s.renderPart(w, http.StatusUnprocessableEntity, "group_form", "group_live", data)
 		return
 	}
 	var err error
@@ -168,7 +148,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 		s.fail(w, r, "group preview", err)
 		return
 	}
-	s.renderPart(w, http.StatusOK, "group_preview", "group_live", data)
+	s.renderPart(w, http.StatusOK, "group_form", "group_live", data)
 }
 
 // blocker describes err, a *hub.GroupError or *hub.LibraryError about a
@@ -199,7 +179,7 @@ func (s *server) blocker(r *http.Request, user reading.UserID, err error) (msg, 
 func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	g, err := s.manage.Group(r.Context(), user, hub.GroupID(r.PathValue("id")))
 	if errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w)
+		s.notFound(w, user)
 		return
 	} else if err != nil {
 		s.fail(w, r, "group", err)
@@ -218,7 +198,7 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 		s.log.Info("group deleted", "user", user, "group", g.ID, "name", g.Name)
 		http.Redirect(w, r, "/web/", http.StatusSeeOther)
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w)
+		s.notFound(w, user)
 	default:
 		// Another stored group or collection is invalid: a source left the configuration.
 		if data.Error, data.OtherURL, err = s.blocker(r, user, err); err != nil {
@@ -239,9 +219,10 @@ func groupViews(groups []hub.Group, libs []hub.LibraryInfo) ([]groupView, []hub.
 	var lone []hub.LibraryInfo
 	for _, l := range libs {
 		if i, ok := index[l.Group]; ok {
-			views[i].Libraries = append(views[i].Libraries, l)
 			if l.ID.Generated() {
 				views[i].Generated++
+			} else {
+				views[i].Manual = append(views[i].Manual, l)
 			}
 		} else {
 			lone = append(lone, l)

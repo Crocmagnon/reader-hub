@@ -1,105 +1,28 @@
 {{define "content"}}
-<h1 class="visually-hidden">reader-hub</h1>
-<section>
-<h2 id="devices">Liseuses</h2>
-{{if .Devices}}
-<div class="table-scroll" role="region" aria-labelledby="devices" tabindex="0">
-<table>
-<thead><tr><th scope="col">Nom</th><th scope="col">Client</th><th scope="col">Ajoutée le</th><th scope="col">Dernière synchronisation</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-<tbody>
-{{range .Devices}}
-<tr>
-<td>{{.Name}}</td>
-<td>{{.Client}}</td>
-<td>{{date .Added "—"}}</td>
-<td>{{date .LastSync "jamais"}}</td>
-<td><a href="/web/devices/{{.ID}}/revoke">Révoquer</a></td>
-</tr>
-{{end}}
-</tbody>
-</table>
+<div class="page-head">
+<h1>Collections</h1>
+<p class="actions"><a class="button primary" href="/web/libraries/new">Créer une collection</a> <a class="button" href="/web/groups/new">Créer un groupe</a> <a class="button" href="/web/order">Ordre d'affichage</a></p>
 </div>
-{{else}}
-<p>Aucune liseuse.</p>
-{{end}}
-<p><a class="button" href="/web/devices/new">Ajouter une liseuse</a></p>
-</section>
-<section>
-<h2 id="sources">Sources</h2>
-{{if .Sources}}
-<div class="table-scroll" role="region" aria-labelledby="sources" tabindex="0">
-<table>
-<thead><tr><th scope="col">Source</th><th scope="col">Dernier passage</th><th scope="col">État</th></tr></thead>
-<tbody>
-{{range .Sources}}
-<tr>
-<td>{{.Source}}</td>
-<td>{{date .LastSuccess "jamais"}}</td>
-<td>{{if .Error}}<span class="error">Erreur depuis {{date .ErrorSince "—"}} : {{.Error}}</span>{{else if .LastSuccess.IsZero}}—{{else}}OK{{end}}</td>
-</tr>
-{{end}}
-</tbody>
-</table>
-</div>
-{{else}}
-<p>Aucune source configurée.</p>
-{{end}}
-</section>
-<section>
-<h2 id="libraries">Collections</h2>
-{{if .Libraries}}
-<div class="table-scroll" role="region" aria-labelledby="libraries" tabindex="0">
-<table>
-<thead><tr><th scope="col">Nom</th><th scope="col">Sources</th><th scope="col">Étiquettes</th><th scope="col">Statut</th><th scope="col">Tri</th><th scope="col">Maximum</th><th scope="col">Documents</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-<tbody>
-{{range .Libraries}}
-<tr>
-<td>{{.Name}}</td>
-<td>{{join .Sources}}</td>
-<td>{{template "labels" .}}</td>
-<td>{{template "status" .}}</td>
-<td>{{template "sort" .}}</td>
-<td>{{if .Max}}{{.Max}}{{else}}sans limite{{end}}</td>
-<td>{{.Count}} document{{if gt .Count 1}}s{{end}}</td>
-<td><a href="/web/libraries/{{.ID}}/preview">Aperçu</a> <a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a></td>
-</tr>
-{{end}}
-</tbody>
-</table>
-</div>
-{{else}}
-<p>Aucune collection.</p>
-{{end}}
-<p><a class="button" href="/web/libraries/new">Créer une collection</a></p>
-</section>
-<section>
-<h2 id="groups">Groupes</h2>
+{{with .Libraries}}<section class="card">
+<div class="card-head"><h2>Hors groupe</h2></div>
+<ul class="items">
+{{range .}}{{template "item" .}}{{end}}
+</ul>
+</section>{{end}}
 {{range .Groups}}{{$g := .Group}}{{$n := .Generated}}
-<h3 id="group-{{$g.ID}}">{{$g.Name}}</h3>
-<p class="actions">{{with $g.Repeat}}<span>répété par {{template "repeat" .By}} — {{$n}} collection{{if gt $n 1}}s{{end}}</span>{{end}}
-<a href="/web/groups/{{$g.ID}}/preview">Aperçu</a> <a href="/web/groups/{{$g.ID}}">Modifier</a> <a href="/web/groups/{{$g.ID}}/delete">Supprimer</a></p>
-{{if .Libraries}}
-<div class="table-scroll" role="region" aria-labelledby="group-{{$g.ID}}" tabindex="0">
-<table>
-<thead><tr><th scope="col">Nom</th><th scope="col">Documents</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-<tbody>
-{{range .Libraries}}
-<tr>
-{{/* A generated collection has no form: its group's preview shows it. */}}
-<td>{{if .ID.Generated}}<a href="/web/groups/{{$g.ID}}/preview#{{urlquery .ID}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
-<td>{{.Count}} document{{if gt .Count 1}}s{{end}}</td>
-<td>{{if not .ID.Generated}}<a href="/web/libraries/{{.ID}}/preview">Aperçu</a> <a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a>{{end}}</td>
-</tr>
-{{end}}
-</tbody>
-</table>
-</div>
-{{else}}
-<p>Aucune collection.</p>
-{{end}}
+<section class="card">
+<div class="card-head"><h2>{{$g.Name}}</h2> <a class="edit" href="/web/groups/{{$g.ID}}">Modifier le groupe</a></div>
+<ul class="items">
+{{range .Manual}}{{template "item" .}}{{end}}
+{{with $g.Repeat}}<li><a class="row generated" href="/web/groups/{{$g.ID}}"><span class="name">{{$n}} collection{{if gt $n 1}}s{{end}} par {{template "repeat" .By}}</span> <span class="brief">{{template "brief" .Template}}</span> <span class="count">›</span></a></li>{{end}}
+</ul>
+{{if not (or .Manual $g.Repeat)}}<p class="empty">Aucune collection.</p>{{end}}
+</section>
 {{else}}
 <p>Aucun groupe.</p>
 {{end}}
-<p><a class="button" href="/web/groups/new">Créer un groupe</a> <a class="button" href="/web/order">Ordre d'affichage</a></p>
-</section>
 {{end}}
+{{define "item"}}<li><a class="row" href="/web/libraries/{{.ID}}"><span class="name">{{.Name}}</span> <span class="brief">{{template "brief" .Library}}</span> <span class="count">{{.Count}} document{{if gt .Count 1}}s{{end}} ›</span></a></li>
+{{end}}
+{{/* A collection's filters in one line: sources, status, sort, labels. */}}
+{{define "brief"}}{{join .Sources}} · {{template "status" .}} · {{template "sort" .}}{{if or .Labels .ExcludedLabels}} · {{template "labels" .}}{{end}}{{if .Max}} · max {{.Max}}{{end}}{{end}}

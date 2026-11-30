@@ -1,24 +1,37 @@
-{{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
+{{define "head"}}<script src="{{htmxURL}}" defer></script>
+<script src="{{completeURL}}" defer></script>{{end}}
 {{define "content"}}
 <h1>{{.Title}}</h1>
 {{with .FormError}}<p class="error" role="alert">{{.}}{{if $.Other}} <a href="/web/libraries/{{$.Other}}">La modifier</a>{{end}}</p>{{end}}
-<form method="post" id="library-form">
-<p>
+<div class="editor">
+<form method="post" id="library-form" class="cards">
+<section class="card">
+<div class="card-head"><h2>Collection</h2></div>
+<div class="card-body">
+<div class="field">
 <label for="name">Nom</label>
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
 {{with .Errors.name}}<span class="error" id="name-error">{{.}}</span>{{end}}
-</p>
-<p>
+</div>
+<div class="field">
 <label for="group">Groupe</label>
 <select id="group" name="group"{{if .Errors.group}} aria-invalid="true" aria-describedby="group-error"{{end}}><option value="">aucun</option>
 {{range .Groups}}<option value="{{.ID}}"{{if eq .ID $.Group}} selected{{end}}>{{.Name}}</option>
 {{end}}</select>
 {{with .Errors.group}}<span class="error" id="group-error">{{.}}</span>{{end}}
-</p>
+</div>
+</div>
+</section>
 {{template "filters" .}}
-<p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/libraries/{{.ID}}/preview">Aperçu</a>{{end}}</p>
+<div class="form-bar"><button type="submit">Enregistrer</button> <a class="button" href="/web/">Annuler</a>{{if .ID}}<a class="danger-link delete" href="/web/libraries/{{.ID}}/delete">Supprimer</a>{{end}}</div>
 </form>
 {{/* Filled by htmx as the form changes; empty without JavaScript. */}}
 <section class="live-preview" aria-live="polite" hx-post="/web/libraries/{{or .ID "new"}}/preview" hx-include="#library-form" hx-sync="this:replace"
  hx-trigger="{{if .ID}}load, {{end}}input changed delay:400ms from:#library-form, change changed from:#library-form"></section>
+</div>
 {{end}}
+{{/* The live preview: the documents, or why there are none. */}}
+{{define "live"}}<h2>Aperçu</h2>
+{{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}
+{{template "members" .}}
+{{end}}{{end}}

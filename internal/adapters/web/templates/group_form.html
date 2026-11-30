@@ -1,30 +1,48 @@
-{{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
+{{define "head"}}<script src="{{htmxURL}}" defer></script>
+<script src="{{completeURL}}" defer></script>{{end}}
 {{define "content"}}
 <h1>{{.Title}}</h1>
 {{with .FormError}}<p class="error" role="alert">{{.}}{{with $.OtherURL}} <a href="{{.}}">Modifier</a>{{end}}</p>{{end}}
-<form method="post" id="group-form">
-<p>
+<div class="editor">
+<form method="post" id="group-form" class="cards">
+<section class="card">
+<div class="card-head"><h2>Groupe</h2></div>
+<div class="card-body">
+<div class="field">
 <label for="name">Nom</label>
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
 {{with .Errors.name}}<span class="error" id="name-error">{{.}}</span>{{end}}
-</p>
-<fieldset{{if .Errors.repeat}} aria-describedby="repeat-error"{{end}}>
+</div>
+<fieldset class="chips"{{if .Errors.repeat}} aria-describedby="repeat-error"{{end}}>
 <legend>Répéter par</legend>
+<div class="chip-row">
 <input type="radio" id="repeat-none" name="repeat" value="none"{{if eq .Repeat "none"}} checked{{end}}>
-<label for="repeat-none">aucun</label>
+<label for="repeat-none" class="chip">aucun</label>
 <input type="radio" id="repeat-label" name="repeat" value="label"{{if eq .Repeat "label"}} checked{{end}}>
-<label for="repeat-label">étiquette</label>
+<label for="repeat-label" class="chip">étiquette</label>
 <input type="radio" id="repeat-author" name="repeat" value="author"{{if eq .Repeat "author"}} checked{{end}}>
-<label for="repeat-author">auteur</label>
+<label for="repeat-author" class="chip">auteur</label>
 <input type="radio" id="repeat-series" name="repeat" value="series"{{if eq .Repeat "series"}} checked{{end}}>
-<label for="repeat-series">série</label>
+<label for="repeat-series" class="chip">série</label>
+</div>
+<span class="hint repeat-hint">Une collection par valeur trouvée dans les documents filtrés ci-dessous. Le tri et le maximum s'appliquent à chacune.</span>
 {{with .Errors.repeat}}<span class="error" id="repeat-error">{{.}}</span>{{end}}
 </fieldset>
-<p>Le tri et le maximum s'appliquent à chaque collection générée ; les autres champs filtrent les documents du groupe. Ignorés sans répétition.</p>
+</div>
+</section>
 {{template "filters" .}}
-<p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/groups/{{.ID}}/preview">Aperçu</a>{{end}}</p>
+<div class="form-bar"><button type="submit">Enregistrer</button> <a class="button" href="/web/">Annuler</a>{{if .ID}}<a class="danger-link delete" href="/web/groups/{{.ID}}/delete">Supprimer</a>{{end}}</div>
 </form>
 {{/* Filled by htmx as the form changes; empty without JavaScript. */}}
 <section class="live-preview" aria-live="polite" hx-post="/web/groups/{{or .ID "new"}}/preview" hx-include="#group-form" hx-sync="this:replace"
  hx-trigger="{{if .ID}}load, {{end}}input changed delay:400ms from:#group-form, change changed from:#group-form"></section>
+</div>
 {{end}}
+{{/* The live preview: each collection, folded, as the devices get it, or why there are none. */}}
+{{define "group_live"}}<h2>Aperçu</h2>
+{{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}{{range .Collections}}
+<details class="collection">
+<summary><h3>{{.Library.Name}}</h3> <span class="count">{{template "count" .}}</span></summary>
+{{template "documents" .}}
+</details>
+{{else}}<p>Ce groupe n'apparaîtra pas sur les liseuses : il n'a aucune collection à montrer.</p>{{end}}{{end}}{{end}}

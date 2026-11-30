@@ -15,6 +15,7 @@ type orderRow struct {
 	Up, Down       bool
 	Collections    []orderRow    // a group's hand-made collections
 	Generated      []hub.Library // a group's generated collections
+	By             hub.RepeatKey // what a repeated group generates by
 }
 
 // orderRows builds the order page's rows from the display order.
@@ -25,6 +26,9 @@ func orderRows(items []hub.OrderItem) []orderRow {
 			rows[i] = orderRow{Kind: "libraries", ID: string(it.Library.ID), Name: it.Library.Name}
 		} else {
 			rows[i] = orderRow{Kind: "groups", ID: string(it.Group.ID), Name: it.Group.Name, Generated: it.Generated}
+			if it.Group.Repeat != nil {
+				rows[i].By = it.Group.Repeat.By
+			}
 			for j, l := range it.Collections {
 				rows[i].Collections = append(rows[i].Collections, orderRow{Kind: "libraries", ID: string(l.ID), Name: l.Name,
 					Up: j > 0, Down: j < len(it.Collections)-1})
@@ -87,7 +91,7 @@ func (s *server) move(w http.ResponseWriter, r *http.Request, user reading.UserI
 		}
 		http.Redirect(w, r, "/web/order", http.StatusSeeOther)
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w)
+		s.notFound(w, user)
 	default:
 		s.fail(w, r, "move", err)
 	}
