@@ -22,6 +22,8 @@ var (
 	templateFS embed.FS
 	//go:embed static/style.css
 	styleCSS []byte
+	//go:embed static/literata.woff2
+	literataWOFF2 []byte
 )
 
 const csp = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
@@ -77,6 +79,10 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("GET /web/static/style.css", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write(styleCSS)
+	})
+	mux.HandleFunc("GET /web/static/literata.woff2", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "font/woff2")
+		_, _ = w.Write(literataWOFF2)
 	})
 	protected := new(http.CrossOriginProtection).Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

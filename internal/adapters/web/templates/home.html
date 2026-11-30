@@ -1,8 +1,9 @@
 {{define "content"}}
 <h1>reader-hub</h1>
 <section>
-<h2>Liseuses</h2>
+<h2 id="devices">Liseuses</h2>
 {{if .Devices}}
+<div class="table-scroll" role="region" aria-labelledby="devices" tabindex="0">
 <table>
 <thead><tr><th scope="col">Nom</th><th scope="col">Client</th><th scope="col">Ajoutée le</th><th scope="col">Dernière synchronisation</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
 <tbody>
@@ -17,14 +18,16 @@
 {{end}}
 </tbody>
 </table>
+</div>
 {{else}}
 <p>Aucune liseuse.</p>
 {{end}}
-<p><a href="/web/devices/new">Ajouter une liseuse</a></p>
+<p><a class="button" href="/web/devices/new">Ajouter une liseuse</a></p>
 </section>
 <section>
-<h2>Collections</h2>
+<h2 id="libraries">Collections</h2>
 {{if .Libraries}}
+<div class="table-scroll" role="region" aria-labelledby="libraries" tabindex="0">
 <table>
 <thead><tr><th scope="col">Nom</th><th scope="col">Sources</th><th scope="col">Étiquettes</th><th scope="col">Statut</th><th scope="col">Tri</th><th scope="col">Maximum</th><th scope="col">Documents</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
 <tbody>
@@ -42,9 +45,10 @@
 {{end}}
 </tbody>
 </table>
+</div>
 {{else}}
 <p>Aucune collection.</p>
 {{end}}
-<p><a href="/web/libraries/new">Créer une collection</a></p>
+<p><a class="button" href="/web/libraries/new">Créer une collection</a></p>
 </section>
 {{end}}

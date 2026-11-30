@@ -1,53 +1,360 @@
-body {
-  font-family: system-ui, sans-serif;
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: 0 1rem;
-  line-height: 1.5;
+/* Literata (OFL, literata-OFL.txt): the typeface designed for reading on e-readers. Built from
+   googlefonts/literata's fonts/variable/Literata[opsz,wght].ttf with fonttools:
+     fonttools varLib.instancer Literata[opsz,wght].ttf opsz=12 wght=400:700 -o lit.ttf
+     pyftsubset lit.ttf --flavor=woff2 --output-file=literata.woff2 \
+       --unicodes=U+0020-007E,U+00A0-00FF,U+0152-0153,U+0178,U+2010-2014,U+2018-201E,U+2022,U+2026,U+202F,U+2039-203A,U+20AC,U+2190-2193,U+2212 \
+       --layout-features=kern,liga,clig,calt,ccmp,locl,mark,mkmk,onum,lnum,tnum,pnum */
+@font-face {
+  font-family: "Literata";
+  src: url("/web/static/literata.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
 }
 
+/* E-ink paper and ink: cool grey, one blue-green accent. */
+:root {
+  color-scheme: light dark;
+  --paper: #f2f3ef;
+  --surface: #fbfbf9;
+  --ink: #1c2120;
+  --muted: #545c58;
+  --rule: #cfd4cd;
+  --field: #79817c;
+  --accent: #1f5c6e;
+  --accent-ink: #ffffff;
+  --danger: #a1281c;
+  --focus: #1f5c6e;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171a19;
+    --surface: #1f2322;
+    --ink: #e3e6e1;
+    --muted: #a3aaa5;
+    --rule: #353c39;
+    --field: #6b736f;
+    --accent: #8cc3d1;
+    --accent-ink: #10181a;
+    --danger: #f29285;
+    --focus: #8cc3d1;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Literata", Georgia, serif;
+  font-size: 100%;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 0 1rem 4rem;
+}
+
+@media (min-width: 40rem) {
+  body {
+    padding-inline: 2rem;
+  }
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Header: the wordmark and the logout button. */
 header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1rem 0;
-  border-bottom: 1px solid #ccc;
+  gap: 1rem;
+  padding: 1.25rem 0 1rem;
+  border-bottom: 1px solid var(--rule);
 }
 
-:root {
-  color-scheme: light dark;
+header > a {
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+header > a:hover {
+  text-decoration: underline;
+}
+
+header form {
+  margin: 0;
+}
+
+/* Type scale: 16 / 20 / 32. */
+h1 {
+  margin: 2.5rem 0 1.5rem;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+section {
+  margin-top: 3rem;
+}
+
+main > h1 + section {
+  margin-top: 0;
+}
+
+p,
+form,
+pre {
+  max-width: 38rem;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+
+pre {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  line-height: 1.5;
+}
+
+/* Tables scroll inside their own box on narrow screens. */
+.table-scroll {
+  position: relative; /* contains the visually hidden headers */
+  overflow-x: auto;
+  margin: 0 0 1.25rem;
+  border-top: 1px solid var(--ink);
 }
 
 table {
   border-collapse: collapse;
   width: 100%;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 th,
 td {
   text-align: left;
-  padding: 0.25rem 0.5rem;
-  border-bottom: 1px solid #ccc;
+  vertical-align: baseline;
+  padding: 0.625rem 1rem 0.625rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+th {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td:first-child {
+  min-width: 9rem;
+  font-weight: 600;
+}
+
+tbody td:last-child {
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+tbody td:last-child a + a {
+  margin-left: 1rem;
+}
+
+/* Forms: labels above fields, options as a list. */
+label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+input[type="text"],
+input[type="number"],
+select {
+  width: 100%;
+  max-width: 28rem;
+  padding: 0.5rem 0.625rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--field);
+  border-radius: 4px;
+  font: inherit;
+}
+
+input[type="number"] {
+  max-width: 8rem;
+}
+
+input[readonly] {
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+form > p {
+  margin-bottom: 1.5rem;
 }
 
 fieldset {
-  margin: 1rem 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 
-:focus-visible {
-  outline: 3px solid #4a90e2;
-  outline-offset: 2px;
+legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+fieldset label {
+  margin: 0;
+  font-weight: 400;
+}
+
+fieldset > p,
+fieldset > .error {
+  grid-column: 1 / -1;
+}
+
+/* A sort key: its label, then the field and its "décroissant" box on one line. */
+fieldset > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin: 0 0 0.5rem;
+}
+
+fieldset > p > label:first-child {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+fieldset > p > select {
+  width: auto;
+  min-width: 12rem;
+}
+
+button,
+.button {
+  display: inline-block;
+  padding: 0.5rem 1.125rem;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  filter: brightness(1.12);
+}
+
+/* Secondary: the logout button and the "add" links under the tables. */
+header button,
+.button {
+  color: var(--accent);
+  background: transparent;
+}
+
+header button {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+button.danger {
+  color: var(--paper);
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* The submit button and its "Annuler" link. */
+p:has(> button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  margin-top: 2rem;
 }
 
 .error {
   display: block;
-  color: #c00;
+  color: var(--danger);
+  font-size: 0.9375rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  .error {
-    color: #f77;
-  }
+p.error {
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--danger);
+  background: var(--surface);
 }
 
 .visually-hidden {

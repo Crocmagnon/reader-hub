@@ -428,6 +428,11 @@ func TestWeb_StyleSheet(t *testing.T) {
 	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/css") {
 		t.Errorf("Content-Type = %q", ct)
 	}
+	font := h.get("/web/static/literata.woff2")
+	wantStatus(t, font, http.StatusOK)
+	if ct := font.Header.Get("Content-Type"); ct != "font/woff2" || !strings.HasPrefix(font.body, "wOF2") {
+		t.Errorf("font: Content-Type = %q, magic = %q", ct, font.body[:min(4, len(font.body))])
+	}
 }
 
 func TestWeb_NoSecretsLogged(t *testing.T) {
