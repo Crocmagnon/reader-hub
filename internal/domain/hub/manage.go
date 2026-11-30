@@ -15,7 +15,8 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
-const sessionLifetime = 30 * 24 * time.Hour
+// SessionLifetime is how long a web session lasts.
+const SessionLifetime = 30 * 24 * time.Hour
 
 var (
 	ErrUnknownLogin = errors.New("unknown login")
@@ -75,7 +76,7 @@ func (s *ManageService) Login(ctx context.Context, login, previousToken string) 
 		if err := tx.DeleteExpiredSessions(ctx, now); err != nil {
 			return err
 		}
-		return tx.PutSession(ctx, TokenHash(token), user, now.Add(sessionLifetime))
+		return tx.PutSession(ctx, TokenHash(token), user, now.Add(SessionLifetime))
 	})
 	if err != nil {
 		return "", "", err

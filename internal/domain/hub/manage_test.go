@@ -93,7 +93,7 @@ func TestManage_SessionExpiry(t *testing.T) {
 	store := newFakeStore()
 	svc := newManage(store, abLogins)
 	tok := login(t, svc, "login-a", "")
-	svc.now = func() time.Time { return t0.Add(sessionLifetime) }
+	svc.now = func() time.Time { return t0.Add(SessionLifetime) }
 	wantSession(t, svc, tok, "")
 }
 
