@@ -435,7 +435,7 @@ func (f *fakeStore) Spine(_ context.Context, v reading.FileVersion) (reading.Spi
 }
 
 func (f *fakeStore) PutSpine(_ context.Context, sp reading.Spine) error {
-	if _, ok := f.data.spines[sp.File]; !ok {
+	if _, ok := f.data.spines[sp.File]; !ok && len(sp.Docs) > 0 {
 		sp.Docs = slices.Clone(sp.Docs)
 		f.data.spines[sp.File] = sp
 	}

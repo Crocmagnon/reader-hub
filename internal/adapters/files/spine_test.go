@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
@@ -76,6 +78,9 @@ func TestFiles_Spine(t *testing.T) {
 
 func TestFiles_SpineNotEPUB(t *testing.T) {
 	s := New(t.TempDir())
+	if _, err := s.Spine(reading.FileVersion(sha("absent"))); !errors.Is(err, hub.ErrNotFound) {
+		t.Errorf("missing file: %v, want ErrNotFound", err)
+	}
 	for name, content := range map[string][]byte{
 		"plain bytes":   []byte("not a zip"),
 		"no container":  epub(t, [2]string{"mimetype", "application/epub+zip"}),
