@@ -76,6 +76,13 @@ func TestSpine_At(t *testing.T) {
 	}
 }
 
+// A single document round-trips a percentage exactly, as the article rule does.
+func TestSpine_AtSingleDocumentExact(t *testing.T) {
+	if got := (Spine{File: "v1", Docs: docs("a", 6)}).At(0.4).Fraction(); got != 0.4 {
+		t.Fatal(got)
+	}
+}
+
 func TestSpine_AtSkipsEmptyDocs(t *testing.T) {
 	s := Spine{File: "v1", Docs: docs("c", 0, "a", 100)}
 	wantPos(t, s.At(0), "v1", 1, 0, true)

@@ -52,7 +52,9 @@ func (sp Spine) At(percent float64) Position {
 		}
 		last = i
 		if end := start + d.TextLen; float64(end) >= target {
-			frac := min(max((target-float64(start))/float64(d.TextLen), 0), 1)
+			// Not (target-start)/len: this form is exact for a single document.
+			frac := (percent - float64(start)/float64(total)) * (float64(total) / float64(d.TextLen))
+			frac = min(max(frac, 0), 1)
 			return Position{file: sp.File, spine: i, fraction: frac, approximate: true}
 		}
 		start += d.TextLen
