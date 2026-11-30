@@ -87,7 +87,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/web/devices", "/web/devices/d1/revoke",
-		"/web/libraries", "/web/libraries/l1", "/web/libraries/l1/delete",
+		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
 	} {
 		r := h.post(path, libForm("x"))
 		wantStatus(t, r, http.StatusUnauthorized)
@@ -205,7 +205,7 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 	form.Set("sort2_field", "added")
 	form.Set("sort2_desc", "on")
 	form.Set("max", "5")
-	wantRedirect(t, h.post("/web/libraries", form), http.StatusSeeOther, "/web/")
+	wantRedirect(t, h.post("/web/libraries/new", form), http.StatusSeeOther, "/web/")
 	libs := h.libraries("alice")
 	if len(libs) != 1 {
 		t.Fatalf("libraries = %+v", libs)
@@ -250,7 +250,7 @@ func TestWeb_LibraryErrors(t *testing.T) {
 	form.Set("labels", "x, y")
 	form.Set("max", "7")
 	form.Set("sort1_field", "title")
-	r := h.post("/web/libraries", form)
+	r := h.post("/web/libraries/new", form)
 	wantStatus(t, r, http.StatusUnprocessableEntity)
 	if !regexp.MustCompile(`<input[^>]*id="name"[^>]*aria-invalid="true" aria-describedby="name-error"`).MatchString(r.body) ||
 		!strings.Contains(r.body, `id="name-error"`) {
@@ -260,7 +260,7 @@ func TestWeb_LibraryErrors(t *testing.T) {
 
 	form = libForm("ok")
 	form.Set("max", "abc")
-	r = h.post("/web/libraries", form)
+	r = h.post("/web/libraries/new", form)
 	wantStatus(t, r, http.StatusUnprocessableEntity)
 	if !regexp.MustCompile(`<input[^>]*id="max"[^>]*aria-invalid="true"`).MatchString(r.body) {
 		t.Errorf("max not flagged:\n%s", r.body)
@@ -268,7 +268,7 @@ func TestWeb_LibraryErrors(t *testing.T) {
 
 	h.putLibraries("alice", hub.Library{ID: "first", Name: "Un", Sources: []string{"src"}},
 		hub.Library{ID: "second", Name: "Deux", Sources: []string{"src"}})
-	wantStatus(t, h.post("/web/libraries", libForm("Deux")), http.StatusUnprocessableEntity)
+	wantStatus(t, h.post("/web/libraries/new", libForm("Deux")), http.StatusUnprocessableEntity)
 	// The duplicate is the later "Deux", yet the error is the edited collection's.
 	r = h.post("/web/libraries/first", libForm("Deux"))
 	wantStatus(t, r, http.StatusUnprocessableEntity)
