@@ -9,7 +9,9 @@ READECK_SHA256=247d8f8c8423c7103df3838660ca2e2405f9ed961391c5318286b25935cca038
 MINIFLUX_VERSION=2.3.5
 # From github.com/miniflux/v2/releases/download/2.3.5/miniflux-linux-amd64.sha256
 MINIFLUX_SHA256=19cddcf53c9a052ee5c1855b4204b53719f89a51143f69f1a264388e98e08cfd
-POSTGRES_IMAGE=postgres:18-alpine
+BOOKORBIT_VERSION=3.9.0
+# BookOrbit's compose image (postgres:18 with pgvector), shared by Miniflux and BookOrbit.
+POSTGRES_IMAGE=pgvector/pgvector:pg18
 POLL_EVERY=2 # seconds between reader-hub poll cycles (systemd's timer in production)
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -82,7 +84,7 @@ for a in "${articles[@]}"; do
 	stack readeck add "$ARTICLES_URL/$(basename "$a")" >/dev/null
 done
 
-# --- Miniflux on PostgreSQL (in Docker): one user, an API key, the articles' feed.
+# --- PostgreSQL (in Docker), for Miniflux and BookOrbit., an API key, the articles' feed.
 pg_port=$(free_port)
 pg_password=$(secret)
 pg_container=reader-hub-dev-pg-$pg_port
@@ -98,6 +100,8 @@ for _ in {1..120}; do
 	sleep 0.5
 done
 docker exec "$pg_container" pg_isready -q -h 127.0.0.1
+
+# --- Miniflux: one user, an API key, the articles' feed.
 miniflux=$cache/miniflux-$MINIFLUX_VERSION
 if [[ ! -x $miniflux ]]; then
 	curl -fsSL --max-time 300 -o "$miniflux.part" \
@@ -135,11 +139,51 @@ if ((entries != ${#articles[@]})); then
 	false
 fi
 
+# --- BookOrbit (in Docker): two EPUBs built from the articles, one folder per book (libraries
+# default to book_per_folder, as on srv-1), the owner, a library on them, an API key.
+mkdir -p "$run/books/three-stories" "$run/books/the-orchard"
+stack epub "$run/books/three-stories/three-stories.epub" "Three Stories" "Reader Hub" en "${articles[@]}"
+stack epub "$run/books/the-orchard/the-orchard.epub" "The Orchard" "Tomas Ferrand" fr "$here/articles/orchard.html"
+docker exec "$pg_container" psql -q -U postgres -c 'CREATE DATABASE bookorbit'
+bookorbit_port=$(free_port)
+BOOKORBIT_URL=http://127.0.0.1:$bookorbit_port
+BOOKORBIT_USER=dev
+BOOKORBIT_PASSWORD=Dev1-$(secret) # BookOrbit wants an upper case letter, a lower case one and a digit
+record BOOKORBIT_URL "$BOOKORBIT_URL"
+record BOOKORBIT_USER "$BOOKORBIT_USER"
+record BOOKORBIT_PASSWORD "$BOOKORBIT_PASSWORD"
+setup_token=$(secret)
+# Attached and labelled like PostgreSQL's. It migrates its database on start.
+start bookorbit docker run --rm --name "reader-hub-dev-bookorbit-$bookorbit_port" --label "stack=$here/" \
+	--network host -e HOST=127.0.0.1 -e PORT="$bookorbit_port" \
+	-e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT="$pg_port" -e POSTGRES_USER=postgres \
+	-e POSTGRES_PASSWORD="$pg_password" -e POSTGRES_DB=bookorbit \
+	-e JWT_SECRET="$(secret)" -e SETUP_BOOTSTRAP_TOKEN="$setup_token" -e APP_URL="$BOOKORBIT_URL" \
+	-e PUID="$(id -u)" -e PGID="$(id -g)" -v "$run/books:/books" --tmpfs /data \
+	"ghcr.io/bookorbit/bookorbit:$BOOKORBIT_VERSION"
+for _ in {1..240}; do
+	curl -fsS -o /dev/null "$BOOKORBIT_URL/api/v1/health" 2>/dev/null && break
+	sleep 0.5
+done
+curl -fsS -o /dev/null "$BOOKORBIT_URL/api/v1/health"
+BOOKORBIT_TOKEN=$(stack bookorbit seed "$BOOKORBIT_URL" "$setup_token" "$BOOKORBIT_USER" "$BOOKORBIT_PASSWORD")
+record BOOKORBIT_TOKEN "$BOOKORBIT_TOKEN"
+for _ in {1..120}; do # the library's first scan
+	(($(stack bookorbit books | wc -l) == 2)) && break
+	sleep 0.5
+done
+books=$(stack bookorbit books | wc -l)
+if ((books != 2)); then
+	echo "BookOrbit lists $books books, expected 2" >&2
+	false
+fi
+
 # --- reader-hub, built from this working tree.
 (cd "$repo" && go build -o "$run/reader-hub" ./cmd/reader-hub)
 hub_port=$(free_port)
 echo "$READECK_TOKEN" >"$run/readeck-token"
 echo "$MINIFLUX_TOKEN" >"$run/miniflux-token"
+echo "$BOOKORBIT_TOKEN" >"$run/bookorbit-token"
 cat >"$run/config.json" <<EOF
 {
   "listen": "127.0.0.1:$hub_port",
@@ -149,10 +193,13 @@ cat >"$run/config.json" <<EOF
     "readeck": {"url": "$READECK_URL", "token_file": "$run/readeck-token"},
     "miniflux": {"url": "$MINIFLUX_URL", "token_file": "$run/miniflux-token",
       "public_url": "http://localhost:$miniflux_port/"},
+    "bookorbit": {"url": "$BOOKORBIT_URL", "token_file": "$run/bookorbit-token"},
     "libraries": [{"id": "readeck", "name": "Readeck", "sources": ["readeck"], "status": "not_read",
       "sort": [{"field": "added", "desc": true}]},
       {"id": "flux", "name": "Flux", "sources": ["miniflux"], "status": "not_read",
-      "sort": [{"field": "added", "desc": true}], "max_count": 2}]
+      "sort": [{"field": "added", "desc": true}], "max_count": 2},
+      {"id": "livres", "name": "Livres", "sources": ["bookorbit"], "status": "not_read",
+      "sort": [{"field": "title"}]}]
   }]
 }
 EOF
@@ -166,7 +213,7 @@ READER_HUB_TOKEN=$("$run/reader-hub" device-add --user dev --name dev --client k
 record READER_HUB_TOKEN "$READER_HUB_TOKEN"
 stack wait-url "$READER_HUB_URL/"
 count=$(stack hub count)
-expected=$((${#articles[@]} + 2)) # Readeck's, and Flux's max_count
+expected=$((${#articles[@]} + 2 + 2)) # Readeck's, Flux's max_count, BookOrbit's books
 if [[ $count != "$expected" ]]; then
 	echo "reader-hub lists $count documents, expected $expected" >&2
 	false
