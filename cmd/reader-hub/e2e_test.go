@@ -242,6 +242,8 @@ type wireUpdate struct {
 	Position    *wirePosition `json:"position,omitempty"`
 	BaseRev     int64         `json:"base_rev"`
 	PrevWriteID string        `json:"prev_write_id,omitempty"`
+	// NewCycleToken names the cycle a mark_unread opens.
+	NewCycleToken string `json:"new_cycle_token,omitempty"`
 }
 
 type wireDoc struct {
@@ -304,6 +306,7 @@ type localDoc struct {
 	file      string
 	cycle     int
 	status    string
+	spine     int
 	fraction  float64
 	baseRev   int64  // revision of the position last adopted
 	lastWrite string // ID of this device's last position write
@@ -326,14 +329,20 @@ func (d *device) local(doc string) *localDoc {
 
 func (d *device) setPosition(doc string, fraction float64) {
 	d.e.t.Helper()
+	d.setPositionAt(doc, 0, fraction)
+}
+
+// setPositionAt sets a position in the file version the device holds.
+func (d *device) setPositionAt(doc string, spine int, fraction float64) {
+	d.e.t.Helper()
 	ld := d.local(doc)
 	u := wireUpdate{
 		ID: randomID(), DocumentID: doc, Cycle: ld.cycle, Kind: "set_position",
-		Position: &wirePosition{Format: 1, File: ld.file, Fraction: fraction},
+		Position: &wirePosition{Format: 1, File: ld.file, Spine: spine, Fraction: fraction},
 		BaseRev:  ld.baseRev, PrevWriteID: ld.lastWrite,
 	}
 	d.queue = append(d.queue, u)
-	ld.lastWrite, ld.fraction = u.ID, fraction
+	ld.lastWrite, ld.spine, ld.fraction = u.ID, spine, fraction
 	if ld.status == "unread" && fraction > 0 {
 		ld.status = "reading"
 	}
@@ -344,6 +353,13 @@ func (d *device) markRead(doc string) {
 	ld := d.local(doc)
 	d.queue = append(d.queue, wireUpdate{ID: randomID(), DocumentID: doc, Cycle: ld.cycle, Kind: "mark_read"})
 	ld.status = "read"
+}
+
+func (d *device) markUnread(doc string) {
+	d.e.t.Helper()
+	ld := d.local(doc)
+	d.queue = append(d.queue, wireUpdate{ID: randomID(), DocumentID: doc, Cycle: ld.cycle, Kind: "mark_unread", NewCycleToken: randomID()})
+	ld.status = "unread"
 }
 
 // send sends the queue and returns the answer's status and body.
@@ -407,12 +423,12 @@ func (d *device) adopt(m wireManifest) {
 			ld = &localDoc{cycle: md.State.Cycle}
 		}
 		if md.State.Cycle > ld.cycle { // a new cycle resets the local position
-			ld.cycle, ld.fraction = md.State.Cycle, 0
+			ld.cycle, ld.spine, ld.fraction = md.State.Cycle, 0, 0
 		}
 		queuedPos := slices.ContainsFunc(d.queue, func(u wireUpdate) bool { return u.DocumentID == md.ID && u.Kind == "set_position" })
 		queuedStatus := slices.ContainsFunc(d.queue, func(u wireUpdate) bool { return u.DocumentID == md.ID && u.Kind != "set_position" })
 		if !queuedPos {
-			ld.fraction, ld.baseRev = md.State.Position.Fraction, md.State.PositionRev
+			ld.spine, ld.fraction, ld.baseRev = md.State.Position.Spine, md.State.Position.Fraction, md.State.PositionRev
 		}
 		if !queuedStatus {
 			ld.status = md.State.Status
@@ -1195,4 +1211,188 @@ func TestE2E_BookOrbitDownDoesNotBlockReadeck(t *testing.T) {
 		t.Fatalf("poll error = %v, want BookOrbit's key error", err)
 	}
 	wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
+}
+
+// chapters returns chapters of the given text lengths, each of a distinct letter.
+func chapters(lengths ...int) []string {
+	out := make([]string, len(lengths))
+	for i, n := range lengths {
+		out[i] = strings.Repeat(string(rune('a'+i)), n)
+	}
+	return out
+}
+
+func progressPut(file int64, pct float64) map[string]any {
+	return map[string]any{"writes": []any{map[string]any{"fileId": file, "percentage": pct}}}
+}
+
+func statusPatch(book int64, status string) map[string]any {
+	return map[string]any{"book": book, "status": status}
+}
+
+func (e *env) wantBookOrbitWrites(patches, puts []map[string]any) {
+	e.t.Helper()
+	wantBodies(e.t, "PATCH", e.bo.patchLog(), patches)
+	wantBodies(e.t, "PUT", e.bo.putLog(), puts)
+}
+
+func TestE2E_BookProgressPushed(t *testing.T) {
+	e := newEnv(t)
+	id := e.bo.add("Dune", nil, epubFile(testEPUB(chapters(100, 300, 100)...)))
+	file := e.bo.book(id).files[0].id
+	doc := bookID(id)
+	e.poll()
+	e.kobo.sync()
+
+	e.kobo.setPositionAt(doc, 1, 0.5)
+	e.kobo.sync()
+	e.poll()
+	e.wantBookOrbitWrites(nil, []map[string]any{progressPut(file, 50)}) // (100 + 150) / 500
+	e.poll()                                                            // reads its own push back
+	e.wantBookOrbitWrites(nil, []map[string]any{progressPut(file, 50)})
+
+	e.kobo.setPositionAt(doc, 2, 0.99) // 99.8 %, capped below BookOrbit's 98 % threshold
+	e.kobo.sync()
+	e.poll()
+	e.poll()
+	e.wantBookOrbitWrites(nil, []map[string]any{progressPut(file, 50), progressPut(file, 97)})
+
+	e.kobo.markRead(doc)
+	e.kobo.sync()
+	e.poll()
+	e.poll()
+	e.wantBookOrbitWrites([]map[string]any{statusPatch(id, "read")},
+		[]map[string]any{progressPut(file, 50), progressPut(file, 97)})
+}
+
+// 33.3 is not exact in float32: BookOrbit reads it back as 33.29999923706055.
+func TestE2E_BookProgressFloat32Echo(t *testing.T) {
+	e := newEnv(t)
+	id := e.bo.add("Dune", nil, epubFile(testEPUB(chapters(100, 200)...)))
+	file := e.bo.book(id).files[0].id
+	e.poll()
+	e.kobo.sync()
+
+	e.kobo.setPositionAt(bookID(id), 1, 0) // 100 / 300
+	e.kobo.sync()
+	e.poll()
+	if got := e.bo.book(id).progress; float64(got) == 33.3 {
+		t.Fatalf("BookOrbit holds %v, want a float32 that is not 33.3", got)
+	}
+	e.poll()
+	e.poll()
+	e.wantBookOrbitWrites(nil, []map[string]any{progressPut(file, 33.3)})
+}
+
+func TestE2E_BookRereadAfterUnread(t *testing.T) {
+	e := newEnv(t)
+	id := e.bo.add("Dune", []string{"sf"}, epubFile(testEPUB(chapters(100, 100, 100)...)))
+	file := e.bo.book(id).files[0].id
+	doc := bookID(id)
+	e.bo.read(id, 97)
+	e.bo.setStatus(id, "read")
+	e.poll()
+	wantState(t, wantDoc(t, e.kobo.sync(), doc), "read", 0)
+
+	e.kobo.markUnread(doc)
+	e.kobo.sync()
+	e.poll()
+	e.wantBookOrbitWrites([]map[string]any{statusPatch(id, "unread")}, nil)
+
+	e.kobo.setPositionAt(doc, 1, 0.5)
+	e.kobo.sync()
+	e.poll()
+	e.wantBookOrbitWrites([]map[string]any{statusPatch(id, "unread"), statusPatch(id, "reading")},
+		[]map[string]any{progressPut(file, 50)})
+	if b := e.bo.book(id); b.readStatus != "rereading" || !b.manual {
+		t.Fatalf("BookOrbit status = %s (manual %v), want a manual rereading", b.readStatus, b.manual)
+	}
+	e.poll()
+	e.wantBookOrbitWrites([]map[string]any{statusPatch(id, "unread"), statusPatch(id, "reading")},
+		[]map[string]any{progressPut(file, 50)})
+	d := wantDoc(t, e.kobo.sync(), doc)
+	if p := d.State.Position; d.State.Status != "reading" || p.Spine != 1 || p.Fraction != 0.5 || p.Approximate {
+		t.Fatalf("state = %+v, want reading at spine 1, 0.5", d.State)
+	}
+}
+
+func TestE2E_BookNewVersion(t *testing.T) {
+	e := newEnv(t)
+	id := e.bo.add("Dune", nil, epubFile(testEPUB("One", "Two", "Three")))
+	doc := bookID(id)
+	e.poll()
+	e.kobo.sync()
+	e.kobo.setPositionAt(doc, 1, 0.5)
+	old := e.kobo.sync()
+	oldFile := wantDoc(t, old, doc).File
+
+	e.bo.replaceFile(id, testEPUB("One", "Inserted", "Two", "Three"))
+	e.kobo.setPositionAt(doc, 1, 0.6) // still in the old version, not synced yet
+	e.poll()
+	d := wantDoc(t, e.kobo.sync(), doc)
+	if d.File == oldFile {
+		t.Fatal("the manifest still names the old version")
+	}
+	if p := d.State.Position; p.File != d.File || p.Spine != 2 || p.Fraction != 0.6 || p.Approximate {
+		t.Fatalf("position = %+v, want spine 2 at 0.6 in %s, not approximate", p, d.File)
+	}
+	if ld := e.kobo.local(doc); ld.file != d.File || ld.spine != 2 {
+		t.Fatalf("device holds %s at spine %d, want %s at spine 2", ld.file, ld.spine, d.File)
+	}
+	if status, _ := e.kobo.download(oldFile); status != http.StatusNotFound {
+		t.Fatalf("download of the old version: status %d, want 404", status)
+	}
+
+	e.bo.replaceFile(id, testEPUBMeta(`<title>Dune</title>`, "One", "Inserted", "Two", "Three"))
+	e.poll()
+	if got := wantDoc(t, e.kobo.sync(), doc).File; got != d.File {
+		t.Fatalf("file = %s after a metadata rewrite, want %s unchanged", got, d.File)
+	}
+}
+
+func TestE2E_BookDeleted(t *testing.T) {
+	e := newEnv(t)
+	id := e.bo.add("Dune", nil, epubFile(testEPUB("One", "Two", "Three")))
+	doc := bookID(id)
+	e.poll()
+	file := wantDoc(t, e.kobo.sync(), doc).File
+	e.kobo.setPositionAt(doc, 1, 0.5)
+	e.kobo.sync()
+	e.poll()
+
+	b := e.bo.book(id)
+	e.bo.remove(id)
+	e.poll()
+	e.wantLive(doc, false)
+	wantNoDoc(t, e.kobo.sync(), doc)
+	if status, _ := e.kobo.download(file); status != http.StatusNotFound {
+		t.Fatalf("download of a deleted book: status %d, want 404", status)
+	}
+
+	// Restored with a chapter inserted: the position follows its chapter.
+	e.bo.restore(b)
+	e.bo.replaceFile(id, testEPUB("One", "Inserted", "Two", "Three"))
+	e.poll()
+	e.wantLive(doc, true)
+	d := wantDoc(t, e.kobo.sync(), doc)
+	if p := d.State.Position; p.File != d.File || p.Spine != 2 || p.Fraction != 0.5 || p.Approximate {
+		t.Fatalf("position = %+v, want spine 2 at 0.5 in %s, not approximate", p, d.File)
+	}
+
+	var ids []int64
+	for range 20 {
+		ids = append(ids, e.bo.add("Bulk", nil, epubFile(testEPUB("x"))))
+	}
+	e.poll()
+	e.bo.remove(ids[:15]...)
+	e.pollFails()
+	for _, i := range ids {
+		e.wantLive(bookID(i), true)
+	}
+
+	e.app.poller.ConfirmDeletions = true
+	e.poll()
+	for _, i := range ids {
+		e.wantLive(bookID(i), i > ids[14])
+	}
 }

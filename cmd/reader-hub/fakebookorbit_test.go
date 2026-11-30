@@ -121,6 +121,32 @@ func (f *fakeBookOrbit) read(id int64, pct float32) {
 	f.change(id, func(b *fakeBook) { b.setProgress(pct) })
 }
 
+// remove deletes books, as BookOrbit's delete (or a merge, for its source book).
+func (f *fakeBookOrbit) remove(ids ...int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, id := range ids {
+		delete(f.books, id)
+	}
+}
+
+// restore puts back a book removed earlier, as a copy.
+func (f *fakeBookOrbit) restore(b fakeBook) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b.files = slices.Clone(b.files)
+	f.books[b.id] = &b
+}
+
+// replaceFile gives the book's primary file new bytes (so a new size) under
+// the same file ID, as BookOrbit replacing or rewriting a file.
+func (f *fakeBookOrbit) replaceFile(id int64, content []byte) {
+	f.change(id, func(b *fakeBook) {
+		i := slices.IndexFunc(b.files, func(fl fakeBookFile) bool { return fl.role == "primary" })
+		b.files[i].bytes = content
+	})
+}
+
 func (f *fakeBookOrbit) setUnauthorized(v bool) {
 	f.mu.Lock()
 	f.unauthorized = v
@@ -312,7 +338,11 @@ func (f *fakeBookOrbit) bookOfFile(id int64) *fakeBook {
 
 // testEPUB builds a minimal EPUB, one spine document per chapter text. It
 // duplicates the files adapter's test helper: test files are not shared across packages.
-func testEPUB(chapters ...string) []byte {
+func testEPUB(chapters ...string) []byte { return testEPUBMeta("", chapters...) }
+
+// testEPUBMeta is testEPUB with the given OPF metadata, as BookOrbit writing
+// metadata into a file.
+func testEPUBMeta(metadata string, chapters ...string) []byte {
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	write := func(name, content string) {
@@ -333,7 +363,7 @@ func testEPUB(chapters ...string) []byte {
 		spine += fmt.Sprintf(`<itemref idref="c%d"/>`, i)
 	}
 	write("OEBPS/content.opf", `<?xml version="1.0"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>`+manifest+`</manifest><spine>`+spine+`</spine></package>`)
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata>`+metadata+`</metadata><manifest>`+manifest+`</manifest><spine>`+spine+`</spine></package>`)
 	for i, c := range chapters {
 		write(fmt.Sprintf("OEBPS/c%d.xhtml", i), `<html><body><p>`+c+`</p></body></html>`)
 	}
