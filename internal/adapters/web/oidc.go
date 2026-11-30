@@ -141,7 +141,7 @@ func (s *server) authenticate(ctx context.Context, p *oidc.Provider, code, nonce
 	if !ok {
 		return "", errors.New("no id_token in the token response")
 	}
-	idToken, err := p.Verifier(&oidc.Config{ClientID: s.cfg.ClientID, SupportedSigningAlgs: []string{oidc.RS256}}).Verify(ctx, raw)
+	idToken, err := p.Verifier(&oidc.Config{ClientID: s.cfg.ClientID, SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256}}).Verify(ctx, raw)
 	if err != nil {
 		return "", fmt.Errorf("verify id token: %w", err)
 	}
