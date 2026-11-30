@@ -233,3 +233,11 @@ type Lister interface {
 	// IDs lists every record the source still holds.
 	IDs(ctx context.Context) ([]string, error)
 }
+
+// URLSaver saves links to the user's Readeck.
+type URLSaver interface {
+	// SaveURL returns ErrNotConfigured when the user has no Readeck, an error
+	// wrapping ErrRejected when Readeck refuses the link for good, and any
+	// other error when it may succeed later.
+	SaveURL(ctx context.Context, user reading.UserID, url string) error
+}

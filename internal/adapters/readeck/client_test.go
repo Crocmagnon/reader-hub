@@ -150,3 +150,28 @@ func TestClient_Non2xxIsError(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+func TestClient_SaveURL(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodPost || r.URL.Path != "/api/bookmarks" || string(body) != `{"url":"https://example.com/a"}` ||
+			r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("%s %s %s", r.Method, r.URL, body)
+		}
+		w.Header().Set("Bookmark-Id", "new")
+		w.WriteHeader(http.StatusAccepted) // as Readeck 0.23.6
+	})
+	if err := c.SaveURL(t.Context(), "https://example.com/a"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClient_SaveURLErrors(t *testing.T) {
+	for code, rejected := range map[int]bool{400: true, 422: true, 401: false, 403: false, 404: false, 408: false, 429: false, 500: false, 503: false} {
+		c := server(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) })
+		err := c.SaveURL(t.Context(), "https://example.com/a")
+		if err == nil || errors.Is(err, hub.ErrRejected) != rejected {
+			t.Errorf("status %d: err = %v, want rejected %v", code, err, rejected)
+		}
+	}
+}

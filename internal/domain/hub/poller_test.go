@@ -776,7 +776,7 @@ func TestPoller_RestoredDocumentRedownloads(t *testing.T) {
 	if d.Deleted || src.downloads != 2 {
 		t.Fatalf("%+v, %d downloads", d, src.downloads)
 	}
-	f, err := NewSyncService(store.tx(), files).File(t.Context(), "alice", d.File)
+	f, err := NewSyncService(store.tx(), files, nil).File(t.Context(), "alice", d.File)
 	must(t, err)
 	b, err := io.ReadAll(f)
 	must(t, err)

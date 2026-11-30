@@ -13,6 +13,20 @@ import (
 type syncRequest struct {
 	Updates []update          `json:"updates"`
 	Held    map[string]string `json:"held"` // document ID → file version
+	Saves   []save            `json:"saves"`
+}
+
+// save asks to save a link to the user's Readeck.
+type save struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// saveResult acknowledges a handled save; one left out is retried by the device.
+type saveResult struct {
+	ID    string `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }
 
 type update struct {
@@ -49,6 +63,9 @@ func (r syncRequest) domain() hub.SyncRequest {
 	for _, u := range r.Updates {
 		req.Updates = append(req.Updates, u.domain())
 	}
+	for _, sv := range r.Saves {
+		req.Saves = append(req.Saves, hub.SaveRequest{ID: sv.ID, URL: sv.URL})
+	}
 	return req
 }
 
@@ -83,6 +100,7 @@ type manifest struct {
 	Groups    []group                    `json:"groups"`
 	Documents []document                 `json:"documents"`
 	Tokens    map[reading.CycleToken]int `json:"tokens"`
+	Saves     []saveResult               `json:"saves"`
 	Count     int                        `json:"count"`
 	Complete  bool                       `json:"complete"`
 }
@@ -160,7 +178,8 @@ func list[T any](s []T) []T {
 }
 
 func toManifest(m hub.Manifest) manifest {
-	out := manifest{Libraries: []library{}, Groups: []group{}, Documents: []document{}, Tokens: m.Tokens, Count: m.Count, Complete: m.Complete}
+	out := manifest{Libraries: []library{}, Groups: []group{}, Documents: []document{}, Tokens: m.Tokens, Saves: []saveResult{},
+		Count: m.Count, Complete: m.Complete}
 	if out.Tokens == nil {
 		out.Tokens = map[reading.CycleToken]int{}
 	}
@@ -171,6 +190,9 @@ func toManifest(m hub.Manifest) manifest {
 			lib.Sort = append(lib.Sort, sortKey{Field: string(k.Field), Desc: k.Desc})
 		}
 		out.Libraries = append(out.Libraries, lib)
+	}
+	for _, r := range m.Saves {
+		out.Saves = append(out.Saves, saveResult{ID: r.ID, OK: r.Error == "", Error: r.Error})
 	}
 	for _, g := range m.Groups {
 		out.Groups = append(out.Groups, group{ID: string(g.ID), Name: g.Name})

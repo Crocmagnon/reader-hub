@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -9,7 +10,7 @@ import (
 	"time"
 )
 
-// fakeReadeck serves the four Readeck routes reader-hub uses, from memory.
+// fakeReadeck serves the five Readeck routes reader-hub uses, from memory.
 // Its clock moves one second on each change, and further with advance.
 type fakeReadeck struct {
 	t     *testing.T
@@ -26,6 +27,7 @@ type fakeReadeck struct {
 
 type fakeBookmark struct {
 	ID           string    `json:"id"`
+	URL          string    `json:"url"`
 	Updated      time.Time `json:"updated"`
 	Created      time.Time `json:"created"`
 	Loaded       bool      `json:"loaded"`
@@ -57,6 +59,7 @@ func newFakeReadeck(t *testing.T) *fakeReadeck {
 	mux.HandleFunc("GET /api/bookmarks/{id}", f.handleGet)
 	mux.HandleFunc("GET /api/bookmarks/{id}/article.epub", f.handleEPUB)
 	mux.HandleFunc("PATCH /api/bookmarks/{id}", f.handlePatch)
+	mux.HandleFunc("POST /api/bookmarks", f.handleCreate)
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+f.token {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -133,6 +136,19 @@ func (f *fakeReadeck) bookmark(id string) fakeBookmark {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return *f.bookmarks[id]
+}
+
+// urls lists the URLs of the bookmarks created through the API.
+func (f *fakeReadeck) urls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, b := range f.bookmarks {
+		if b.URL != "" {
+			out = append(out, b.URL)
+		}
+	}
+	return out
 }
 
 func (f *fakeReadeck) patchLog() []map[string]any {
@@ -232,4 +248,23 @@ func (f *fakeReadeck) handlePatch(w http.ResponseWriter, r *http.Request) {
 	f.now = f.now.Add(time.Second)
 	b.Updated = f.now
 	writeJSON(w, b)
+}
+
+// handleCreate adds a bookmark still loading, as Readeck answers before it
+// fetches the page.
+func (f *fakeReadeck) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		URL string `json:"url"`
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.URL == "" {
+		http.Error(w, "invalid bookmark", http.StatusUnprocessableEntity)
+		return
+	}
+	f.now = f.now.Add(time.Second)
+	id := fmt.Sprintf("new%d", len(f.bookmarks))
+	f.bookmarks[id] = &fakeBookmark{ID: id, URL: body.URL, Title: body.URL, Created: f.now, Updated: f.now}
+	w.Header().Set("Bookmark-Id", id)
+	w.WriteHeader(http.StatusAccepted)
 }
