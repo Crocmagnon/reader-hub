@@ -38,6 +38,7 @@ type server struct {
 	manage *hub.ManageService
 	log    *slog.Logger
 	pages  map[string]*template.Template
+	paris  *time.Location
 
 	mu   sync.Mutex
 	prov *oidc.Provider // built on the first successful discovery
@@ -48,13 +49,28 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) http.Handler {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}}
-	for _, name := range []string{"home", "message"} {
-		s.pages[name] = template.Must(template.ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		panic(err) // cmd imports time/tzdata
+	}
+	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
+	funcs := template.FuncMap{"date": s.date}
+	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete"} {
+		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /web", http.RedirectHandler("/web/", http.StatusSeeOther))
 	mux.HandleFunc("GET /web/{$}", s.authed(s.handleHome))
+	mux.HandleFunc("GET /web/devices/new", s.authed(s.handleNewDevice))
+	mux.HandleFunc("POST /web/devices", s.authed(s.handleAddDevice))
+	mux.HandleFunc("GET /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
+	mux.HandleFunc("POST /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
+	mux.HandleFunc("GET /web/libraries/new", s.authed(s.handleLibraryForm))
+	mux.HandleFunc("POST /web/libraries", s.authed(s.handleLibraryForm))
+	mux.HandleFunc("GET /web/libraries/{id}", s.authed(s.handleLibraryForm))
+	mux.HandleFunc("POST /web/libraries/{id}", s.authed(s.handleLibraryForm))
+	mux.HandleFunc("GET /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
+	mux.HandleFunc("POST /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
 	mux.HandleFunc("GET /web/login", s.handleLogin)
 	mux.HandleFunc("GET /web/auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /web/logout", s.handleLogout)
@@ -70,14 +86,14 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) http.Handler {
 	})
 }
 
-// page is what the templates render.
+// page is what the layout renders; each page's data embeds it.
 type page struct {
 	User        reading.UserID // the session's user; empty on pages shown without one
 	Title, Text string
 	LoginLink   bool
 }
 
-func (s *server) render(w http.ResponseWriter, status int, name string, data page) {
+func (s *server) render(w http.ResponseWriter, status int, name string, data any) {
 	var buf bytes.Buffer
 	if err := s.pages[name].ExecuteTemplate(&buf, "layout", data); err != nil {
 		s.log.Error("render", "page", name, "err", err)
@@ -91,6 +107,18 @@ func (s *server) render(w http.ResponseWriter, status int, name string, data pag
 
 func (s *server) message(w http.ResponseWriter, status int, title, text string, loginLink bool) {
 	s.render(w, status, "message", page{Title: title, Text: text, LoginLink: loginLink})
+}
+
+func (s *server) notFound(w http.ResponseWriter) {
+	s.message(w, http.StatusNotFound, "Introuvable", "Cette page n'existe pas.", false)
+}
+
+// date formats t in Europe/Paris, or returns unknown for a zero time.
+func (s *server) date(t time.Time, unknown string) string {
+	if t.IsZero() {
+		return unknown
+	}
+	return t.In(s.paris).Format("02/01/2006 15:04")
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
@@ -121,6 +149,20 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 	}
 }
 
-func (s *server) handleHome(w http.ResponseWriter, _ *http.Request, user reading.UserID) {
-	s.render(w, http.StatusOK, "home", page{User: user})
+func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	devs, err := s.manage.Devices(r.Context(), user)
+	if err != nil {
+		s.fail(w, r, "devices", err)
+		return
+	}
+	libs, err := s.manage.Libraries(r.Context(), user)
+	if err != nil {
+		s.fail(w, r, "libraries", err)
+		return
+	}
+	s.render(w, http.StatusOK, "home", struct {
+		page
+		Devices   []hub.DeviceInfo
+		Libraries []hub.LibraryInfo
+	}{page{User: user}, devs, libs})
 }

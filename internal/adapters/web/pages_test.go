@@ -1,0 +1,356 @@
+package web_test
+
+import (
+	"html"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+func (h *harness) post(target string, form url.Values, header ...string) result {
+	h.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, h.ui.URL+target, strings.NewReader(form.Encode()))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	return h.send(req)
+}
+
+// loggedIn is a harness whose browser holds alice's session.
+func loggedIn(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.login()
+	return h
+}
+
+func wantBody(t *testing.T, r result, parts ...string) {
+	t.Helper()
+	for _, p := range parts {
+		if !strings.Contains(r.body, p) {
+			t.Errorf("%s %s: body lacks %q\n%s", r.Request.Method, r.Request.URL.Path, p, r.body)
+		}
+	}
+}
+
+func (h *harness) libraries(user reading.UserID) []hub.Library {
+	h.t.Helper()
+	libs, err := h.store.Libraries(h.t.Context(), user)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return libs
+}
+
+func (h *harness) putLibraries(user reading.UserID, libs ...hub.Library) {
+	h.t.Helper()
+	if err := h.store.PutLibraries(h.t.Context(), user, libs); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) devices(user reading.UserID) []hub.DeviceInfo {
+	h.t.Helper()
+	devs, err := h.store.UserDevices(h.t.Context(), user)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return devs
+}
+
+func libForm(name string) url.Values {
+	return url.Values{
+		"name": {name}, "sources": {"src"}, "labels": {""}, "status": {"any"},
+		"sort1_field": {"added"}, "sort2_field": {""}, "max": {"0"},
+	}
+}
+
+func TestWeb_RoutesWithoutSession(t *testing.T) {
+	h := newHarness(t)
+	for _, path := range []string{
+		"/web/", "/web/devices/new", "/web/devices/d1/revoke",
+		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
+	} {
+		wantRedirect(t, h.get(path), http.StatusSeeOther, "/web/login")
+		wantRedirect(t, h.do(http.MethodHead, path), http.StatusSeeOther, "/web/login")
+	}
+	for _, path := range []string{
+		"/web/devices", "/web/devices/d1/revoke",
+		"/web/libraries", "/web/libraries/l1", "/web/libraries/l1/delete",
+	} {
+		r := h.post(path, libForm("x"))
+		wantStatus(t, r, http.StatusUnauthorized)
+		wantBody(t, r, `href="/web/login"`)
+	}
+}
+
+func TestWeb_DeviceDates(t *testing.T) {
+	h := loggedIn(t)
+	ctx := t.Context()
+	if err := h.store.PutDevice(ctx, "alice", "old", "Vieille", hub.Kobo, "h1", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	added := time.Date(2026, 7, 14, 10, 30, 0, 0, time.UTC) // 12:30 in Paris
+	if err := h.store.PutDevice(ctx, "alice", "new", "Neuve", hub.CrossPoint, "h2", added); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.TouchDevice(ctx, "old", time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	home := h.get("/web/")
+	wantStatus(t, home, http.StatusOK)
+	row := func(name string) string {
+		m := regexp.MustCompile(`(?s)<tr>\s*<td>` + name + `</td>.*?</tr>`).FindString(home.body)
+		if m == "" {
+			t.Fatalf("no row for %s:\n%s", name, home.body)
+		}
+		return m
+	}
+	if r := row("Vieille"); !strings.Contains(r, "—") || !strings.Contains(r, "02/01/2026 04:04") {
+		t.Errorf("old device row: %s", r)
+	}
+	if r := row("Neuve"); !strings.Contains(r, "14/07/2026 12:30") || !strings.Contains(r, "jamais") || !strings.Contains(r, "crosspoint") {
+		t.Errorf("new device row: %s", r)
+	}
+}
+
+var tokenInput = regexp.MustCompile(`<input[^>]*id="token"[^>]*value="([^"]+)"`)
+
+func TestWeb_AddDevice(t *testing.T) {
+	h := loggedIn(t)
+	form := h.get("/web/devices/new")
+	wantStatus(t, form, http.StatusOK)
+
+	r := h.post("/web/devices", url.Values{"name": {" Kobo Libra "}, "client": {"kobo"}})
+	wantStatus(t, r, http.StatusOK)
+	if got := r.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	m := tokenInput.FindStringSubmatch(r.body)
+	if m == nil {
+		t.Fatalf("no token input:\n%s", r.body)
+	}
+	token := html.UnescapeString(m[1])
+	wantBody(t, r, "readonly", "[reader-hub]", `url = "`+deviceURL+`"`, `token = "`+m[1]+`"`)
+	user, dev, err := h.store.DeviceUser(t.Context(), hub.TokenHash(token))
+	if err != nil || user != "alice" {
+		t.Fatalf("DeviceUser = %s, %v; want alice", user, err)
+	}
+	if strings.Contains(h.logs.String(), token) || !strings.Contains(h.logs.String(), "device="+string(dev)) {
+		t.Errorf("logs should name the device, never its token:\n%s", h.logs)
+	}
+	wantBody(t, h.get("/web/"), "Kobo Libra", "jamais", "/web/devices/"+string(dev)+"/revoke")
+
+	empty := h.post("/web/devices", url.Values{"name": {"  "}, "client": {"kobo"}})
+	wantStatus(t, empty, http.StatusUnprocessableEntity)
+	if !regexp.MustCompile(`<input[^>]*id="name"[^>]*aria-invalid="true"`).MatchString(empty.body) {
+		t.Errorf("name not flagged:\n%s", empty.body)
+	}
+	wantStatus(t, h.post("/web/devices", url.Values{"name": {"x"}, "client": {"nook"}}), http.StatusUnprocessableEntity)
+	if n := len(h.devices("alice")); n != 1 {
+		t.Errorf("%d devices; want 1", n)
+	}
+}
+
+func TestWeb_RevokeDevice(t *testing.T) {
+	h := loggedIn(t)
+	token := "device-token"
+	if err := h.store.PutDevice(t.Context(), "alice", "d1", "Kobo", hub.Kobo, hub.TokenHash(token), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	confirm := h.get("/web/devices/d1/revoke")
+	wantStatus(t, confirm, http.StatusOK)
+	wantBody(t, confirm, html.EscapeString("La liseuse ne pourra plus se synchroniser. Ses lectures déjà synchronisées sont conservées."), "Kobo")
+
+	wantRedirect(t, h.post("/web/devices/d1/revoke", nil), http.StatusSeeOther, "/web/")
+	if strings.Contains(h.get("/web/").body, "/web/devices/d1/revoke") {
+		t.Error("device still listed")
+	}
+	if _, _, err := h.store.DeviceUser(t.Context(), hub.TokenHash(token)); err == nil {
+		t.Error("revoked token still resolves")
+	}
+	if !strings.Contains(h.logs.String(), "msg=\"device revoked\" user=alice device=d1") {
+		t.Errorf("revoke not logged:\n%s", h.logs)
+	}
+}
+
+func TestWeb_LibraryLifecycle(t *testing.T) {
+	h := loggedIn(t)
+	for i, labels := range [][]string{{"tech"}, {"other"}} {
+		d := hub.Document{ID: reading.DocumentID("doc" + string(rune('0'+i))), User: "alice", Source: "src", UpstreamID: "u", Labels: labels, AddedAt: time.Now()}
+		if err := h.store.PutDocument(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.PutState(t.Context(), "alice", d.ID, reading.NewState("")); err != nil {
+			t.Fatal(err) // the poller stores a state with every document
+		}
+	}
+	wantStatus(t, h.get("/web/libraries/new"), http.StatusOK)
+
+	form := libForm("Tech")
+	form.Set("labels", " tech, ,news ")
+	form.Set("status", "not_read")
+	form.Set("sort1_field", "title")
+	form.Set("sort2_field", "added")
+	form.Set("sort2_desc", "on")
+	form.Set("max", "5")
+	wantRedirect(t, h.post("/web/libraries", form), http.StatusSeeOther, "/web/")
+	libs := h.libraries("alice")
+	if len(libs) != 1 {
+		t.Fatalf("libraries = %+v", libs)
+	}
+	lib := libs[0]
+	want := hub.Library{ID: lib.ID, Name: "Tech", Sources: []string{"src"}, Labels: []string{"tech", "news"},
+		Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortTitle}, {Field: hub.SortAdded, Desc: true}}, Max: 5}
+	if lib.Name != want.Name || !slices.Equal(lib.Labels, want.Labels) || !slices.Equal(lib.Sources, want.Sources) ||
+		lib.Status != want.Status || !slices.Equal(lib.Sort, want.Sort) || lib.Max != want.Max {
+		t.Errorf("library = %+v; want %+v", lib, want)
+	}
+	home := h.get("/web/")
+	wantBody(t, home, "Tech", "1 document<", "/web/libraries/"+string(lib.ID))
+
+	edit := h.get("/web/libraries/" + string(lib.ID))
+	wantStatus(t, edit, http.StatusOK)
+	wantBody(t, edit, `value="tech, news"`, `value="5"`)
+	form.Set("name", "Technique")
+	wantRedirect(t, h.post("/web/libraries/"+string(lib.ID), form), http.StatusSeeOther, "/web/")
+	if libs := h.libraries("alice"); len(libs) != 1 || libs[0].ID != lib.ID || libs[0].Name != "Technique" {
+		t.Errorf("after edit: %+v", libs)
+	}
+
+	confirm := h.get("/web/libraries/" + string(lib.ID) + "/delete")
+	wantStatus(t, confirm, http.StatusOK)
+	wantBody(t, confirm, ("Les documents qui ne sont dans aucune autre collection seront retirés des liseuses à leur prochaine synchronisation. L'état de lecture est conservé."))
+	wantRedirect(t, h.post("/web/libraries/"+string(lib.ID)+"/delete", nil), http.StatusSeeOther, "/web/")
+	if libs := h.libraries("alice"); len(libs) != 0 {
+		t.Errorf("after delete: %+v", libs)
+	}
+	logs := h.logs.String()
+	for _, msg := range []string{"library created", "library updated", "library deleted"} {
+		if !strings.Contains(logs, `msg="`+msg+`" user=alice library=`+string(lib.ID)) {
+			t.Errorf("%s not logged:\n%s", msg, logs)
+		}
+	}
+}
+
+func TestWeb_LibraryErrors(t *testing.T) {
+	h := loggedIn(t)
+	form := libForm("a/b")
+	form.Set("labels", "x, y")
+	form.Set("max", "7")
+	form.Set("sort1_field", "title")
+	r := h.post("/web/libraries", form)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	if !regexp.MustCompile(`<input[^>]*id="name"[^>]*aria-invalid="true" aria-describedby="name-error"`).MatchString(r.body) ||
+		!strings.Contains(r.body, `id="name-error"`) {
+		t.Errorf("name error not linked:\n%s", r.body)
+	}
+	wantBody(t, r, `value="a/b"`, `value="x, y"`, `value="7"`, `value="title" selected`, `value="src" checked`)
+
+	form = libForm("ok")
+	form.Set("max", "abc")
+	r = h.post("/web/libraries", form)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	if !regexp.MustCompile(`<input[^>]*id="max"[^>]*aria-invalid="true"`).MatchString(r.body) {
+		t.Errorf("max not flagged:\n%s", r.body)
+	}
+
+	h.putLibraries("alice", hub.Library{ID: "first", Name: "Un", Sources: []string{"src"}},
+		hub.Library{ID: "second", Name: "Deux", Sources: []string{"src"}})
+	wantStatus(t, h.post("/web/libraries", libForm("Deux")), http.StatusUnprocessableEntity)
+	// The duplicate is the later "Deux", yet the error is the edited collection's.
+	r = h.post("/web/libraries/first", libForm("Deux"))
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	if !regexp.MustCompile(`<input[^>]*id="name"[^>]*aria-invalid="true"`).MatchString(r.body) {
+		t.Errorf("duplicate on edit not on the name:\n%s", r.body)
+	}
+
+	h.putLibraries("alice", hub.Library{ID: "first", Name: "Un", Sources: []string{"src"}},
+		hub.Library{ID: "stale", Name: "Périmée", Sources: []string{"gone"}})
+	r = h.post("/web/libraries/first", libForm("Uno"))
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, html.EscapeString("La collection « Périmée » est invalide"), `value="Uno"`)
+	edit := h.get("/web/libraries/stale")
+	wantStatus(t, edit, http.StatusOK)
+	wantBody(t, edit, `value="gone" checked`, "plus configurée")
+	r = h.post("/web/libraries/first/delete", nil)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, html.EscapeString("La collection « Périmée » est invalide"), `href="/web/libraries/stale"`)
+	if libs := h.libraries("alice"); len(libs) != 2 || libs[0].Name != "Un" {
+		t.Errorf("libraries changed: %+v", libs)
+	}
+}
+
+func TestWeb_ForeignIDs404(t *testing.T) {
+	h := loggedIn(t)
+	if err := h.store.PutDevice(t.Context(), "bob", "bobdev", "Bob", hub.Kobo, "hb", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	bobLib := hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}}
+	h.putLibraries("bob", bobLib)
+	for _, path := range []string{"/web/devices/bobdev/revoke", "/web/libraries/boblib", "/web/libraries/boblib/delete"} {
+		wantStatus(t, h.get(path), http.StatusNotFound)
+		wantStatus(t, h.post(path, libForm("Volée")), http.StatusNotFound)
+	}
+	if devs := h.devices("bob"); len(devs) != 1 {
+		t.Errorf("bob's devices: %+v", devs)
+	}
+	if libs := h.libraries("bob"); len(libs) != 1 || libs[0].Name != "Bob" {
+		t.Errorf("bob's libraries: %+v", libs)
+	}
+	if libs := h.libraries("alice"); len(libs) != 0 {
+		t.Errorf("alice's libraries: %+v", libs)
+	}
+}
+
+func TestWeb_CrossOriginPostRefused(t *testing.T) {
+	h := loggedIn(t)
+	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Un", Sources: []string{"src"}})
+	for _, site := range []string{"same-site", "cross-site"} {
+		wantStatus(t, h.post("/web/libraries/l1/delete", nil, "Sec-Fetch-Site", site), http.StatusForbidden)
+		if len(h.libraries("alice")) != 1 {
+			t.Fatalf("library deleted by a %s POST", site)
+		}
+	}
+	wantRedirect(t, h.post("/web/libraries/l1/delete", nil, "Sec-Fetch-Site", "same-origin"), http.StatusSeeOther, "/web/")
+	if len(h.libraries("alice")) != 0 {
+		t.Error("same-origin POST did not delete")
+	}
+}
+
+func TestWeb_Accessibility(t *testing.T) {
+	h := loggedIn(t)
+	inputs := regexp.MustCompile(`<input[^>]*>`)
+	id := regexp.MustCompile(`\bid="([^"]+)"`)
+	for _, path := range []string{"/web/devices/new", "/web/libraries/new"} {
+		r := h.get(path)
+		wantStatus(t, r, http.StatusOK)
+		wantBody(t, r, `lang="fr"`, "<fieldset>", "<legend>")
+		if strings.Contains(r.body, "<script") {
+			t.Errorf("%s has a script", path)
+		}
+		for _, in := range inputs.FindAllString(r.body, -1) {
+			m := id.FindStringSubmatch(in)
+			if m == nil || !strings.Contains(r.body, `<label for="`+m[1]+`"`) {
+				t.Errorf("%s: input without a label: %s", path, in)
+			}
+		}
+	}
+	lib := h.get("/web/libraries/new").body
+	for _, legend := range []string{"Sources", "Statut"} {
+		if !regexp.MustCompile(`<fieldset>\s*<legend>` + legend).MatchString(lib) {
+			t.Errorf("no fieldset with legend %s:\n%s", legend, lib)
+		}
+	}
+}

@@ -1,0 +1,259 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
+)
+
+type problemKey struct {
+	field   string
+	problem hub.Problem
+}
+
+// problemMessages are full sentences: they show next to a field, and lowercased
+// after "La collection « X » est invalide : " for another collection.
+var problemMessages = map[problemKey]string{
+	{"id", hub.ProblemRequired}:           "Son identifiant manque.",
+	{"id", hub.ProblemInvalid}:            "Son identifiant est invalide.",
+	{"id", hub.ProblemDuplicate}:          "Son identifiant est déjà utilisé.",
+	{"name", hub.ProblemRequired}:         "Le nom est obligatoire.",
+	{"name", hub.ProblemInvalid}:          "Le nom ne peut contenir ni « / » ni caractère de contrôle, ni être « . » ou « .. ».",
+	{"name", hub.ProblemDuplicate}:        "Une autre collection porte déjà ce nom.",
+	{"sources", hub.ProblemRequired}:      "Au moins une source est obligatoire.",
+	{"sources", hub.ProblemUnknownSource}: "Une source n'est plus configurée.",
+	{"status", hub.ProblemInvalid}:        "Le statut est inconnu.",
+	{"sort", hub.ProblemTooMany}:          "Deux clés de tri au plus.",
+	{"sort", hub.ProblemInvalid}:          "Le champ de tri est inconnu.",
+	{"max", hub.ProblemNegative}:          "Le maximum ne peut pas être négatif.",
+}
+
+func problemMessage(e *hub.LibraryError) string {
+	if m, ok := problemMessages[problemKey{e.Field, e.Problem}]; ok {
+		return m
+	}
+	return e.Error()
+}
+
+type sourceOption struct {
+	Name           string
+	Checked, Stale bool // Stale: no longer configured
+}
+
+type libraryForm struct {
+	page
+	ID                                      hub.LibraryID // empty for a new one
+	Name, Labels, Status, Sort1, Sort2, Max string
+	Sort1Desc, Sort2Desc                    bool
+	Sources                                 []sourceOption
+	Errors                                  map[string]string // by field
+	FormError                               string
+	Other                                   hub.LibraryID // the collection FormError is about
+}
+
+// sourceOptions lists the configured sources, then the checked ones no longer configured.
+func sourceOptions(configured, checked []string) []sourceOption {
+	var opts []sourceOption
+	for _, src := range configured {
+		opts = append(opts, sourceOption{Name: src, Checked: slices.Contains(checked, src)})
+	}
+	for _, src := range checked {
+		if !slices.Contains(configured, src) && !slices.ContainsFunc(opts, func(o sourceOption) bool { return o.Name == src }) {
+			opts = append(opts, sourceOption{Name: src, Checked: true, Stale: true})
+		}
+	}
+	return opts
+}
+
+func formFromLibrary(lib hub.Library, configured []string) libraryForm {
+	f := libraryForm{ID: lib.ID, Name: lib.Name, Labels: strings.Join(lib.Labels, ", "),
+		Status: "any", Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
+	if lib.Status == hub.NotRead {
+		f.Status = "not_read"
+	}
+	if len(lib.Sort) > 0 {
+		f.Sort1, f.Sort1Desc = string(lib.Sort[0].Field), lib.Sort[0].Desc
+	}
+	if len(lib.Sort) > 1 {
+		f.Sort2, f.Sort2Desc = string(lib.Sort[1].Field), lib.Sort[1].Desc
+	}
+	return f
+}
+
+// parseLibraryForm reads the posted form into f and returns the library, or
+// false with f.Errors set for what the domain cannot be handed.
+func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub.Library, bool) {
+	_ = r.ParseForm() // a malformed body leaves the fields empty: the domain rejects them
+	sources := r.PostForm["sources"]
+	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), Labels: r.PostFormValue("labels"),
+		Status: r.PostFormValue("status"), Max: strings.TrimSpace(r.PostFormValue("max")),
+		Sort1: r.PostFormValue("sort1_field"), Sort1Desc: r.PostFormValue("sort1_desc") != "",
+		Sort2: r.PostFormValue("sort2_field"), Sort2Desc: r.PostFormValue("sort2_desc") != "",
+		Sources: sourceOptions(configured, sources), Errors: map[string]string{}}
+	lib := hub.Library{ID: f.ID, Name: f.Name, Sources: sources}
+	for l := range strings.SplitSeq(f.Labels, ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			lib.Labels = append(lib.Labels, l)
+		}
+	}
+	switch f.Status {
+	case "any":
+		lib.Status = hub.Any
+	case "not_read":
+		lib.Status = hub.NotRead
+	default:
+		f.Errors["status"] = problemMessages[problemKey{"status", hub.ProblemInvalid}]
+	}
+	for _, k := range []hub.SortKey{{Field: hub.SortField(f.Sort1), Desc: f.Sort1Desc}, {Field: hub.SortField(f.Sort2), Desc: f.Sort2Desc}} {
+		if k.Field != "" {
+			lib.Sort = append(lib.Sort, k)
+		}
+	}
+	max, err := strconv.Atoi(f.Max)
+	if err != nil {
+		f.Errors["max"] = "Un nombre entier est attendu."
+	}
+	lib.Max = max
+	return lib, len(f.Errors) == 0
+}
+
+// handleLibraryForm shows (GET) or saves (POST) a new collection, or the one
+// of ID {id}.
+func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	id := hub.LibraryID(r.PathValue("id"))
+	configured := s.manage.Sources(user)
+	f := libraryForm{ID: id, Status: "any", Sort1: string(hub.SortAdded), Max: "0", Sources: sourceOptions(configured, nil)}
+	if id != "" {
+		lib, err := s.manage.Library(r.Context(), user, id)
+		if errors.Is(err, hub.ErrNotFound) {
+			s.notFound(w)
+			return
+		} else if err != nil {
+			s.fail(w, r, "library", err)
+			return
+		}
+		f = formFromLibrary(lib, configured)
+	}
+	title := "Créer une collection"
+	if id != "" {
+		title = "Modifier « " + f.Name + " »"
+	}
+	if r.Method != http.MethodPost {
+		f.page = page{User: user, Title: title}
+		s.render(w, http.StatusOK, "library_form", f)
+		return
+	}
+
+	lib, ok := parseLibraryForm(r, &f, configured)
+	f.page = page{User: user, Title: title}
+	if !ok {
+		s.render(w, http.StatusUnprocessableEntity, "library_form", f)
+		return
+	}
+	var err error
+	if id == "" {
+		lib.ID, err = s.manage.CreateLibrary(r.Context(), user, lib)
+	} else {
+		err = s.manage.UpdateLibrary(r.Context(), user, lib)
+	}
+	var libErr *hub.LibraryError
+	switch {
+	case errors.As(err, &libErr):
+		if err := s.explain(r, user, id, libErr, &f); err != nil {
+			s.fail(w, r, "library error", err)
+			return
+		}
+		s.render(w, http.StatusUnprocessableEntity, "library_form", f)
+	case errors.Is(err, hub.ErrNotFound):
+		s.notFound(w)
+	case err != nil:
+		s.fail(w, r, "save library", err)
+	default:
+		msg := "library created"
+		if id != "" {
+			msg = "library updated"
+		}
+		s.log.Info(msg, "user", user, "library", lib.ID, "name", lib.Name)
+		http.Redirect(w, r, "/web/", http.StatusSeeOther)
+	}
+}
+
+// explain puts e on f: next to its field when it is about the collection being
+// saved (id, or a new one's generated ID), as a form-level message naming the
+// other collection otherwise. The stored list was valid, so a duplicate name
+// always involves the collection being saved, even when reported on another.
+func (s *server) explain(r *http.Request, user reading.UserID, id hub.LibraryID, e *hub.LibraryError, f *libraryForm) error {
+	if e.ID != id && (e.Field != "name" || e.Problem != hub.ProblemDuplicate) {
+		other, err := s.manage.Library(r.Context(), user, e.ID)
+		switch {
+		case errors.Is(err, hub.ErrNotFound) && id == "":
+			// the new collection's generated ID: its own error
+		case err != nil:
+			return err
+		default:
+			f.FormError, f.Other = otherInvalid(other, e), other.ID
+			return nil
+		}
+	}
+	switch e.Field {
+	case "name", "sources", "status", "sort", "max":
+		f.Errors[e.Field] = problemMessage(e)
+	default:
+		f.FormError = problemMessage(e)
+	}
+	return nil
+}
+
+// otherInvalid tells that e, about another collection than the one acted on, blocks the change.
+func otherInvalid(other hub.Library, e *hub.LibraryError) string {
+	msg := problemMessage(e)
+	first, size := utf8.DecodeRuneInString(msg)
+	return "La collection « " + other.Name + " » est invalide : " + string(unicode.ToLower(first)) + msg[size:]
+}
+
+// handleDeleteLibrary shows the confirmation on GET and deletes on POST.
+func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	lib, err := s.manage.Library(r.Context(), user, hub.LibraryID(r.PathValue("id")))
+	if errors.Is(err, hub.ErrNotFound) {
+		s.notFound(w)
+		return
+	} else if err != nil {
+		s.fail(w, r, "library", err)
+		return
+	}
+	data := struct {
+		page
+		Name, Error string
+		Other       hub.LibraryID
+	}{page: page{User: user, Title: "Supprimer une collection"}, Name: lib.Name}
+	if r.Method != http.MethodPost {
+		s.render(w, http.StatusOK, "library_delete", data)
+		return
+	}
+	var libErr *hub.LibraryError
+	switch err := s.manage.DeleteLibrary(r.Context(), user, lib.ID); {
+	case errors.Is(err, hub.ErrNotFound):
+		s.notFound(w)
+	case errors.As(err, &libErr):
+		// Another stored collection is invalid: a source left the configuration.
+		other, err := s.manage.Library(r.Context(), user, libErr.ID)
+		if err != nil {
+			s.fail(w, r, "library error", err)
+			return
+		}
+		data.Error, data.Other = otherInvalid(other, libErr), other.ID
+		s.render(w, http.StatusUnprocessableEntity, "library_delete", data)
+	case err != nil:
+		s.fail(w, r, "delete library", err)
+	default:
+		s.log.Info("library deleted", "user", user, "library", lib.ID, "name", lib.Name)
+		http.Redirect(w, r, "/web/", http.StatusSeeOther)
+	}
+}

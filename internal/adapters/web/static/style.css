@@ -13,3 +13,48 @@ header {
   padding: 1rem 0;
   border-bottom: 1px solid #ccc;
 }
+
+:root {
+  color-scheme: light dark;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid #ccc;
+}
+
+fieldset {
+  margin: 1rem 0;
+}
+
+:focus-visible {
+  outline: 3px solid #4a90e2;
+  outline-offset: 2px;
+}
+
+.error {
+  display: block;
+  color: #c00;
+}
+
+@media (prefers-color-scheme: dark) {
+  .error {
+    color: #f77;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

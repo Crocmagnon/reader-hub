@@ -1,0 +1,8 @@
+{{define "content"}}
+<h1>Supprimer « {{.Name}} »</h1>
+<p>Les documents qui ne sont dans aucune autre collection seront retirés des liseuses à leur prochaine synchronisation. L'état de lecture est conservé.</p>
+{{with .Error}}<p class="error" role="alert">{{.}} <a href="/web/libraries/{{$.Other}}">La modifier</a></p>{{end}}
+<form method="post">
+<p><button type="submit">Supprimer</button> <a href="/web/">Annuler</a></p>
+</form>
+{{end}}

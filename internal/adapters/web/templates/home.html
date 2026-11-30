@@ -2,8 +2,49 @@
 <h1>reader-hub</h1>
 <section>
 <h2>Liseuses</h2>
+{{if .Devices}}
+<table>
+<thead><tr><th scope="col">Nom</th><th scope="col">Client</th><th scope="col">Ajoutée le</th><th scope="col">Dernière synchronisation</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+<tbody>
+{{range .Devices}}
+<tr>
+<td>{{.Name}}</td>
+<td>{{.Client}}</td>
+<td>{{date .Added "—"}}</td>
+<td>{{date .LastSync "jamais"}}</td>
+<td><a href="/web/devices/{{.ID}}/revoke">Révoquer</a></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}
+<p>Aucune liseuse.</p>
+{{end}}
+<p><a href="/web/devices/new">Ajouter une liseuse</a></p>
 </section>
 <section>
 <h2>Collections</h2>
+{{if .Libraries}}
+<table>
+<thead><tr><th scope="col">Nom</th><th scope="col">Sources</th><th scope="col">Étiquettes</th><th scope="col">Statut</th><th scope="col">Tri</th><th scope="col">Maximum</th><th scope="col">Documents</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+<tbody>
+{{range .Libraries}}
+<tr>
+<td>{{.Name}}</td>
+<td>{{range $i, $s := .Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</td>
+<td>{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}</td>
+<td>{{if .Status}}Pas encore lues{{else}}Toutes{{end}}</td>
+<td>{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}</td>
+<td>{{if .Max}}{{.Max}}{{else}}sans limite{{end}}</td>
+<td>{{.Count}} document{{if gt .Count 1}}s{{end}}</td>
+<td><a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+{{else}}
+<p>Aucune collection.</p>
+{{end}}
+<p><a href="/web/libraries/new">Créer une collection</a></p>
 </section>
 {{end}}
