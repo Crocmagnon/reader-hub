@@ -20,6 +20,13 @@ func TestValidateLibraries(t *testing.T) {
 	if err := ValidateLibraries(valid, []string{"readeck"}); err != nil {
 		t.Fatalf("valid list: %v", err)
 	}
+	for _, f := range []SortField{SortAuthor, SortSeries} {
+		l := validLib("s", "S")
+		l.Sort = []SortKey{{Field: f}}
+		if err := ValidateLibraries([]Library{l}, []string{"readeck"}); err != nil {
+			t.Fatalf("sort %q: %v", f, err)
+		}
+	}
 	if err := ValidateLibraries(nil, nil); err != nil {
 		t.Fatalf("empty list: %v", err)
 	}
@@ -46,7 +53,7 @@ func TestValidateLibraries(t *testing.T) {
 		{"unknown source", with(func(l *Library) { l.Sources = []string{"readeck", "miniflux"} }), "x", "sources", ProblemUnknownSource},
 		{"bad status", with(func(l *Library) { l.Status = StatusFilter(-1) }), "x", "status", ProblemInvalid},
 		{"three sort keys", with(func(l *Library) { l.Sort = append(l.Sort, SortKey{Field: SortAdded}) }), "x", "sort", ProblemTooMany},
-		{"bad sort field", with(func(l *Library) { l.Sort = []SortKey{{Field: "author"}} }), "x", "sort", ProblemInvalid},
+		{"bad sort field", with(func(l *Library) { l.Sort = []SortKey{{Field: "size"}} }), "x", "sort", ProblemInvalid},
 		{"negative max", with(func(l *Library) { l.Max = -1 }), "x", "max", ProblemNegative},
 	}
 	for _, tt := range tests {

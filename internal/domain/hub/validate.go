@@ -93,7 +93,9 @@ func checkLibrary(l Library, sources []string, ids map[LibraryID]bool, names map
 		return "status", ProblemInvalid, false
 	case len(l.Sort) > 2:
 		return "sort", ProblemTooMany, false
-	case slices.ContainsFunc(l.Sort, func(k SortKey) bool { return k.Field != SortAdded && k.Field != SortTitle }):
+	case slices.ContainsFunc(l.Sort, func(k SortKey) bool {
+		return k.Field != SortAdded && k.Field != SortTitle && k.Field != SortAuthor && k.Field != SortSeries
+	}):
 		return "sort", ProblemInvalid, false
 	case l.Max < 0:
 		return "max", ProblemNegative, false

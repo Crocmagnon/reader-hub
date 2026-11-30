@@ -113,3 +113,55 @@ func TestMembers_ExcludedLabels(t *testing.T) {
 	lib.Labels = []string{"go"}
 	wantMembers(t, Members(lib, docs, nil), "a")
 }
+
+func withAuthors(d Document, authors ...string) Document { d.Authors = authors; return d }
+
+func withSeries(d Document, series string, index float64) Document {
+	d.Series, d.SeriesIndex = series, index
+	return d
+}
+
+func TestMembers_AuthorsFilter(t *testing.T) {
+	docs := []Document{
+		withAuthors(doc("a", "A", 0), "Leblanc"),
+		withAuthors(doc("b", "B", 1), "Verne", "Leblanc"),
+		withAuthors(doc("c", "C", 2), "Hugo"),
+	}
+	lib := Library{ID: "l", Sources: []string{"src"}, Authors: []string{"Leblanc"}, Sort: []SortKey{{Field: SortAdded}}}
+	wantMembers(t, Members(lib, docs, nil), "a", "b")
+}
+
+func TestMembers_SeriesFilter(t *testing.T) {
+	docs := []Document{
+		withSeries(doc("a", "A", 0), "Arsène Lupin", 1),
+		withSeries(doc("b", "B", 1), "Fantômas", 1),
+		doc("c", "C", 2),
+	}
+	lib := Library{ID: "l", Sources: []string{"src"}, Series: []string{"Arsène Lupin"}, Sort: []SortKey{{Field: SortAdded}}}
+	wantMembers(t, Members(lib, docs, nil), "a")
+}
+
+func TestMembers_SortAuthor(t *testing.T) {
+	docs := []Document{
+		withAuthors(doc("z", "Z", 0), "zola"),
+		withAuthors(doc("b", "B", 1), "Balzac"),
+		doc("n", "N", 2),
+	}
+	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAuthor}}}
+	wantMembers(t, Members(lib, docs, nil), "b", "z", "n")
+	lib.Sort[0].Desc = true
+	wantMembers(t, Members(lib, docs, nil), "z", "b", "n")
+}
+
+func TestMembers_SortSeries(t *testing.T) {
+	docs := []Document{
+		withSeries(doc("l25", "A", 0), "Arsène Lupin", 2.5),
+		withSeries(doc("l1", "B", 1), "Arsène Lupin", 1),
+		doc("n", "C", 2),
+		withSeries(doc("f1", "D", 3), "Fantômas", 1),
+	}
+	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortSeries}}}
+	wantMembers(t, Members(lib, docs, nil), "l1", "l25", "f1", "n")
+	lib.Sort[0].Desc = true
+	wantMembers(t, Members(lib, docs, nil), "f1", "l25", "l1", "n")
+}
