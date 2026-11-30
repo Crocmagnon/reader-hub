@@ -27,7 +27,7 @@ var (
 const csp = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
 
 // Config is the UI's configuration. URL and DeviceURL are https origins;
-// HTTPClient talks to the issuer (nil: a client with a 10 s timeout).
+// HTTPClient talks to the issuer; required.
 type Config struct {
 	URL, DeviceURL, Issuer, ClientID, ClientSecret string
 	HTTPClient                                     *http.Client
@@ -45,9 +45,9 @@ type server struct {
 }
 
 // New returns the handler of /web and /web/….
-func New(cfg Config, manage *hub.ManageService, log *slog.Logger) http.Handler {
+func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler, error) {
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
+		return nil, errors.New("web: Config.HTTPClient is required")
 	}
 	paris, err := time.LoadLocation("Europe/Paris")
 	if err != nil {
@@ -83,7 +83,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) http.Handler {
 		w.Header().Set("Content-Security-Policy", csp)
 		w.Header().Set("Cache-Control", "no-store")
 		protected.ServeHTTP(w, r)
-	})
+	}), nil
 }
 
 // page is what the layout renders; each page's data embeds it.
