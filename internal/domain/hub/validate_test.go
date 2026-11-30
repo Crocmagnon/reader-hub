@@ -17,18 +17,23 @@ func TestValidateLibraries(t *testing.T) {
 		return []Library{validLib("ok", "OK"), l}
 	}
 	valid := []Library{validLib("readeck", "A"), validLib("flux", "B"), validLib("0123456789abcdef", "C"), validLib("a_b-c", "D")}
-	if err := ValidateLibraries(valid, []string{"readeck"}); err != nil {
+	if err := ValidateLibraries(valid, nil, []string{"readeck"}); err != nil {
 		t.Fatalf("valid list: %v", err)
 	}
 	for _, f := range []SortField{SortAuthor, SortSeries} {
 		l := validLib("s", "S")
 		l.Sort = []SortKey{{Field: f}}
-		if err := ValidateLibraries([]Library{l}, []string{"readeck"}); err != nil {
+		if err := ValidateLibraries([]Library{l}, nil, []string{"readeck"}); err != nil {
 			t.Fatalf("sort %q: %v", f, err)
 		}
 	}
-	if err := ValidateLibraries(nil, nil); err != nil {
+	if err := ValidateLibraries(nil, nil, nil); err != nil {
 		t.Fatalf("empty list: %v", err)
+	}
+	grouped := validLib("g", "G")
+	grouped.Group = "veille"
+	if err := ValidateLibraries([]Library{grouped}, []Group{{ID: "veille", Name: "Veille"}}, []string{"readeck"}); err != nil {
+		t.Fatalf("collection in an existing group: %v", err)
 	}
 
 	tests := []struct {
@@ -55,10 +60,11 @@ func TestValidateLibraries(t *testing.T) {
 		{"three sort keys", with(func(l *Library) { l.Sort = append(l.Sort, SortKey{Field: SortAdded}) }), "x", "sort", ProblemTooMany},
 		{"bad sort field", with(func(l *Library) { l.Sort = []SortKey{{Field: "size"}} }), "x", "sort", ProblemInvalid},
 		{"negative max", with(func(l *Library) { l.Max = -1 }), "x", "max", ProblemNegative},
+		{"unknown group", with(func(l *Library) { l.Group = "nope" }), "x", "group", ProblemInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateLibraries(tt.libs, []string{"readeck"})
+			err := ValidateLibraries(tt.libs, []Group{{ID: "veille", Name: "Veille"}}, []string{"readeck"})
 			var le *LibraryError
 			if !errors.As(err, &le) {
 				t.Fatalf("err = %v, want *LibraryError", err)
@@ -67,6 +73,59 @@ func TestValidateLibraries(t *testing.T) {
 				t.Fatalf("got {%q %q %v}, want {%q %q %v}", le.ID, le.Field, le.Problem, tt.id, tt.field, tt.problem)
 			}
 			if le.Error() == "" {
+				t.Fatal("empty message")
+			}
+		})
+	}
+}
+
+func TestValidateGroups(t *testing.T) {
+	plain := func(id GroupID, name string) Group { return Group{ID: id, Name: name} }
+	rep := func(f func(*Library)) []Group {
+		g := repeating("x", RepeatLabel, f)
+		return []Group{plain("ok", "OK"), g}
+	}
+	with := func(f func(*Group)) []Group {
+		g := plain("x", "X")
+		f(&g)
+		return []Group{plain("ok", "OK"), g}
+	}
+	valid := []Group{plain("a", "Same"), plain("b", "Same"), repeating("c", RepeatSeries, nil)}
+	if err := ValidateGroups(valid, []string{"readeck"}); err != nil {
+		t.Fatalf("valid list: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		groups  []Group
+		id      GroupID
+		field   string
+		problem Problem
+	}{
+		{"empty id", with(func(g *Group) { g.ID = "" }), "", "id", ProblemRequired},
+		{"reserved id", with(func(g *Group) { g.ID = "new" }), "new", "id", ProblemInvalid},
+		{"space id", with(func(g *Group) { g.ID = "A B" }), "A B", "id", ProblemInvalid},
+		{"duplicate id", []Group{plain("a", "A"), plain("b", "B"), plain("a", "C")}, "a", "id", ProblemDuplicate},
+		{"empty name", with(func(g *Group) { g.Name = "" }), "x", "name", ProblemRequired},
+		{"dotdot name", with(func(g *Group) { g.Name = ".." }), "x", "name", ProblemInvalid},
+		{"slash name", with(func(g *Group) { g.Name = "a/b" }), "x", "name", ProblemInvalid},
+		{"bad repeat key", with(func(g *Group) { g.Repeat = &Repeat{By: "tag", Template: Library{Sources: []string{"readeck"}}} }), "x", "repeat", ProblemInvalid},
+		{"template without source", rep(func(l *Library) { l.Sources = nil }), "x", "sources", ProblemRequired},
+		{"template unknown source", rep(func(l *Library) { l.Sources = []string{"miniflux"} }), "x", "sources", ProblemUnknownSource},
+		{"template bad sort", rep(func(l *Library) { l.Sort = []SortKey{{Field: "size"}} }), "x", "sort", ProblemInvalid},
+		{"template negative max", rep(func(l *Library) { l.Max = -1 }), "x", "max", ProblemNegative},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateGroups(tt.groups, []string{"readeck"})
+			var ge *GroupError
+			if !errors.As(err, &ge) {
+				t.Fatalf("err = %v, want *GroupError", err)
+			}
+			if ge.ID != tt.id || ge.Field != tt.field || ge.Problem != tt.problem {
+				t.Fatalf("got {%q %q %v}, want {%q %q %v}", ge.ID, ge.Field, ge.Problem, tt.id, tt.field, tt.problem)
+			}
+			if ge.Error() == "" {
 				t.Fatal("empty message")
 			}
 		})
