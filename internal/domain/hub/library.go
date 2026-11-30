@@ -24,6 +24,9 @@ type SortField string
 const (
 	SortAdded SortField = "added"
 	SortTitle SortField = "title"
+	// SortAuthor and SortSeries put documents without the value last in both directions.
+	SortAuthor SortField = "author"
+	SortSeries SortField = "series"
 )
 
 type SortKey struct {
@@ -37,6 +40,8 @@ type Library struct {
 	Name    string
 	Sources []string
 	Labels  []string // any of; empty = all
+	Authors []string // any of; empty = all
+	Series  []string // any of; empty = all
 	// ExcludedLabels: none of; empty = nothing excluded. Wins over Labels.
 	ExcludedLabels []string
 	Status         StatusFilter
@@ -58,6 +63,12 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 		if slices.ContainsFunc(d.Labels, func(l string) bool { return slices.Contains(lib.ExcludedLabels, l) }) {
 			continue
 		}
+		if len(lib.Authors) > 0 && !slices.ContainsFunc(d.Authors, func(a string) bool { return slices.Contains(lib.Authors, a) }) {
+			continue
+		}
+		if len(lib.Series) > 0 && !slices.Contains(lib.Series, d.Series) {
+			continue
+		}
 		if lib.Status == NotRead && states[d.ID].Status() == reading.Read {
 			continue
 		}
@@ -66,13 +77,21 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 	slices.SortFunc(in, func(a, b Document) int {
 		for _, k := range lib.Sort {
 			var c int
+			missing := false
 			switch k.Field {
 			case SortAdded:
 				c = a.AddedAt.Compare(b.AddedAt)
 			case SortTitle:
 				c = strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+			case SortAuthor:
+				c, missing = compareValues(firstAuthor(a), firstAuthor(b))
+			case SortSeries:
+				c, missing = compareValues(strings.ToLower(a.Series), strings.ToLower(b.Series))
+				if c == 0 && !missing {
+					c = cmp.Compare(a.SeriesIndex, b.SeriesIndex)
+				}
 			}
-			if k.Desc {
+			if k.Desc && !missing {
 				c = -c
 			}
 			if c != 0 {
@@ -88,4 +107,25 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 		}
 	}
 	return ids
+}
+
+func firstAuthor(d Document) string {
+	if len(d.Authors) == 0 {
+		return ""
+	}
+	return strings.ToLower(d.Authors[0])
+}
+
+// compareValues compares two lowercased sort values; an empty one sorts last.
+// missing reports that exactly one is empty, so the caller must not reverse it for Desc.
+func compareValues(a, b string) (c int, missing bool) {
+	switch {
+	case a == b:
+		return 0, false
+	case a == "":
+		return 1, true
+	case b == "":
+		return -1, true
+	}
+	return strings.Compare(a, b), false
 }

@@ -19,9 +19,12 @@ type Document struct {
 	UpstreamID                     string
 	Title, Site, Lang, Description string
 	Authors, Labels                []string
-	AddedAt                        time.Time
-	File                           reading.FileVersion // current file version
-	FileSize                       int64
+	// Series is the series name ("" = none); SeriesIndex the position in it (0 = none).
+	Series      string
+	SeriesIndex float64
+	AddedAt     time.Time
+	File        reading.FileVersion // current file version
+	FileSize    int64
 	// FileTag is the source's marker of the file it was downloaded from; empty
 	// for sources whose files never change.
 	FileTag string
