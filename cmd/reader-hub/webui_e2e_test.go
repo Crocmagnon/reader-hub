@@ -234,33 +234,34 @@ func (b *browser) addDevice(name, client string) string {
 	return html.UnescapeString(m[1])
 }
 
-// deviceRow returns the cells of the home page's row of the device named name.
-func (b *browser) deviceRow(name string) []string {
+// deviceLine returns the configuration page's line of the device named name.
+func (b *browser) deviceLine(name string) string {
 	b.e.t.Helper()
-	home := b.wantHome(b.get("/web/"))
-	row := regexp.MustCompile(`(?s)<tr>\s*<td>` + regexp.QuoteMeta(name) + `</td>.*?</tr>`).FindString(home)
-	if row == "" {
-		b.e.t.Fatalf("no row for device %s\n%s", name, home)
+	p := b.get("/web/config")
+	if p.status != http.StatusOK {
+		b.e.t.Fatalf("configuration page = %d\n%s", p.status, p.body)
 	}
-	var cells []string
-	for _, m := range regexp.MustCompile(`(?s)<td>(.*?)</td>`).FindAllStringSubmatch(row, -1) {
-		cells = append(cells, m[1])
+	line := regexp.MustCompile(`(?s)<li class="line"><span class="name">` + regexp.QuoteMeta(name) + `</span>.*?</li>`).FindString(p.body)
+	if line == "" {
+		b.e.t.Fatalf("no line for device %s\n%s", name, p.body)
 	}
-	return cells
+	return line
 }
 
-// revokeDevice revokes the device named name through its row's link.
+// revokeDevice revokes the device named name through its line's link.
 func (b *browser) revokeDevice(name string) {
 	b.e.t.Helper()
-	cells := b.deviceRow(name)
-	m := regexp.MustCompile(`/web/devices/([^/]+)/revoke`).FindStringSubmatch(cells[len(cells)-1])
+	line := b.deviceLine(name)
+	m := regexp.MustCompile(`/web/devices/([^/]+)/revoke`).FindStringSubmatch(line)
 	if m == nil {
-		b.e.t.Fatalf("no revoke link for %s: %v", name, cells)
+		b.e.t.Fatalf("no revoke link for %s: %s", name, line)
 	}
 	if p := b.get("/web/devices/" + m[1] + "/revoke"); p.status != http.StatusOK {
 		b.e.t.Fatalf("revoke confirmation = %d\n%s", p.status, p.body)
 	}
-	b.wantHome(b.post("/web/devices/"+m[1]+"/revoke", nil))
+	if p := b.post("/web/devices/"+m[1]+"/revoke", nil); p.status != http.StatusOK || p.path != "/web/config" {
+		b.e.t.Fatalf("revoke landed on %s with %d, want the configuration page\n%s", p.path, p.status, p.body)
+	}
 }
 
 // libForm is a collection of every status from Readeck, on one label.
@@ -328,12 +329,12 @@ func TestE2E_WebDeviceTokenSyncs(t *testing.T) {
 	e.poll()
 	b := e.browser()
 	d := &device{e: e, name: "Liseuse web", token: b.addDevice("Liseuse web", "crosspoint"), docs: map[string]*localDoc{}}
-	if got := b.deviceRow(d.name)[3]; got != "jamais" {
-		t.Fatalf("last sync = %q before any sync, want jamais", got)
+	if line := b.deviceLine(d.name); !strings.Contains(line, "dernière synchronisation jamais") {
+		t.Fatalf("line before any sync = %s, want a last sync of jamais", line)
 	}
 	wantLibrary(t, d.sync(), "unread", docID("readeck", "b1"))
-	if got := b.deviceRow(d.name)[3]; got == "jamais" {
-		t.Fatal("last sync still jamais after a sync")
+	if line := b.deviceLine(d.name); strings.Contains(line, "jamais") {
+		t.Fatalf("last sync still jamais after a sync: %s", line)
 	}
 }
 

@@ -79,7 +79,7 @@ func libForm(name string) url.Values {
 func TestWeb_RoutesWithoutSession(t *testing.T) {
 	h := newHarness(t)
 	for _, path := range []string{
-		"/web/", "/web/devices/new", "/web/devices/d1/revoke",
+		"/web/", "/web/config", "/web/devices/new", "/web/devices/d1/revoke",
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
 		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete", "/web/order",
 	} {
@@ -111,20 +111,56 @@ func TestWeb_DeviceDates(t *testing.T) {
 	if err := h.store.TouchDevice(ctx, "old", time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	home := h.get("/web/")
-	wantStatus(t, home, http.StatusOK)
+	config := h.get("/web/config")
+	wantStatus(t, config, http.StatusOK)
 	row := func(name string) string {
-		m := regexp.MustCompile(`(?s)<tr>\s*<td>` + name + `</td>.*?</tr>`).FindString(home.body)
+		m := configLine(config.body, name)
 		if m == "" {
-			t.Fatalf("no row for %s:\n%s", name, home.body)
+			t.Fatalf("no line for %s:\n%s", name, config.body)
 		}
 		return m
 	}
-	if r := row("Vieille"); !strings.Contains(r, "—") || !strings.Contains(r, "02/01/2026 04:04") {
-		t.Errorf("old device row: %s", r)
+	if r := row("Vieille"); strings.Contains(r, "ajoutée") || !strings.Contains(r, "02/01/2026 04:04") {
+		t.Errorf("old device line: %s", r)
 	}
 	if r := row("Neuve"); !strings.Contains(r, "14/07/2026 12:30") || !strings.Contains(r, "jamais") || !strings.Contains(r, "crosspoint") {
-		t.Errorf("new device row: %s", r)
+		t.Errorf("new device line: %s", r)
+	}
+}
+
+// configLine returns the configuration page's line of the device or source named name.
+func configLine(body, name string) string {
+	return regexp.MustCompile(`(?s)<li class="line"><span class="name">` + regexp.QuoteMeta(name) + `</span>.*?</li>`).FindString(body)
+}
+
+func TestWeb_ConfigPage(t *testing.T) {
+	h := loggedIn(t)
+	if err := h.store.PutDevice(t.Context(), "alice", "d1", "Liseuse", hub.Kobo, "h1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r := h.get("/web/config")
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, `href="/web/config" aria-current="page"`, `href="/web/devices/new"`, "/web/devices/d1/revoke")
+	if configLine(r.body, "Liseuse") == "" || configLine(r.body, "src") == "" {
+		t.Errorf("devices or sources not listed:\n%s", r.body)
+	}
+	if home := h.get("/web/").body; strings.Contains(home, "/web/devices/d1/revoke") {
+		t.Errorf("the home page lists devices:\n%s", home)
+	}
+}
+
+func TestWeb_UnknownPath404(t *testing.T) {
+	h := loggedIn(t)
+	for _, path := range []string{"/web/nope", "/web/libraries/l1/preview", "/web/groups/g1/preview", "/web/config/x"} {
+		r := h.get(path)
+		wantStatus(t, r, http.StatusNotFound)
+		wantBody(t, r, "Introuvable", "Cette page n&#39;existe pas.", `href="/web/config"`, "Se déconnecter")
+	}
+	r := newHarness(t).get("/web/nope")
+	wantStatus(t, r, http.StatusNotFound)
+	wantBody(t, r, "Introuvable")
+	if strings.Contains(r.body, "/web/config") {
+		t.Errorf("navigation without a session:\n%s", r.body)
 	}
 }
 
@@ -153,7 +189,7 @@ func TestWeb_AddDevice(t *testing.T) {
 	if strings.Contains(h.logs.String(), token) || !strings.Contains(h.logs.String(), "device="+string(dev)) {
 		t.Errorf("logs should name the device, never its token:\n%s", h.logs)
 	}
-	wantBody(t, h.get("/web/"), "Kobo Libra", "jamais", "/web/devices/"+string(dev)+"/revoke")
+	wantBody(t, h.get("/web/config"), "Kobo Libra", "jamais", "/web/devices/"+string(dev)+"/revoke")
 
 	empty := h.post("/web/devices", url.Values{"name": {"  "}, "client": {"kobo"}})
 	wantStatus(t, empty, http.StatusUnprocessableEntity)
@@ -176,8 +212,8 @@ func TestWeb_RevokeDevice(t *testing.T) {
 	wantStatus(t, confirm, http.StatusOK)
 	wantBody(t, confirm, html.EscapeString("La liseuse ne pourra plus se synchroniser. Ses lectures déjà synchronisées sont conservées."), "Kobo")
 
-	wantRedirect(t, h.post("/web/devices/d1/revoke", nil), http.StatusSeeOther, "/web/")
-	if strings.Contains(h.get("/web/").body, "/web/devices/d1/revoke") {
+	wantRedirect(t, h.post("/web/devices/d1/revoke", nil), http.StatusSeeOther, "/web/config")
+	if strings.Contains(h.get("/web/config").body, "/web/devices/d1/revoke") {
 		t.Error("device still listed")
 	}
 	if _, _, err := h.store.DeviceUser(t.Context(), hub.TokenHash(token)); err == nil {
@@ -222,7 +258,7 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 		t.Errorf("library = %+v; want %+v", lib, want)
 	}
 	home := h.get("/web/")
-	wantBody(t, home, "Tech", "sauf hors-liseuse", "1 document<", "/web/libraries/"+string(lib.ID))
+	wantBody(t, home, "Tech", "sauf hors-liseuse", "1 document ›", "/web/libraries/"+string(lib.ID))
 
 	edit := h.get("/web/libraries/" + string(lib.ID))
 	wantStatus(t, edit, http.StatusOK)
@@ -349,7 +385,7 @@ func TestWeb_Accessibility(t *testing.T) {
 	for _, path := range []string{"/web/devices/new", "/web/libraries/new", "/web/groups/new", "/web/groups/g1"} {
 		r := h.get(path)
 		wantStatus(t, r, http.StatusOK)
-		wantBody(t, r, `lang="fr"`, "<fieldset>", "<legend>")
+		wantBody(t, r, `lang="fr"`, "<fieldset", "<legend>")
 		if strings.Count(r.body, "<script") != strings.Count(r.body, "<script src=") {
 			t.Errorf("%s has an inline script", path) // the forms work without JavaScript
 		}
@@ -363,7 +399,7 @@ func TestWeb_Accessibility(t *testing.T) {
 	for path, legends := range map[string][]string{"/web/libraries/new": {"Sources", "Statut"}, "/web/groups/new": {"Répéter par", "Sources", "Statut"}} {
 		body := h.get(path).body
 		for _, legend := range legends {
-			if !regexp.MustCompile(`<fieldset>\s*<legend>` + legend).MatchString(body) {
+			if !regexp.MustCompile(`<fieldset[^>]*>\s*<legend>` + legend).MatchString(body) {
 				t.Errorf("%s: no fieldset with legend %s:\n%s", path, legend, body)
 			}
 		}
@@ -378,15 +414,15 @@ func TestWeb_SourceStatuses(t *testing.T) {
 	ctx := t.Context()
 	row := func() string {
 		t.Helper()
-		home := h.get("/web/")
-		wantStatus(t, home, http.StatusOK)
-		m := regexp.MustCompile(`(?s)<tr>\s*<td>src</td>.*?</tr>`).FindString(home.body)
+		config := h.get("/web/config")
+		wantStatus(t, config, http.StatusOK)
+		m := configLine(config.body, "src")
 		if m == "" {
-			t.Fatalf("no row for src:\n%s", home.body)
+			t.Fatalf("no line for src:\n%s", config.body)
 		}
 		return m
 	}
-	if r := row(); !strings.Contains(r, "jamais") || strings.Contains(r, "OK") || strings.Contains(r, "Erreur") {
+	if r := row(); !strings.Contains(r, "Jamais interrogée") || strings.Contains(r, "OK") || strings.Contains(r, "Erreur") {
 		t.Errorf("never polled: %s", r)
 	}
 	if err := h.store.PutPollSuccess(ctx, "alice", "src", time.Date(2026, 7, 14, 10, 30, 0, 0, time.UTC)); err != nil {
@@ -398,7 +434,8 @@ func TestWeb_SourceStatuses(t *testing.T) {
 	if err := h.store.PutPollError(ctx, "alice", "src", time.Date(2026, 7, 14, 11, 0, 0, 0, time.UTC), "<b>down</b>"); err != nil {
 		t.Fatal(err)
 	}
-	if r := row(); !strings.Contains(r, "14/07/2026 12:30") || !strings.Contains(r, "Erreur depuis 14/07/2026 13:00 : "+html.EscapeString("<b>down</b>")) {
+	if r := row(); !strings.Contains(r, "14/07/2026 12:30") || !strings.Contains(r, "Erreur") ||
+		!strings.Contains(r, "en erreur depuis 14/07/2026 13:00") || !strings.Contains(r, html.EscapeString("<b>down</b>")) {
 		t.Errorf("failing: %s", r)
 	}
 }
@@ -441,10 +478,11 @@ func TestWeb_LibraryPreview(t *testing.T) {
 		Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}, Max: 2})
 	h.putLibraries("bob", hub.Library{Status: hub.AllStatuses, ID: "boblib", Name: "Bob", Sources: []string{"src"}})
 
-	wantBody(t, h.get("/web/"), `href="/web/libraries/l1/preview"`)
-	wantBody(t, h.get("/web/libraries/l1"), `href="/web/libraries/l1/preview"`)
-
-	r := h.get("/web/libraries/l1/preview")
+	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
+	form := libForm("Tout <3")
+	form.Set("sort1_desc", "on")
+	form.Set("max", "2")
+	r := h.post("/web/libraries/l1/preview", form, htmx...)
 	wantStatus(t, r, http.StatusOK)
 	// The maximum keeps the two most recent, and the document being read beyond it.
 	order := []string{"Fini", html.EscapeString("<b>Récent</b>"), "Ancien"}
@@ -459,7 +497,7 @@ func TestWeb_LibraryPreview(t *testing.T) {
 	if strings.Contains(r.body, "Milieu") {
 		t.Error("Milieu is cut by the maximum")
 	}
-	wantBody(t, r, html.EscapeString("Tout <3"), "3 documents", "limité à 2", "sur 4",
+	wantBody(t, r, "3 documents", "limité à 2", "sur 4",
 		"Ann Leckie", "example.org", "tech", html.EscapeString("<i>x</i>"),
 		"01/03/2026 09:00", "Lu", "Non lu", "En cours", "75")
 
@@ -468,12 +506,15 @@ func TestWeb_LibraryPreview(t *testing.T) {
 	}
 	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "rnd", Name: "Reco", Sources: []string{"src"},
 		Sort: []hub.SortKey{{Field: hub.SortRandom}}})
-	wantBody(t, h.get("/web/libraries/rnd/preview"), "Aléatoire", "Tirage aléatoire : la liseuse recevra un autre tirage à chaque synchronisation.")
-	wantBody(t, h.get("/web/libraries/rnd"), `<option value="random"`)
+	random := libForm("Reco")
+	random.Set("sort1_field", "random")
+	wantBody(t, h.post("/web/libraries/rnd/preview", random, htmx...), "Tirage aléatoire : la liseuse recevra un autre tirage à chaque synchronisation.")
+	wantBody(t, h.get("/web/libraries/rnd"), `<option value="random" selected>`)
+	wantBody(t, h.get("/web/"), "Aléatoire")
 
-	wantStatus(t, h.get("/web/libraries/nope/preview"), http.StatusNotFound)
-	wantStatus(t, h.get("/web/libraries/boblib/preview"), http.StatusNotFound)
-	wantRedirect(t, newHarness(t).get("/web/libraries/l1/preview"), http.StatusSeeOther, "/web/login")
+	wantStatus(t, h.post("/web/libraries/nope/preview", form, htmx...), http.StatusNotFound)
+	wantStatus(t, h.post("/web/libraries/boblib/preview", form, htmx...), http.StatusNotFound)
+	wantStatus(t, h.get("/web/libraries/l1/preview"), http.StatusNotFound) // the read-only page is gone
 }
 
 // The form's live preview renders the posted values without saving them.
@@ -561,7 +602,6 @@ func TestWeb_LibraryFormAuthorsSeries(t *testing.T) {
 	edit := h.get("/web/libraries/" + string(lib.ID))
 	wantBody(t, edit, `value="Leblanc, Verne"`, `value="Arsène Lupin"`, `<option value="series" selected>`, `<option value="author" selected>`)
 	wantBody(t, h.get("/web/"), "Série ↑, Auteur ↓")
-	wantBody(t, h.get("/web/libraries/"+string(lib.ID)+"/preview"), "Auteurs", "Leblanc, Verne", "Séries", "Arsène Lupin")
 }
 
 func (h *harness) groups(user reading.UserID) []hub.Group {
@@ -730,32 +770,31 @@ func TestWeb_HomeShowsGroups(t *testing.T) {
 
 	home := h.get("/web/")
 	wantStatus(t, home, http.StatusOK)
-	wantBody(t, home, "Groupes", "Veille", html.EscapeString("À la main"), html.EscapeString("répété par étiquette — 2 collections"),
-		`href="/web/groups/veille"`, `href="/web/groups/veille/delete"`, `href="/web/groups/plain"`, `href="/web/groups/new"`,
-		"ci/cd", `href="/web/libraries/mine"`, `href="/web/libraries/mine/delete"`, `href="/web/libraries/notes"`)
+	wantBody(t, home, "Veille", html.EscapeString("À la main"), "2 collections par étiquette",
+		`href="/web/groups/veille"`, `href="/web/groups/plain"`, `href="/web/groups/new"`,
+		`href="/web/libraries/mine"`, `href="/web/libraries/notes"`, `href="/web/libraries/lone"`)
 	if strings.Contains(home.body, "/web/libraries/veille") {
 		t.Errorf("a generated collection is linked:\n%s", home.body)
 	}
-	lone := regexp.MustCompile(`(?s)<h2 id="libraries">.*?</section>`).FindString(home.body)
-	if !strings.Contains(lone, "Seule") || strings.Contains(lone, "Rouille") || strings.Contains(lone, "ci/cd") {
-		t.Errorf("lone collections table:\n%s", lone)
+	lone := regexp.MustCompile(`(?s)<h2>Hors groupe</h2>.*?</section>`).FindString(home.body)
+	if !strings.Contains(lone, "Seule") || strings.Contains(lone, "Rouille") || strings.Contains(lone, "Notes") {
+		t.Errorf("lone collections card:\n%s", lone)
 	}
-	row := func(name string) string {
-		m := regexp.MustCompile(`(?s)<tr>\s*<td>(<a [^>]*>)?` + regexp.QuoteMeta(name) + `(</a>)?</td>.*?</tr>`).FindString(home.body)
+	line := func(href string) string {
+		m := regexp.MustCompile(`(?s)<a class="row[^"]*" href="` + regexp.QuoteMeta(href) + `">.*?</a>`).FindString(home.body)
 		if m == "" {
-			t.Fatalf("no row for %s:\n%s", name, home.body)
+			t.Fatalf("no line to %s:\n%s", href, home.body)
 		}
 		return m
 	}
-	for name, count := range map[string]string{"go": "2 documents", "ci/cd": "1 document<", "Rouille": "1 document<"} {
-		if r := row(name); !strings.Contains(r, count) {
-			t.Errorf("row %s lacks %q: %s", name, count, r)
+	for href, want := range map[string]string{"/web/libraries/mine": "1 document ›", "/web/libraries/notes": "3 documents ›",
+		"/web/groups/veille": "go, ci/cd"} {
+		if l := line(href); !strings.Contains(l, want) {
+			t.Errorf("line to %s lacks %q: %s", href, want, l)
 		}
 	}
-	if r := row("go"); len(regexp.MustCompile(`<a `).FindAllString(r, -1)) != 1 || !strings.Contains(r, `<a href="/web/groups/veille/preview#veille%3Ago">go</a>`) {
-		t.Errorf("generated row links elsewhere than its group's preview: %s", r)
-	}
-	wantBody(t, home, `href="/web/groups/veille/preview"`, `href="/web/groups/plain/preview"`, `href="/web/groups/veille/preview#veille%3Aci%2Fcd"`)
+	// Each group's card holds its own collections.
+	wantOrder(t, home.body, "<h2>Veille</h2>", "Notes", "2 collections par étiquette", "<h2>"+html.EscapeString("À la main")+"</h2>", "Rouille")
 }
 
 // putDocs stores alice's documents, unread, added a day apart in order.
@@ -798,19 +837,24 @@ func TestWeb_GroupPreview(t *testing.T) {
 	h.putLibraries("alice", hub.Library{Status: hub.AllStatuses, ID: "notes", Name: "Notes", Sources: []string{"src"}, Labels: []string{"ci/cd"}, Group: "veille"})
 	h.putGroups("bob", hub.Group{ID: "bobg", Name: "Bob"})
 
-	r := h.get("/web/groups/veille/preview")
+	// The live preview of the stored group: its hand-made collections, then the generated ones.
+	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
+	form := groupForm("Veille", "label")
+	form.Set("labels", "go, ci/cd")
+	form.Set("sort1_desc", "on")
+	r := h.post("/web/groups/veille/preview", form, htmx...)
 	wantStatus(t, r, http.StatusOK)
-	wantBody(t, r, "Veille", html.EscapeString("étiquette"), "go, ci/cd", `href="/web/groups/veille"`)
-	wantOrder(t, r.body, `<h2 id="notes">Notes</h2>`, "1 document", "Second",
-		`<h2 id="veille%3Aci%2Fcd">ci/cd</h2>`, "1 document", "Second",
-		`<h2 id="veille%3Ago">go</h2>`, "3 documents", html.EscapeString("Troisième"), "Second", "Premier")
+	wantOrder(t, r.body, "<h3>Notes</h3>", "1 document", "Second",
+		"<h3>ci/cd</h3>", "1 document", "Second",
+		"<h3>go</h3>", "3 documents", html.EscapeString("Troisième"), "Second", "Premier")
 
-	r = h.get("/web/groups/vide/preview")
+	r = h.post("/web/groups/vide/preview", groupForm("Vide", "none"), htmx...)
 	wantStatus(t, r, http.StatusOK)
-	wantBody(t, r, "Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer.")
+	wantBody(t, r, "Ce groupe n'apparaîtra pas sur les liseuses : il n'a aucune collection à montrer.")
 
-	wantStatus(t, h.get("/web/groups/bobg/preview"), http.StatusNotFound)
-	wantStatus(t, h.get("/web/groups/nope/preview"), http.StatusNotFound)
+	wantStatus(t, h.post("/web/groups/bobg/preview", groupForm("Bob", "none"), htmx...), http.StatusNotFound)
+	wantStatus(t, h.post("/web/groups/nope/preview", groupForm("Nope", "none"), htmx...), http.StatusNotFound)
+	wantStatus(t, h.get("/web/groups/veille/preview"), http.StatusNotFound) // the read-only page is gone
 }
 
 // The group form's live preview renders the posted group without saving it.
@@ -837,7 +881,7 @@ func TestWeb_GroupLivePreview(t *testing.T) {
 		t.Errorf("preview saved: %+v", groups)
 	}
 	wantBody(t, h.post("/web/groups/g1/preview", groupForm("Un", "none"), htmx...),
-		"Ce groupe n'apparaît pas sur les liseuses")
+		"Ce groupe n'apparaîtra pas sur les liseuses")
 
 	r = h.post("/web/groups/new/preview", groupForm("", "label"), htmx...)
 	wantStatus(t, r, http.StatusUnprocessableEntity)
@@ -905,8 +949,8 @@ func TestWeb_StatusCheckboxes(t *testing.T) {
 	if len(libs) != 1 || libs[0].Status != hub.Reading {
 		t.Fatalf("libraries = %+v, want one with Reading", libs)
 	}
-	r = h.get("/web/libraries/" + string(libs[0].ID) + "/preview")
-	wantBody(t, r, "Titre d2", "<dd>en cours</dd>")
+	r = h.post("/web/libraries/"+string(libs[0].ID)+"/preview", onlyReading, htmx...)
+	wantBody(t, r, "Titre d2")
 	if strings.Contains(r.body, "Titre d1") || strings.Contains(r.body, "Titre d3") {
 		t.Errorf("preview keeps other statuses:\n%s", r.body)
 	}
@@ -920,7 +964,7 @@ func TestWeb_StatusCheckboxes(t *testing.T) {
 		hub.Library{ID: "notread", Name: "Pas lues", Sources: []string{"src"}, Status: hub.NotRead},
 		hub.Library{ID: "both", Name: "Deux", Sources: []string{"src"}, Status: hub.Unread | hub.Read})
 	home := h.get("/web/")
-	for _, want := range []string{"<td>en cours</td>", "<td>toutes</td>", "<td>pas encore lues</td>", "<td>non lus, lus</td>"} {
+	for _, want := range []string{"src · en cours ·", "src · tous ·", "src · non lus, en cours ·", "src · non lus, lus ·"} {
 		wantBody(t, home, want)
 	}
 }
@@ -945,7 +989,7 @@ func TestWeb_OrderPage(t *testing.T) {
 	r := h.get("/web/order")
 	wantStatus(t, r, http.StatusOK)
 	wantBody(t, r, `<script src="/web/static/htmx.min.js?v=`, `id="up-groups-G"`, `id="down-groups-G"`,
-		`id="down-libraries-A"`, `id="up-libraries-B"`, `<li class="generated">go</li>`,
+		`id="down-libraries-A"`, `id="up-libraries-B"`, "1 collection par étiquette", "<li>go</li>",
 		`action="/web/groups/G/move"`, `hx-post="/web/groups/G/move"`, `hx-target="#order"`, `href="/web/"`)
 	wantOrder(t, r.body, `<ol id="order"`, "Aube", "Veille", "Notes", ">go<", "Bise")
 	for _, absent := range []string{`id="up-libraries-A"`, `id="down-libraries-B"`, `id="up-libraries-notes"`, `id="down-libraries-notes"`, "G%3Ago", "G:go"} {
