@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -107,32 +106,26 @@ func parseGroupForm(r *http.Request, f *groupForm, configured []string) (hub.Gro
 // hub.ErrNotFound when that group is missing.
 func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.GroupID, err error, f *groupForm) error {
 	var groupErr *hub.GroupError
-	switch {
-	case errors.Is(err, hub.ErrNotFound):
-		return err
-	case errors.As(err, &groupErr) && groupErr.ID == id:
+	if errors.As(err, &groupErr) && groupErr.ID == id { // a new group's own error has no ID
 		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
 		return nil
 	}
-	msg, link, err := s.blocker(r, user, err)
-	switch {
-	case groupErr != nil && id == "" && errors.Is(err, hub.ErrNotFound): // the new group's generated ID
-		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
-	case err != nil:
-		return err
-	default:
-		f.FormError, f.OtherURL = msg, link
-	}
-	return nil
+	f.FormError, f.OtherURL, err = s.blocker(r, user, err)
+	return err
 }
 
 // handleGroupPreview lists the collections of group {id} as the devices get them.
 func (s *server) handleGroupPreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
-	g, cs, err := s.manage.GroupPreview(r.Context(), user, hub.GroupID(r.PathValue("id")))
+	g, err := s.manage.Group(r.Context(), user, hub.GroupID(r.PathValue("id")))
 	if errors.Is(err, hub.ErrNotFound) {
 		s.notFound(w)
 		return
 	} else if err != nil {
+		s.fail(w, r, "group", err)
+		return
+	}
+	cs, err := s.manage.PreviewGroup(r.Context(), user, g)
+	if err != nil {
 		s.fail(w, r, "group preview", err)
 		return
 	}
@@ -260,12 +253,6 @@ func groupViews(groups []hub.Group, libs []hub.LibraryInfo) ([]groupView, []hub.
 // byName sorts groups by name, ignoring case and accents, for the collection form's select.
 func byName(groups []hub.Group) []hub.Group {
 	return slices.SortedStableFunc(slices.Values(groups), func(a, b hub.Group) int {
-		return cmp.Compare(fold(a.Name), fold(b.Name))
+		return cmp.Compare(hub.Fold(a.Name), hub.Fold(b.Name))
 	})
 }
-
-// ponytail: folds the Latin accents French uses only; a full collation needs golang.org/x/text, not worth a dependency for a select.
-var accents = strings.NewReplacer("à", "a", "â", "a", "ä", "a", "á", "a", "ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
-	"î", "i", "ï", "i", "í", "i", "ô", "o", "ö", "o", "ó", "o", "ù", "u", "û", "u", "ü", "u", "ú", "u", "ÿ", "y", "ñ", "n", "œ", "oe", "æ", "ae")
-
-func fold(s string) string { return accents.Replace(strings.ToLower(s)) }

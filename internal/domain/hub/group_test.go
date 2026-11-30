@@ -154,9 +154,13 @@ func TestExpand_BySeries(t *testing.T) {
 }
 
 func TestExpand_ValuesSortCaseInsensitive(t *testing.T) {
-	docs := []Document{rdoc("d1", "D1", "b"), rdoc("d2", "D2", "A"), rdoc("d3", "D3", "c"), rdoc("d4", "D4", "Z")}
+	docs := []Document{
+		rdoc("d1", "D1", "b"), rdoc("d2", "D2", "A"), rdoc("d3", "D3", "rust"), rdoc("d4", "D4", "Z"),
+		rdoc("d5", "D5", "sécurité"), rdoc("d6", "D6", "réseau"),
+	}
 	got := expand(t, nil, []Group{repeating("g", RepeatLabel, nil)}, docs, unreadStates(t, docs))
-	wantIDs(t, got, "g:A", "g:b", "g:c", "g:Z")
+	// Accents fold as on the device: réseau before rust.
+	wantIDs(t, got, "g:A", "g:b", "g:réseau", "g:rust", "g:sécurité", "g:Z")
 }
 
 func TestExpand_PlainGroupGeneratesNothing(t *testing.T) {

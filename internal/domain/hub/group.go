@@ -66,7 +66,7 @@ func Expand(libs []Library, groups []Group, docs []Document, states map[reading.
 			}
 		}
 		values := slices.SortedFunc(maps.Keys(seen), func(a, b string) int {
-			return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+			return cmp.Or(strings.Compare(Fold(a), Fold(b)), strings.Compare(a, b))
 		})
 		for _, v := range values {
 			l := tpl

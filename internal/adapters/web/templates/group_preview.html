@@ -2,14 +2,9 @@
 <h1>{{.Title}}</h1>
 {{with .Group.Repeat}}
 <dl class="summary">
-<div><dt>Répété par</dt><dd>{{if eq .By "label"}}étiquette{{else if eq .By "author"}}auteur{{else}}série{{end}}</dd></div>
+<div><dt>Répété par</dt><dd>{{template "repeat" .By}}</dd></div>
 {{with .Template}}
-<div><dt>Sources</dt><dd>{{range $i, $s := .Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</dd></div>
-<div><dt>Étiquettes</dt><dd>{{template "labels" .}}</dd></div>
-<div><dt>Auteurs</dt><dd>{{range $i, $a := .Authors}}{{if $i}}, {{end}}{{$a}}{{else}}tous{{end}}</dd></div>
-<div><dt>Séries</dt><dd>{{range $i, $a := .Series}}{{if $i}}, {{end}}{{$a}}{{else}}toutes{{end}}</dd></div>
-<div><dt>Statut</dt><dd>{{template "status" .}}</dd></div>
-<div><dt>Tri</dt><dd>{{template "sort" .}}</dd></div>
+{{template "summary" .}}
 <div><dt>Maximum</dt><dd>{{if .Max}}{{.Max}}{{else}}sans limite{{end}}</dd></div>
 {{end}}
 </dl>
@@ -21,8 +16,7 @@
 {{define "collections"}}{{range .}}
 <section>
 <h2 id="{{urlquery .Library.ID}}">{{.Library.Name}}</h2>
-<p>{{template "count" .}}</p>
-{{template "documents" .}}
+{{template "members" .}}
 </section>
 {{else}}{{template "no_collections"}}{{end}}{{end}}
 {{define "no_collections"}}<p>Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer.</p>{{end}}
@@ -31,7 +25,6 @@
 {{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}{{range .Collections}}
 <section>
 <h3>{{.Library.Name}}</h3>
-<p>{{template "count" .}}</p>
-{{template "documents" .}}
+{{template "members" .}}
 </section>
 {{else}}{{template "no_collections"}}{{end}}{{end}}{{end}}

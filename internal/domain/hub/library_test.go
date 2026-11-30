@@ -146,11 +146,12 @@ func TestMembers_SortAuthor(t *testing.T) {
 		withAuthors(doc("z", "Z", 0), "zola"),
 		withAuthors(doc("b", "B", 1), "Balzac"),
 		doc("n", "N", 2),
+		withAuthors(doc("e", "E", 3), "Émile"),
 	}
 	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortAuthor}}}
-	wantMembers(t, Members(lib, docs, nil), "b", "z", "n")
+	wantMembers(t, Members(lib, docs, nil), "b", "e", "z", "n")
 	lib.Sort[0].Desc = true
-	wantMembers(t, Members(lib, docs, nil), "z", "b", "n")
+	wantMembers(t, Members(lib, docs, nil), "z", "e", "b", "n")
 }
 
 func TestMembers_SortSeries(t *testing.T) {
@@ -159,9 +160,10 @@ func TestMembers_SortSeries(t *testing.T) {
 		withSeries(doc("l1", "B", 1), "Arsène Lupin", 1),
 		doc("n", "C", 2),
 		withSeries(doc("f1", "D", 3), "Fantômas", 1),
+		withSeries(doc("e1", "E", 4), "Écume", 1),
 	}
 	lib := Library{ID: "l", Sources: []string{"src"}, Sort: []SortKey{{Field: SortSeries}}}
-	wantMembers(t, Members(lib, docs, nil), "l1", "l25", "f1", "n")
+	wantMembers(t, Members(lib, docs, nil), "l1", "l25", "e1", "f1", "n")
 	lib.Sort[0].Desc = true
-	wantMembers(t, Members(lib, docs, nil), "f1", "l25", "l1", "n")
+	wantMembers(t, Members(lib, docs, nil), "f1", "e1", "l25", "l1", "n")
 }

@@ -324,9 +324,20 @@ func (s *ManageService) Group(ctx context.Context, user reading.UserID, id Group
 func (s *ManageService) CreateGroup(ctx context.Context, user reading.UserID, g Group) (GroupID, error) {
 	g.ID = GroupID(newID())
 	if err := s.changeGroups(ctx, user, appendGroup(g)); err != nil {
-		return "", err
+		return "", ownError(err, g.ID)
 	}
 	return g.ID, nil
+}
+
+// ownError blanks the ID of err when it is a *GroupError about the new group
+// of ID id, which the caller never saw: an error about the group it submitted
+// then always carries that group's ID.
+func ownError(err error, id GroupID) error {
+	var e *GroupError
+	if errors.As(err, &e) && e.ID == id {
+		e.ID = ""
+	}
+	return err
 }
 
 // UpdateGroup replaces the group of ID g.ID, in place.
@@ -338,14 +349,16 @@ func (s *ManageService) UpdateGroup(ctx context.Context, user reading.UserID, g 
 // CreateGroup's when g.ID is empty. It writes nothing.
 func (s *ManageService) CheckGroup(ctx context.Context, user reading.UserID, g Group) error {
 	change := replaceGroup(user, g)
+	var fresh GroupID
 	if g.ID == "" {
-		g.ID = GroupID(newID())
+		fresh = GroupID(newID())
+		g.ID = fresh
 		change = appendGroup(g)
 	}
-	return s.tx(ctx, func(tx ManageStore) error {
+	return ownError(s.tx(ctx, func(tx ManageStore) error {
 		_, _, err := s.changedGroups(ctx, tx, user, change)
 		return err
-	})
+	}), fresh)
 }
 
 func appendGroup(g Group) func([]Group, []Library) ([]Group, []Library, error) {
@@ -490,57 +503,32 @@ type CollectionPreview struct {
 	LibraryPreview
 }
 
-// GroupPreview returns the user's group id and its collections as the devices
-// get them; ErrNotFound for a missing or foreign one.
-func (s *ManageService) GroupPreview(ctx context.Context, user reading.UserID, id GroupID) (g Group, cs []CollectionPreview, err error) {
-	err = s.tx(ctx, func(tx ManageStore) error {
-		groups, err := tx.Groups(ctx, user)
-		if err != nil {
-			return err
-		}
-		i, err := groupIndex(groups, user, id)
-		if err != nil {
-			return err
-		}
-		g = groups[i]
-		cs, err = groupPreview(ctx, tx, user, g)
-		return err
-	})
-	return g, cs, err
-}
-
 // PreviewGroup returns the collections of g, saved or not, as the devices would get them.
 func (s *ManageService) PreviewGroup(ctx context.Context, user reading.UserID, g Group) (cs []CollectionPreview, err error) {
 	if g.ID == "" {
 		g.ID = GroupID(newID()) // else the collections without a group would be its own
 	}
 	err = s.tx(ctx, func(tx ManageStore) error {
-		cs, err = groupPreview(ctx, tx, user, g)
-		return err
+		libs, err := tx.Libraries(ctx, user)
+		if err != nil {
+			return err
+		}
+		docs, states, err := liveDocuments(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		// Expanded as the manifest does, previewed in manifest order.
+		for _, lib := range Expand(libs, []Group{g}, docs, states) {
+			if lib.Group != g.ID {
+				continue
+			}
+			p, err := preview(ctx, tx, lib, docs, states)
+			if err != nil {
+				return err
+			}
+			cs = append(cs, CollectionPreview{lib, p})
+		}
+		return nil
 	})
 	return cs, err
-}
-
-// groupPreview expands g as the manifest does, and previews its collections in manifest order.
-func groupPreview(ctx context.Context, tx ManageStore, user reading.UserID, g Group) ([]CollectionPreview, error) {
-	libs, err := tx.Libraries(ctx, user)
-	if err != nil {
-		return nil, err
-	}
-	docs, states, err := liveDocuments(ctx, tx, user)
-	if err != nil {
-		return nil, err
-	}
-	var out []CollectionPreview
-	for _, lib := range Expand(libs, []Group{g}, docs, states) {
-		if lib.Group != g.ID {
-			continue
-		}
-		p, err := preview(ctx, tx, lib, docs, states)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, CollectionPreview{lib, p})
-	}
-	return out, nil
 }

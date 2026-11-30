@@ -419,11 +419,10 @@ func TestManage_GroupPreview(t *testing.T) {
 	_, err = svc.CreateLibrary(ctx, "a", Library{Name: "Seule", Sources: []string{"src"}})
 	must(t, err)
 
-	g, got, err := svc.GroupPreview(ctx, "a", gid)
+	g, err := svc.Group(ctx, "a", gid)
 	must(t, err)
-	if g.ID != gid || g.Name != "Par étiquette" {
-		t.Errorf("group = %+v", g)
-	}
+	got, err := svc.PreviewGroup(ctx, "a", g)
+	must(t, err)
 	infos, err := svc.Libraries(ctx, "a")
 	must(t, err)
 	var want []Library
@@ -449,9 +448,6 @@ func TestManage_GroupPreview(t *testing.T) {
 		t.Errorf("go documents = %+v", d)
 	}
 
-	if _, _, err := svc.GroupPreview(ctx, "b", gid); !errors.Is(err, ErrNotFound) {
-		t.Errorf("another user's group: %v", err)
-	}
 	unsaved, err := svc.PreviewGroup(ctx, "a", Group{Name: "Neuf", Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}}}})
 	must(t, err)
 	if len(unsaved) != 3 || unsaved[0].Library.Name != "go" || unsaved[2].Library.Name != "rust" {
@@ -470,10 +466,11 @@ func TestManage_CheckGroup(t *testing.T) {
 	bad := Group{Name: "Bad", Repeat: &Repeat{By: "colour"}}
 	_, createErr := svc.CreateGroup(ctx, "a", bad)
 	var want, got *GroupError
-	if !errors.As(createErr, &want) {
-		t.Fatalf("CreateGroup = %v", createErr)
+	// A new group's own error has no ID: the caller never saw the generated one.
+	if !errors.As(createErr, &want) || want.ID != "" {
+		t.Fatalf("CreateGroup = %#v", createErr)
 	}
-	if err := svc.CheckGroup(ctx, "a", bad); !errors.As(err, &got) || got.Field != want.Field || got.Problem != want.Problem {
+	if err := svc.CheckGroup(ctx, "a", bad); !errors.As(err, &got) || *got != *want {
 		t.Errorf("CheckGroup = %v, want %v", err, createErr)
 	}
 	if err := svc.CheckGroup(ctx, "a", Group{ID: id}); !errors.As(err, &got) || got.ID != id || got.Field != "name" {
