@@ -3,6 +3,7 @@ package hub
 import (
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -262,5 +263,57 @@ func TestSync_PositionUnknownVersionAppliedAsIs(t *testing.T) {
 	doSync(t, svc, "alice", "kobo", positionUpdate(t, "vX", 1, 0.3))
 	if p := stateOf(t, store, "alice", "d1").Position(); p.File() != "vX" || p.Spine() != 1 || p.Fraction() != 0.3 {
 		t.Fatalf("%+v", p)
+	}
+}
+
+var byLabel = Group{ID: "veille", Name: "Veille", Repeat: &Repeat{By: RepeatLabel,
+	Template: Library{Sources: []string{"src"}, Status: NotRead}}}
+
+func TestSync_ManifestExpandsGroups(t *testing.T) {
+	store, svc := syncFixture(t)
+	must(t, store.PutGroups(t.Context(), "alice", []Group{byLabel}))
+	addDoc(t, store, doc("d2", "Second", 1, "go"))
+	addDoc(t, store, doc("d3", "Third", 2, "ci/cd", "go"))
+
+	m := doSync(t, svc, "alice", "kobo")
+	var ids []LibraryID
+	for _, l := range m.Libraries {
+		ids = append(ids, l.ID)
+	}
+	if want := []LibraryID{"src", "veille:ci/cd", "veille:go"}; !slices.Equal(ids, want) {
+		t.Fatalf("libraries = %v, want %v", ids, want)
+	}
+	ranks := map[reading.DocumentID]map[LibraryID]int{}
+	for _, d := range m.Documents {
+		ranks[d.Doc.ID] = d.Ranks
+	}
+	if r := ranks["d3"]; len(r) != 3 || r["veille:ci/cd"] != 0 || r["veille:go"] != 1 {
+		t.Errorf("d3 ranks = %v", r)
+	}
+	if r := ranks["d2"]; len(r) != 2 || r["veille:go"] != 0 {
+		t.Errorf("d2 ranks = %v", r)
+	}
+	if len(m.Groups) != 1 || m.Groups[0].ID != "veille" {
+		t.Errorf("groups = %+v", m.Groups)
+	}
+}
+
+func TestSync_EmptyGroupNotSent(t *testing.T) {
+	store, svc := syncFixture(t)
+	ctx := t.Context()
+	plain := Group{ID: "plain", Name: "Plain"}
+	must(t, store.PutGroups(ctx, "alice", []Group{plain, byLabel}))
+	addDoc(t, store, doc("d2", "Second", 1, "go"))
+	must(t, store.PutState(ctx, "alice", "d2", statusState(t, reading.Read)))
+
+	if m := doSync(t, svc, "alice", "kobo"); len(m.Groups) != 0 {
+		t.Fatalf("groups = %+v, want none", m.Groups)
+	}
+
+	// A hand-made collection in the plain group, even an empty one, sends it.
+	empty := Library{ID: "empty", Name: "Empty", Group: "plain", Sources: []string{"src"}, Labels: []string{"none"}}
+	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib, empty}))
+	if m := doSync(t, svc, "alice", "kobo"); len(m.Groups) != 1 || m.Groups[0].ID != "plain" {
+		t.Fatalf("groups = %+v, want plain", m.Groups)
 	}
 }

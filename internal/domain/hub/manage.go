@@ -281,8 +281,13 @@ func (s *ManageService) changeLibraries(ctx context.Context, user reading.UserID
 	})
 }
 
-// changed returns the user's list changed by change, once validated.
+// changed returns the user's list changed by change, once validated against
+// the stored groups.
 func (s *ManageService) changed(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Library) ([]Library, error)) ([]Library, error) {
+	groups, err := tx.Groups(ctx, user)
+	if err != nil {
+		return nil, err
+	}
 	libs, err := tx.Libraries(ctx, user)
 	if err != nil {
 		return nil, err
@@ -290,7 +295,112 @@ func (s *ManageService) changed(ctx context.Context, tx ManageStore, user readin
 	if libs, err = change(libs); err != nil {
 		return nil, err
 	}
-	return libs, ValidateLibraries(libs, nil, s.sources[user])
+	return libs, ValidateLibraries(libs, groups, s.sources[user])
+}
+
+// Groups lists the user's groups, in stored order.
+func (s *ManageService) Groups(ctx context.Context, user reading.UserID) (groups []Group, err error) {
+	err = s.tx(ctx, func(tx ManageStore) error {
+		groups, err = tx.Groups(ctx, user)
+		return err
+	})
+	return groups, err
+}
+
+// Group returns one of the user's groups; ErrNotFound for a missing or foreign one.
+func (s *ManageService) Group(ctx context.Context, user reading.UserID, id GroupID) (Group, error) {
+	groups, err := s.Groups(ctx, user)
+	if err != nil {
+		return Group{}, err
+	}
+	i, err := groupIndex(groups, user, id)
+	if err != nil {
+		return Group{}, err
+	}
+	return groups[i], nil
+}
+
+// CreateGroup appends g with a new ID.
+func (s *ManageService) CreateGroup(ctx context.Context, user reading.UserID, g Group) (GroupID, error) {
+	g.ID = GroupID(newID())
+	err := s.changeGroups(ctx, user, func(groups []Group, libs []Library) ([]Group, []Library, error) {
+		return append(groups, g), libs, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return g.ID, nil
+}
+
+// UpdateGroup replaces the group of ID g.ID, in place.
+func (s *ManageService) UpdateGroup(ctx context.Context, user reading.UserID, g Group) error {
+	return s.changeGroups(ctx, user, func(groups []Group, libs []Library) ([]Group, []Library, error) {
+		i, err := groupIndex(groups, user, g.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		groups[i] = g
+		return groups, libs, nil
+	})
+}
+
+// DeleteGroup deletes the group; its collections stay, without a group.
+func (s *ManageService) DeleteGroup(ctx context.Context, user reading.UserID, id GroupID) error {
+	return s.changeGroups(ctx, user, func(groups []Group, libs []Library) ([]Group, []Library, error) {
+		i, err := groupIndex(groups, user, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		for j := range libs {
+			if libs[j].Group == id {
+				libs[j].Group = ""
+			}
+		}
+		return slices.Delete(groups, i, i+1), libs, nil
+	})
+}
+
+// changeGroups reads the user's groups and collections, changes them,
+// validates the result and writes it, in one transaction.
+func (s *ManageService) changeGroups(ctx context.Context, user reading.UserID, change func([]Group, []Library) ([]Group, []Library, error)) error {
+	return s.tx(ctx, func(tx ManageStore) error {
+		groups, libs, err := s.changedGroups(ctx, tx, user, change)
+		if err != nil {
+			return err
+		}
+		if err := tx.PutGroups(ctx, user, groups); err != nil {
+			return err
+		}
+		return tx.PutLibraries(ctx, user, libs)
+	})
+}
+
+// changedGroups returns the user's groups and collections changed by change,
+// once validated.
+func (s *ManageService) changedGroups(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Group, []Library) ([]Group, []Library, error)) ([]Group, []Library, error) {
+	groups, err := tx.Groups(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	libs, err := tx.Libraries(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	if groups, libs, err = change(groups, libs); err != nil {
+		return nil, nil, err
+	}
+	if err := ValidateGroups(groups, s.sources[user]); err != nil {
+		return nil, nil, err
+	}
+	return groups, libs, ValidateLibraries(libs, groups, s.sources[user])
+}
+
+func groupIndex(groups []Group, user reading.UserID, id GroupID) (int, error) {
+	i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == id })
+	if i < 0 {
+		return 0, fmt.Errorf("group %s of user %s: %w", id, user, ErrNotFound)
+	}
+	return i, nil
 }
 
 func libraryIndex(libs []Library, user reading.UserID, id LibraryID) (int, error) {

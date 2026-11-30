@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -26,6 +27,7 @@ type SyncRequest struct {
 // Manifest is everything a device must hold.
 type Manifest struct {
 	Libraries []Library
+	Groups    []Group                    // the groups at least one of Libraries belongs to, in stored order
 	Documents []ManifestDoc              // members of at least one library
 	Tokens    map[reading.CycleToken]int // the tokens cited in the request that are mapped
 	Count     int                        // len(Documents)
@@ -187,10 +189,15 @@ func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Mani
 	if err != nil {
 		return Manifest{}, err
 	}
+	groups, err := tx.Groups(ctx, user)
+	if err != nil {
+		return Manifest{}, err
+	}
 	docs, states, err := liveDocuments(ctx, tx, user)
 	if err != nil {
 		return Manifest{}, err
 	}
+	libs = Expand(libs, groups, docs, states)
 	ranks := map[reading.DocumentID]map[LibraryID]int{}
 	for _, lib := range libs {
 		for rank, id := range Members(lib, docs, states) {
@@ -200,7 +207,12 @@ func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Mani
 			ranks[id][lib.ID] = rank
 		}
 	}
-	m := Manifest{Libraries: libs, Documents: []ManifestDoc{}, Complete: true}
+	m := Manifest{Libraries: libs, Groups: []Group{}, Documents: []ManifestDoc{}, Complete: true}
+	for _, g := range groups {
+		if slices.ContainsFunc(libs, func(l Library) bool { return l.Group == g.ID }) {
+			m.Groups = append(m.Groups, g)
+		}
+	}
 	for _, d := range docs {
 		if r, ok := ranks[d.ID]; ok {
 			m.Documents = append(m.Documents, ManifestDoc{Doc: d, State: states[d.ID], Ranks: r})
