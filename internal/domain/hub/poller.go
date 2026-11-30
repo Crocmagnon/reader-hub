@@ -203,6 +203,10 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 				}
 				release, d.File, d.FileSize = d.File, file, size
 			}
+		} else if file != "" { // restored with the same bytes: a legacy version gets its spine
+			if err := tx.PutSpine(ctx, sp); err != nil {
+				return err
+			}
 		}
 		d.FileTag = it.FileTag
 		d.Deleted = false // readable again: a deletion seen earlier was spurious or undone

@@ -892,3 +892,23 @@ func TestPoller_PushUsesSpineOfPositionFile(t *testing.T) {
 		t.Fatalf("%+v", src.pushes)
 	}
 }
+
+// A legacy document (no stored spine) restored with the same bytes keeps the
+// spine computed at its new download.
+func TestPoller_RestoredSameBytesStoresSpine(t *testing.T) {
+	store, _, src, p := listerFixture()
+	src.set("1", bookmark{file: "a:100|b:300"})
+	cycle(t, p, src)
+	v := docOf(t, store, "alice", docID("1")).File
+	delete(store.data.spines, v)
+	src.remove("1")
+	cycle(t, p, src)
+	src.set("1", bookmark{file: "a:100|b:300"})
+	cycle(t, p, src)
+	if d := docOf(t, store, "alice", docID("1")); d.Deleted || d.File != v {
+		t.Fatalf("%+v", d)
+	}
+	if sp, err := store.Spine(t.Context(), v); err != nil || len(sp.Docs) != 2 {
+		t.Fatalf("%+v, %v", sp, err)
+	}
+}
