@@ -42,11 +42,11 @@
 
 ## Review Focus
 
-1. **BookOrbit's float32 progress**: a pushed 33.3 % reads back as 33.29999923706055; it must count as the echo, with no gesture and no second push. → Task 5 `TestClient_EchoStable`, Task 6 `TestE2E_BookProgressPushed`.
-2. **A book already read once in BookOrbit, marked unread on a device, then read again**: BookOrbit keeps the manual `unread` against small progress, so a plain progress push would never be confirmed and would be resent every minute. The push writes the progress, then leaves the manual status, and is confirmed once; a failure between the two never moves the devices. → Task 5 `TestClient_PushProgressLeavesManualStatus`, Task 6 `TestE2E_BookRereadAfterUnread` (the fake models the guard and the manual `rereading`).
+1. **BookOrbit's float32 progress**: a pushed 33.3 % reads back as 33.29999923706055; it must count as the echo, with no gesture and no second push. → Task 5 `TestClient_EchoStable`, Task 7 `TestE2E_BookProgressPushed`.
+2. **A book already read once in BookOrbit, marked unread on a device, then read again**: BookOrbit keeps the manual `unread` against small progress, so a plain progress push would never be confirmed and would be resent every minute. The push writes the progress, then leaves the manual status, and is confirmed once; a failure between the two never moves the devices. → Task 5 `TestClient_PushProgressLeavesManualStatus`, Task 7 `TestE2E_BookRereadAfterUnread` (the fake models the guard and the manual `rereading`).
 3. **A book already listed, deleted in BookOrbit before the next page is fetched**: the book after the page boundary is skipped by the shifted offsets; the listing fails and nothing is soft-deleted that cycle. → Task 5 `TestClient_ListingShiftedByDeletion`.
-4. **A new file version with a chapter inserted, while a device still reports positions in the old one**: the position lands in the same chapter (by hash), not approximate; the old file answers 404. → Task 4 `TestSync_PositionFromOlderVersionTranslated`, Task 6 `TestE2E_BookNewVersion`.
-5. **BookOrbit rewriting a file (metadata written into it) without touching its chapters**: no new version, no download for devices. → Task 4 `TestPoller_SameSignatureKeepsVersion`, Task 6 `TestE2E_BookNewVersion`.
+4. **A new file version with a chapter inserted, while a device still reports positions in the old one**: the position lands in the same chapter (by hash), not approximate; the old file answers 404. → Task 4 `TestSync_PositionFromOlderVersionTranslated`, Task 7 `TestE2E_BookNewVersion`.
+5. **BookOrbit rewriting a file (metadata written into it) without touching its chapters**: no new version, no download for devices. → Task 4 `TestPoller_SameSignatureKeepsVersion`, Task 7 `TestE2E_BookNewVersion`.
 
 ---
 
@@ -187,7 +187,7 @@
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
 - [ ] **Step 5:** Commit `feat(bookorbit): catalogue, files, status and progress`.
 
-### Task 6: Configuration, wiring and end-to-end tests with a fake BookOrbit
+### Task 6: Configuration, wiring and a fake BookOrbit
 
 **Files:**
 - Modify: `internal/adapters/config/config.go`, `internal/adapters/config/config_test.go`, `cmd/reader-hub/main.go`, `cmd/reader-hub/e2e_test.go`, `cmd/reader-hub/webui_e2e_test.go`, `CLAUDE.md` ("Design" lists this plan)
@@ -198,22 +198,35 @@
 - Produces:
   - Config: `config.Readeck` is renamed `config.Conn` (`URL`, `TokenFile`) and used by `User.Readeck` and the new `User.BookOrbit *Conn` (JSON `bookorbit`, same rules as `readeck`). `Sources()` appends `"bookorbit"`, which makes it a source of collections in the web UI with no web change.
   - `pollOnce`: Readeck, Miniflux, then `bookorbit.New(u.BookOrbit.URL, token, hc)`, each failing alone.
-- Test harness: a **fake BookOrbit** in `httptest`: books in memory (ID, title, authors, tags, language, `addedAt`, `present`/`missing`, files with ID, format, role, bytes; a manual or auto status; a `float32` progress on the primary file). It serves the four routes of Global Constraints with their semantics (sort `addedAt` then ID, `page`/`size`/`total`), checks the bearer key, records every PATCH and PUT body, and models BookOrbit's status rules: each book remembers whether it was ever `read`; PATCH sets a manual status, except PATCH `reading` on a book read before, which sets a manual `rereading`; a PUT sets the progress and, unless the status is manual `read` or `unread`, an auto status (`read` at ≥ 98, `reading` above 0). It has `remove(id…)` and `replaceFile(bookID, bytes)` (new size). A helper `testEPUB(chapters ...string) []byte` builds a minimal EPUB with `archive/zip` (duplicated from the files adapter's test helper: test files cannot be shared across packages). `newEnv` configures it, with libraries `livres` (`["bookorbit"]`, `not_read`, title asc) and `sf` (`["bookorbit"]`, labels `["sf"]`). The device helper gains `setPositionAt(doc, spine, fraction)` (`setPosition` = spine 0) and keeps the spine it adopts. Every existing scenario passes unchanged.
-- [ ] **Step 1: Write the scenarios** (one function each):
+- Test harness, used by Task 7 too: a **fake BookOrbit** in `httptest`: books in memory (ID, title, authors, tags, language, `addedAt`, `present`/`missing`, files with ID, format, role, bytes; a manual or auto status; a `float32` progress on the primary file). It serves the four routes of Global Constraints with their semantics (sort `addedAt` then ID, offset paging with `page`/`size`/`total`), checks the bearer key, can answer 401 to everything, records every PATCH and PUT body, and models BookOrbit's status rules: each book remembers whether it was ever `read`; PATCH sets a manual status, except PATCH `reading` on a book read before, which sets a manual `rereading`; a PUT sets the progress and, unless the status is manual `read` or `unread`, an auto status (`read` at ≥ 98, `reading` above 0). A helper `testEPUB(chapters ...string) []byte` builds a minimal EPUB with `archive/zip` (duplicated from the files adapter's test helper: test files cannot be shared across packages). `newEnv` configures it, with libraries `livres` (`["bookorbit"]`, `not_read`, title asc) and `sf` (`["bookorbit"]`, labels `["sf"]`). Every existing scenario passes unchanged.
+- [ ] **Step 1: Write the tests** (one function each):
   1. `TestE2E_BookOrbitToDevice`: a 3-chapter EPUB book tagged `sf`, a PDF-primary book, a `missing` book → poll → only the first, in `livres` and `sf`, `labels` `["sf"]`, `added_at` from the card; its file downloads byte for byte.
   2. `TestE2E_BookStatusFromBookOrbit`: manual `read` → `read`, gone from `livres`, no PATCH. Auto `read` at 99 % on another book → still `reading`, approximate position in its last chapter. Manual `unread` on the first → new cycle, `unread`, no request.
-  3. `TestE2E_BookProgressPushed`: chapters of lengths 100, 300, 100; the device sets spine 1 fraction 0.5 → poll → one PUT with `percentage` 50 ((100+150)/500), no PATCH; a second poll sends nothing (float32 echo). The device sets spine 2 fraction 0.99 → PUT 97. The device marks read → one PATCH `read`.
-  4. `TestE2E_BookRereadAfterUnread`: a book with a manual `read` and progress 97; the device marks unread → PATCH `unread`; the device sets a position → the PUT, then PATCH `reading` (the fake now shows a manual `rereading`); a further poll sends nothing.
-  5. `TestE2E_BookNewVersion`: the device holds the book at chapter 2 of 3 (spine 1); `replaceFile` with a chapter inserted before it, and the device sets a new position in the old version before syncing → poll, sync → manifest file is the new version, position spine 2, not approximate; `GET` of the old version → 404. Then `replaceFile` with the same chapters and another OPF (BookOrbit writing metadata) → poll → manifest file unchanged.
-  6. `TestE2E_BookDeleted`: a book removed → soft-deleted, its file 404. 15 of 20 unread books removed → `pollFails`, all still listed; `ConfirmDeletions` → removed.
-  7. `TestE2E_BookOrbitDownDoesNotBlockReadeck`: the fake answers 401 → poll fails with the key error, a new Readeck bookmark still reaches the manifest.
-  8. In `webui_e2e_test.go`, `TestE2E_CollectionFormOffersBookOrbit`: `GET /web/libraries/new` has a `bookorbit` checkbox; creating a collection with it reaches the device with the book.
+  3. `TestE2E_BookOrbitDownDoesNotBlockReadeck`: the fake answers 401 → poll fails with the key error, a new Readeck bookmark still reaches the manifest.
+  4. In `webui_e2e_test.go`, `TestE2E_CollectionFormOffersBookOrbit`: `GET /web/libraries/new` has a `bookorbit` checkbox; creating a collection with it reaches the device with the book.
   - `TestConfig_BookOrbit` (url and token_file required, relative token resolved, `Sources()` lists `bookorbit`).
-- [ ] **Step 2:** `mise run test` → fails until the wiring exists. Fix any real bug a scenario reveals in its own `fix: …` commit, never by weakening a scenario.
+- [ ] **Step 2:** `mise run test` → fails until the wiring exists. Fix any real bug a test reveals in its own `fix: …` commit, never by weakening a test.
 - [ ] **Step 3:** `mise run lint && mise run test` → PASS, each scenario under a second.
-- [ ] **Step 4:** Commit `feat: poll BookOrbit; end-to-end scenarios with a fake BookOrbit`.
+- [ ] **Step 4:** Commit `feat: poll BookOrbit; configuration and a fake BookOrbit`.
 
-### Task 7: BookOrbit in the local stack
+### Task 7: End-to-end scenarios for books: progress, re-reading, versions, deletions
+
+**Files:**
+- Modify: `cmd/reader-hub/fakebookorbit_test.go`, `cmd/reader-hub/e2e_test.go`
+
+**Interfaces:**
+- Consumes: Task 6's fake BookOrbit and `newEnv`.
+- Produces: the fake gains `remove(id…)` and `replaceFile(bookID, bytes)` (new bytes, new size, same file ID); the device helper gains `setPositionAt(doc, spine, fraction)` (`setPosition` = spine 0) and keeps the spine it adopts.
+- [ ] **Step 1: Write the scenarios** (one function each):
+  1. `TestE2E_BookProgressPushed`: chapters of lengths 100, 300, 100; the device sets spine 1 fraction 0.5 → poll → one PUT with `percentage` 50 ((100+150)/500), no PATCH; a second poll sends nothing (float32 echo). The device sets spine 2 fraction 0.99 → PUT 97. The device marks read → one PATCH `read`.
+  2. `TestE2E_BookRereadAfterUnread`: a book with a manual `read` and progress 97; the device marks unread → PATCH `unread`; the device sets a position → the PUT, then PATCH `reading` (the fake now shows a manual `rereading`); a further poll sends nothing.
+  3. `TestE2E_BookNewVersion`: the device holds the book at chapter 2 of 3 (spine 1); `replaceFile` with a chapter inserted before it, and the device sets a new position in the old version before syncing → poll, sync → manifest file is the new version, position spine 2, not approximate; `GET` of the old version → 404. Then `replaceFile` with the same chapters and another OPF (BookOrbit writing metadata) → poll → manifest file unchanged.
+  4. `TestE2E_BookDeleted`: a book removed → soft-deleted, its file 404. 15 of 20 unread books removed → `pollFails`, all still listed; `ConfirmDeletions` → removed.
+- [ ] **Step 2:** `mise run test` → a scenario failing on a real bug gets its fix in its own `fix: …` commit, never by weakening the scenario.
+- [ ] **Step 3:** `mise run lint && mise run test` → PASS, each scenario under a second.
+- [ ] **Step 4:** Commit `test: end-to-end scenarios for BookOrbit progress, re-reading, versions and deletions`.
+
+### Task 8: BookOrbit in the local stack
 
 **Files:**
 - Modify: `dev/stack/up.sh`, `dev/stack/stack.py`, `dev/stack/README.md`, `CLAUDE.md` (the stack line mentions BookOrbit)
@@ -230,7 +243,7 @@
 - [ ] **Step 3: Manual integration run** (record the outcome in the PR description): `up.sh` succeeds; `hub count` as above; *Three Stories* downloaded from reader-hub opens in KOReader (or passes `epubcheck`). `stack.py bookorbit status <id> read` → within a poll it leaves `livres`. A device position at the second chapter via `curl` on `/api/v1/sync` → `stack.py bookorbit books` shows the matching percentage and status `reading` (auto); a second poll sends nothing (reader-hub's log). A device `mark_read` → BookOrbit shows `read` (manual). `down.sh` leaves no container and no process.
 - [ ] **Step 4:** Commit `feat(dev): BookOrbit in the local stack`.
 
-### Task 8: Deployment on srv-1 (repository `Crocmagnon/nixos-config`)
+### Task 9: Deployment on srv-1 (repository `Crocmagnon/nixos-config`)
 
 BookOrbit 3.9.0 is already deployed on srv-1 by separate work (`~/bookorbit-deploy-report.md`, nixos-config PR #62, branch `bookorbit`): `bookorbit.service` listens on `127.0.0.1:8030` only (`hosts/srv-1/services/bookorbit.nix`, `HOST = 127.0.0.1`, `PORT = 8030`), with its library "Livres" in `/var/lib/bookorbit/library` (`book_per_folder`, `fileWriteEnabled = false`), 81 books, 43 manual `read` and 2 manual `unread` statuses imported from calibre-web. **Prerequisite: PR #62 is merged into nixos-config's `main`** (check it now, `gh pr view 62 --repo Crocmagnon/nixos-config`); branch this task from that `main`.
 
