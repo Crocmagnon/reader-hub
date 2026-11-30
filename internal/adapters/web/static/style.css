@@ -553,6 +553,10 @@ p.error {
   overflow-wrap: anywhere;
 }
 
+.order .generated {
+  color: var(--muted);
+}
+
 .order-row > span {
   flex: 1;
 }
@@ -580,8 +584,4 @@ p.error {
 
 .order-row button[value="up"]:only-child {
   margin-right: 2.625rem;
-}
-
-.generated {
-  color: var(--muted);
 }

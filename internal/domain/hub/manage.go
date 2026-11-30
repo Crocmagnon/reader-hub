@@ -299,11 +299,7 @@ func write(ctx context.Context, tx ManageStore, user reading.UserID, groups []Gr
 // changed returns the user's groups and collections, the collections changed
 // by change and validated against the groups.
 func (s *ManageService) changed(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Library) ([]Library, error)) ([]Group, []Library, error) {
-	groups, err := tx.Groups(ctx, user)
-	if err != nil {
-		return nil, nil, err
-	}
-	libs, err := tx.Libraries(ctx, user)
+	groups, libs, err := groupsAndLibraries(ctx, tx, user)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -424,11 +420,7 @@ func (s *ManageService) changeGroups(ctx context.Context, user reading.UserID, c
 // changedGroups returns the user's groups and collections changed by change,
 // once validated.
 func (s *ManageService) changedGroups(ctx context.Context, tx ManageStore, user reading.UserID, change func([]Group, []Library) ([]Group, []Library, error)) ([]Group, []Library, error) {
-	groups, err := tx.Groups(ctx, user)
-	if err != nil {
-		return nil, nil, err
-	}
-	libs, err := tx.Libraries(ctx, user)
+	groups, libs, err := groupsAndLibraries(ctx, tx, user)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -439,6 +431,16 @@ func (s *ManageService) changedGroups(ctx context.Context, tx ManageStore, user 
 		return nil, nil, err
 	}
 	return groups, libs, ValidateLibraries(libs, groups, s.sources[user])
+}
+
+// groupsAndLibraries reads the user's groups and collections.
+func groupsAndLibraries(ctx context.Context, tx ManageStore, user reading.UserID) ([]Group, []Library, error) {
+	groups, err := tx.Groups(ctx, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	libs, err := tx.Libraries(ctx, user)
+	return groups, libs, err
 }
 
 // Direction is where Move shifts an item: towards the first place, or the last.
@@ -459,15 +461,13 @@ func (s *ManageService) MoveLibrary(ctx context.Context, user reading.UserID, id
 			return nil, nil, err
 		}
 		inGroup := hasGroup(groups, libs[i].Group)
+		if !inGroup {
+			return &libs[i].Position, topLevel(groups, libs), nil
+		}
 		var siblings []*int
 		for j := range libs {
-			if inGroup && libs[j].Group == libs[i].Group || !inGroup && !hasGroup(groups, libs[j].Group) {
+			if libs[j].Group == libs[i].Group {
 				siblings = append(siblings, &libs[j].Position)
-			}
-		}
-		if !inGroup {
-			for j := range groups {
-				siblings = append(siblings, &groups[j].Position)
 			}
 		}
 		return &libs[i].Position, siblings, nil
@@ -482,17 +482,22 @@ func (s *ManageService) MoveGroup(ctx context.Context, user reading.UserID, id G
 		if err != nil {
 			return nil, nil, err
 		}
-		var siblings []*int
-		for j := range groups {
-			siblings = append(siblings, &groups[j].Position)
-		}
-		for j := range libs {
-			if !hasGroup(groups, libs[j].Group) {
-				siblings = append(siblings, &libs[j].Position)
-			}
-		}
-		return &groups[i].Position, siblings, nil
+		return &groups[i].Position, topLevel(groups, libs), nil
 	})
+}
+
+// topLevel returns the positions of the groups and of the collections without a group.
+func topLevel(groups []Group, libs []Library) []*int {
+	var ps []*int
+	for j := range groups {
+		ps = append(ps, &groups[j].Position)
+	}
+	for j := range libs {
+		if !hasGroup(groups, libs[j].Group) {
+			ps = append(ps, &libs[j].Position)
+		}
+	}
+	return ps
 }
 
 func hasGroup(groups []Group, id GroupID) bool {
@@ -504,11 +509,7 @@ func hasGroup(groups []Group, id GroupID) bool {
 // validate: a stored state that is invalid can still be reordered.
 func (s *ManageService) move(ctx context.Context, user reading.UserID, d Direction, pick func([]Group, []Library) (*int, []*int, error)) error {
 	return s.tx(ctx, func(tx ManageStore) error {
-		groups, err := tx.Groups(ctx, user)
-		if err != nil {
-			return err
-		}
-		libs, err := tx.Libraries(ctx, user)
+		groups, libs, err := groupsAndLibraries(ctx, tx, user)
 		if err != nil {
 			return err
 		}
@@ -527,11 +528,7 @@ func (s *ManageService) move(ctx context.Context, user reading.UserID, d Directi
 // Order returns the user's top-level items in display order.
 func (s *ManageService) Order(ctx context.Context, user reading.UserID) (items []OrderItem, err error) {
 	err = s.tx(ctx, func(tx ManageStore) error {
-		groups, err := tx.Groups(ctx, user)
-		if err != nil {
-			return err
-		}
-		libs, err := tx.Libraries(ctx, user)
+		groups, libs, err := groupsAndLibraries(ctx, tx, user)
 		if err != nil {
 			return err
 		}
