@@ -1265,6 +1265,25 @@ func TestE2E_BookProgressPushed(t *testing.T) {
 		[]map[string]any{progressPut(file, 50), progressPut(file, 97)})
 }
 
+// 33.3 is not exact in float32: BookOrbit reads it back as 33.29999923706055.
+func TestE2E_BookProgressFloat32Echo(t *testing.T) {
+	e := newEnv(t)
+	id := e.bo.add("Dune", nil, epubFile(testEPUB(chapters(100, 200)...)))
+	file := e.bo.book(id).files[0].id
+	e.poll()
+	e.kobo.sync()
+
+	e.kobo.setPositionAt(bookID(id), 1, 0) // 100 / 300
+	e.kobo.sync()
+	e.poll()
+	if got := e.bo.book(id).progress; float64(got) == 33.3 {
+		t.Fatalf("BookOrbit holds %v, want a float32 that is not 33.3", got)
+	}
+	e.poll()
+	e.poll()
+	e.wantBookOrbitWrites(nil, []map[string]any{progressPut(file, 33.3)})
+}
+
 func TestE2E_BookRereadAfterUnread(t *testing.T) {
 	e := newEnv(t)
 	id := e.bo.add("Dune", []string{"sf"}, epubFile(testEPUB(chapters(100, 100, 100)...)))
