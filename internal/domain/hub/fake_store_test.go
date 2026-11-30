@@ -29,6 +29,7 @@ type fakeData struct {
 	users     map[reading.UserID]string
 	seeded    map[reading.UserID]bool
 	libraries map[reading.UserID][]Library
+	groups    map[reading.UserID][]Group
 	docs      map[reading.DocumentID]Document
 	states    map[reading.DocumentID]reading.State
 	tokens    map[reading.DocumentID]reading.Tokens
@@ -79,6 +80,7 @@ func newFakeStore() *fakeStore {
 		users:     map[reading.UserID]string{},
 		seeded:    map[reading.UserID]bool{},
 		libraries: map[reading.UserID][]Library{},
+		groups:    map[reading.UserID][]Group{},
 		docs:      map[reading.DocumentID]Document{},
 		states:    map[reading.DocumentID]reading.State{},
 		tokens:    map[reading.DocumentID]reading.Tokens{},
@@ -99,6 +101,7 @@ func (d *fakeData) clone() *fakeData {
 	c.users = maps.Clone(d.users)
 	c.seeded = maps.Clone(d.seeded)
 	c.libraries = maps.Clone(d.libraries)
+	c.groups = maps.Clone(d.groups)
 	c.docs = maps.Clone(d.docs)
 	c.states = maps.Clone(d.states)
 	c.tokens = maps.Clone(d.tokens)
@@ -154,6 +157,15 @@ func (f *fakeStore) Libraries(_ context.Context, user reading.UserID) ([]Library
 
 func (f *fakeStore) PutLibraries(_ context.Context, user reading.UserID, libs []Library) error {
 	f.data.libraries[user] = slices.Clone(libs)
+	return nil
+}
+
+func (f *fakeStore) Groups(_ context.Context, user reading.UserID) ([]Group, error) {
+	return slices.Clone(f.data.groups[user]), nil
+}
+
+func (f *fakeStore) PutGroups(_ context.Context, user reading.UserID, groups []Group) error {
+	f.data.groups[user] = slices.Clone(groups)
 	return nil
 }
 

@@ -50,6 +50,23 @@ var migrations = []string{
 	    error       TEXT NOT NULL,
 	    PRIMARY KEY (user_id, source)
 	);`,
+	// v6: library_groups.template is the JSON of a hub.Library with Go field names, like
+	// libraries.sort: renaming a field of Library (or SortKey) breaks the stored templates.
+	// The table is not called groups: GROUPS is an SQLite keyword.
+	/* v6 */ `ALTER TABLE libraries ADD COLUMN group_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE libraries ADD COLUMN authors TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE libraries ADD COLUMN series TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE documents ADD COLUMN series TEXT NOT NULL DEFAULT '';
+	ALTER TABLE documents ADD COLUMN series_index REAL NOT NULL DEFAULT 0;
+	CREATE TABLE library_groups (
+	    user_id   TEXT NOT NULL REFERENCES users(id),
+	    id        TEXT NOT NULL,
+	    position  INTEGER NOT NULL,
+	    name      TEXT NOT NULL,
+	    repeat_by TEXT NOT NULL, -- '' for a plain group
+	    template  TEXT NOT NULL, -- JSON of the template hub.Library (of Library{} for a plain group)
+	    PRIMARY KEY (user_id, id)
+	);`,
 }
 
 // Several processes write the database: transactions take the write lock when
@@ -176,7 +193,7 @@ func (s *Store) PutUser(ctx context.Context, user reading.UserID, oidcSubject st
 }
 
 func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Library, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT id, name, sources, labels, excluded_labels, status, sort, max_count
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count
 		FROM libraries WHERE user_id = ? ORDER BY position`, user)
 	if err != nil {
 		return nil, err
@@ -185,12 +202,14 @@ func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Libra
 	var out []hub.Library
 	for rows.Next() {
 		var l hub.Library
-		var sources, labels, excluded, sort string
-		if err := rows.Scan(&l.ID, &l.Name, &sources, &labels, &excluded, &l.Status, &sort, &l.Max); err != nil {
+		var sources, labels, authors, series, excluded, sort string
+		if err := rows.Scan(&l.ID, &l.Name, &l.Group, &sources, &labels, &authors, &series, &excluded, &l.Status, &sort, &l.Max); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(sources), &l.Sources),
-			json.Unmarshal([]byte(labels), &l.Labels), json.Unmarshal([]byte(excluded), &l.ExcludedLabels), json.Unmarshal([]byte(sort), &l.Sort)); err != nil {
+			json.Unmarshal([]byte(labels), &l.Labels), json.Unmarshal([]byte(authors), &l.Authors),
+			json.Unmarshal([]byte(series), &l.Series), json.Unmarshal([]byte(excluded), &l.ExcludedLabels),
+			json.Unmarshal([]byte(sort), &l.Sort)); err != nil {
 			return nil, fmt.Errorf("library %s: %w", l.ID, err)
 		}
 		out = append(out, l)
@@ -205,8 +224,56 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 		}
 		for i, l := range libs {
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO libraries
-				(user_id, id, position, name, sources, labels, excluded_labels, status, sort, max_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				user, l.ID, i, l.Name, toJSON(l.Sources), toJSON(l.Labels), toJSON(l.ExcludedLabels), l.Status, toJSON(l.Sort), l.Max); err != nil {
+				(user_id, id, position, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				user, l.ID, i, l.Name, l.Group, toJSON(l.Sources), toJSON(l.Labels), toJSON(l.Authors), toJSON(l.Series),
+				toJSON(l.ExcludedLabels), l.Status, toJSON(l.Sort), l.Max); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) Groups(ctx context.Context, user reading.UserID) ([]hub.Group, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, repeat_by, template
+		FROM library_groups WHERE user_id = ? ORDER BY position`, user)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []hub.Group
+	for rows.Next() {
+		var g hub.Group
+		var by hub.RepeatKey
+		var tmpl hub.Library
+		var template string
+		if err := rows.Scan(&g.ID, &g.Name, &by, &template); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(template), &tmpl); err != nil {
+			return nil, fmt.Errorf("group %s: %w", g.ID, err)
+		}
+		if by != "" {
+			g.Repeat = &hub.Repeat{By: by, Template: tmpl}
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PutGroups(ctx context.Context, user reading.UserID, groups []hub.Group) error {
+	return s.WithTx(ctx, func(tx *Store) error {
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM library_groups WHERE user_id = ?`, user); err != nil {
+			return err
+		}
+		for i, g := range groups {
+			var r hub.Repeat
+			if g.Repeat != nil {
+				r = *g.Repeat
+			}
+			if _, err := tx.q.ExecContext(ctx, `INSERT INTO library_groups (user_id, id, position, name, repeat_by, template)
+				VALUES (?, ?, ?, ?, ?, ?)`, user, g.ID, i, g.Name, r.By, toJSON(r.Template)); err != nil {
 				return err
 			}
 		}
@@ -229,13 +296,13 @@ func (s *Store) MarkLibrariesSeeded(ctx context.Context, user reading.UserID) er
 }
 
 const documentColumns = `id, user_id, source, upstream_id, title, site, lang, description,
-	authors, labels, added_at, file, file_size, deleted, file_tag`
+	authors, labels, added_at, file, file_size, deleted, file_tag, series, series_index`
 
 func scanDocument(row interface{ Scan(...any) error }) (hub.Document, error) {
 	var d hub.Document
 	var authors, labels, added string
 	err := row.Scan(&d.ID, &d.User, &d.Source, &d.UpstreamID, &d.Title, &d.Site, &d.Lang, &d.Description,
-		&authors, &labels, &added, &d.File, &d.FileSize, &d.Deleted, &d.FileTag)
+		&authors, &labels, &added, &d.File, &d.FileSize, &d.Deleted, &d.FileTag, &d.Series, &d.SeriesIndex)
 	if err != nil {
 		return d, err
 	}
@@ -277,15 +344,17 @@ func (s *Store) Document(ctx context.Context, user reading.UserID, id reading.Do
 
 func (s *Store) PutDocument(ctx context.Context, d hub.Document) error {
 	res, err := s.q.ExecContext(ctx, `INSERT INTO documents (`+documentColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET source = excluded.source, upstream_id = excluded.upstream_id,
 			title = excluded.title, site = excluded.site, lang = excluded.lang,
 			description = excluded.description, authors = excluded.authors, labels = excluded.labels,
 			added_at = excluded.added_at, file = excluded.file, file_size = excluded.file_size,
-			deleted = excluded.deleted, file_tag = excluded.file_tag
+			deleted = excluded.deleted, file_tag = excluded.file_tag,
+			series = excluded.series, series_index = excluded.series_index
 		WHERE documents.user_id = excluded.user_id`,
 		d.ID, d.User, d.Source, d.UpstreamID, d.Title, d.Site, d.Lang, d.Description,
-		toJSON(d.Authors), toJSON(d.Labels), d.AddedAt.Format(time.RFC3339Nano), d.File, d.FileSize, d.Deleted, d.FileTag)
+		toJSON(d.Authors), toJSON(d.Labels), d.AddedAt.Format(time.RFC3339Nano), d.File, d.FileSize, d.Deleted, d.FileTag,
+		d.Series, d.SeriesIndex)
 	if err != nil {
 		return err
 	}

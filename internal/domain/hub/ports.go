@@ -23,12 +23,15 @@ type OutboundEntry struct {
 // Methods taking a user only see that user's documents and devices, and what
 // belongs to them; a document of another user is reported like a missing one.
 
-// Users holds the users and their libraries.
+// Users holds the users, their libraries and their groups.
 type Users interface {
 	PutUser(ctx context.Context, user reading.UserID, oidcSubject string) error
 	Libraries(ctx context.Context, user reading.UserID) ([]Library, error)
 	// PutLibraries replaces the user's libraries.
 	PutLibraries(ctx context.Context, user reading.UserID, libs []Library) error
+	Groups(ctx context.Context, user reading.UserID) ([]Group, error) // in stored order
+	// PutGroups replaces the user's groups.
+	PutGroups(ctx context.Context, user reading.UserID, groups []Group) error
 	// LibrariesSeeded tells whether the user's configured libraries were seeded once.
 	LibrariesSeeded(ctx context.Context, user reading.UserID) (bool, error)
 	MarkLibrariesSeeded(ctx context.Context, user reading.UserID) error
