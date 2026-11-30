@@ -158,6 +158,23 @@ func (a *app) rootHandler(web http.Handler) http.Handler {
 	return mux
 }
 
+// webHandler builds the web UI from its configuration section; hc talks to the
+// OIDC issuer.
+func (a *app) webHandler(w config.Web, hc *http.Client) (http.Handler, error) {
+	secret, err := os.ReadFile(w.ClientSecretFile)
+	if err != nil {
+		return nil, fmt.Errorf("web: %w", err)
+	}
+	clientSecret := strings.TrimSpace(string(secret))
+	if clientSecret == "" {
+		return nil, fmt.Errorf("web: %s is empty", w.ClientSecretFile)
+	}
+	return web.New(web.Config{
+		URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
+		HTTPClient: hc,
+	}, a.manage, log), nil
+}
+
 // warnIgnoredLibraries is logged by serve only.
 func (a *app) warnIgnoredLibraries() {
 	for _, u := range a.ignoredLibraries {
@@ -207,19 +224,10 @@ func serve(cfg config.Config, _ []string) error {
 	defer func() { _ = a.Close() }()
 	a.warnIgnoredLibraries()
 	var webHandler http.Handler
-	if w := cfg.Web; w != nil {
-		secret, err := os.ReadFile(w.ClientSecretFile)
-		if err != nil {
-			return fmt.Errorf("web: %w", err)
+	if cfg.Web != nil {
+		if webHandler, err = a.webHandler(*cfg.Web, &http.Client{Timeout: 10 * time.Second}); err != nil {
+			return err
 		}
-		clientSecret := strings.TrimSpace(string(secret))
-		if clientSecret == "" {
-			return fmt.Errorf("web: %s is empty", w.ClientSecretFile)
-		}
-		webHandler = web.New(web.Config{
-			URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
-			HTTPClient: &http.Client{Timeout: 10 * time.Second},
-		}, a.manage, log)
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,

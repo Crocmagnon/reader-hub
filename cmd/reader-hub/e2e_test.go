@@ -33,11 +33,14 @@ type env struct {
 	t        *testing.T
 	app      *app
 	hc       *http.Client // for the fake sources
+	dc       *http.Client // for the device API
 	rd       *fakeReadeck
 	mf       *fakeMiniflux
 	stateDir string
 	api      *httptest.Server
 	kobo, x4 *device
+	issuer   *fakeIssuer  // web environments only
+	claireRd *fakeReadeck // claire's Readeck, with envOpts.claire
 }
 
 func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, true) }
@@ -45,6 +48,21 @@ func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, true) }
 // newEnvWith builds the environment; without miniflux, the user's configuration
 // has Readeck only, as in production before Miniflux.
 func newEnvWith(t *testing.T, withMiniflux bool) *env {
+	t.Helper()
+	return newEnvOpts(t, envOpts{miniflux: withMiniflux})
+}
+
+type envOpts struct {
+	miniflux bool
+	// web gives the user a login and serves the web UI, behind a fake OIDC
+	// issuer, next to the device API on one TLS server.
+	web bool
+	// claire adds a second user, with her own login and Readeck, and no
+	// configured collection. Needs web.
+	claire bool
+}
+
+func newEnvOpts(t *testing.T, o envOpts) *env {
 	t.Helper()
 	dir := t.TempDir()
 	rd := newFakeReadeck(t)
@@ -64,22 +82,53 @@ func newEnvWith(t *testing.T, withMiniflux bool) *env {
 					"status": "not_read", "sort": [{"field": "added", "desc": true}], "max_count": 3},
 				{"id": "tech", "name": "Tech", "sources": ["readeck", "miniflux"], "labels": ["tech"],
 					"status": "not_read"}`
-	if !withMiniflux {
+	if !o.miniflux {
 		mfJSON, mfLibs = "", ""
+	}
+	var (
+		api            *httptest.Server
+		issuer         *fakeIssuer
+		webJSON, login string
+		claireJSON     string
+		claireRd       *fakeReadeck
+	)
+	if o.web {
+		issuer = newFakeIssuer(t)
+		api = httptest.NewUnstartedServer(nil)
+		uiURL := "https://" + api.Listener.Addr().String()
+		secretFile := filepath.Join(dir, "oidc-client-secret") // absolute: t.TempDir is
+		if err := os.WriteFile(secretFile, []byte(issuerClientSecret+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		webJSON = fmt.Sprintf(`"web": {"url": %q, "device_url": %q, "oidc": {"issuer": %q, "client_id": %q, "client_secret_file": %q}},`,
+			uiURL, uiURL, issuer.URL, issuerClientID, secretFile)
+		login = fmt.Sprintf(`"login": %q,`, e2eLogin)
+	}
+	if o.claire {
+		claireRd = newFakeReadeck(t)
+		claireRd.token = "claire-readeck-token"
+		claireTokenFile := filepath.Join(dir, "claire-readeck-token")
+		if err := os.WriteFile(claireTokenFile, []byte(claireRd.token+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		claireJSON = fmt.Sprintf(`, {"id": "claire", "login": "claire", "readeck": {"url": %q, "token_file": %q}}`,
+			claireRd.srv.URL, claireTokenFile)
 	}
 	cfgFile := filepath.Join(dir, "config.json")
 	cfgJSON := fmt.Sprintf(`{
 		"state_dir": %q,
+		%s
 		"users": [{
 			"id": %q,
+			%s
 			"readeck": {"url": %q, "token_file": %q},
 			%s
 			"libraries": [
 				{"id": "unread", "name": "Not read", "sources": ["readeck"],
 					"status": "not_read", "sort": [{"field": "added", "desc": true}]}%s
 			]
-		}]
-	}`, stateDir, e2eUser, rd.srv.URL, tokenFile, mfJSON, mfLibs)
+		}%s]
+	}`, stateDir, webJSON, e2eUser, login, rd.srv.URL, tokenFile, mfJSON, mfLibs, claireJSON)
 	if err := os.WriteFile(cfgFile, []byte(cfgJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +141,21 @@ func newEnvWith(t *testing.T, withMiniflux bool) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	api := httptest.NewServer(a.handler)
+	if o.web {
+		ui, err := a.webHandler(*cfg.Web, issuer.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		api.Config.Handler = a.rootHandler(ui)
+		api.StartTLS()
+	} else {
+		api = httptest.NewServer(a.handler)
+	}
 	t.Cleanup(api.Close)
-	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, rd: rd, mf: mf, stateDir: stateDir, api: api}
+	dc := api.Client()
+	dc.Timeout = 5 * time.Second
+	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, dc: dc, rd: rd, mf: mf,
+		stateDir: stateDir, api: api, issuer: issuer, claireRd: claireRd}
 	e.kobo = e.newDevice("Kobo", "kobo")
 	e.x4 = e.newDevice("X4", "crosspoint")
 	return e
@@ -265,8 +326,8 @@ func (d *device) markRead(doc string) {
 	ld.status = "read"
 }
 
-// post sends the queue and returns the checked manifest and its raw body.
-func (d *device) post() (wireManifest, []byte) {
+// send sends the queue and returns the answer's status and body.
+func (d *device) send() (int, []byte) {
 	d.e.t.Helper()
 	held := map[string]string{}
 	for id, ld := range d.docs {
@@ -275,14 +336,21 @@ func (d *device) post() (wireManifest, []byte) {
 	body, _ := json.Marshal(map[string]any{"updates": d.queue, "held": held})
 	req, _ := http.NewRequestWithContext(d.e.t.Context(), http.MethodPost, d.e.api.URL+"/api/v1/sync", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+d.token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := d.e.dc.Do(req)
 	if err != nil {
 		d.e.t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		d.e.t.Fatalf("%s sync: status %d: %s", d.name, resp.StatusCode, raw)
+	return resp.StatusCode, raw
+}
+
+// post sends the queue and returns the checked manifest and its raw body.
+func (d *device) post() (wireManifest, []byte) {
+	d.e.t.Helper()
+	status, raw := d.send()
+	if status != http.StatusOK {
+		d.e.t.Fatalf("%s sync: status %d: %s", d.name, status, raw)
 	}
 	var m wireManifest
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -340,7 +408,7 @@ func (d *device) download(file string) (int, []byte) {
 	d.e.t.Helper()
 	req, _ := http.NewRequestWithContext(d.e.t.Context(), http.MethodGet, d.e.api.URL+"/api/v1/files/"+file, nil)
 	req.Header.Set("Authorization", "Bearer "+d.token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := d.e.dc.Do(req)
 	if err != nil {
 		d.e.t.Fatal(err)
 	}
