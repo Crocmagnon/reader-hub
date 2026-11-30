@@ -324,9 +324,20 @@ func (s *ManageService) Group(ctx context.Context, user reading.UserID, id Group
 func (s *ManageService) CreateGroup(ctx context.Context, user reading.UserID, g Group) (GroupID, error) {
 	g.ID = GroupID(newID())
 	if err := s.changeGroups(ctx, user, appendGroup(g)); err != nil {
-		return "", err
+		return "", ownError(err, g.ID)
 	}
 	return g.ID, nil
+}
+
+// ownError blanks the ID of err when it is a *GroupError about the new group
+// of ID id, which the caller never saw: an error about the group it submitted
+// then always carries that group's ID.
+func ownError(err error, id GroupID) error {
+	var e *GroupError
+	if errors.As(err, &e) && e.ID == id {
+		e.ID = ""
+	}
+	return err
 }
 
 // UpdateGroup replaces the group of ID g.ID, in place.
@@ -338,14 +349,16 @@ func (s *ManageService) UpdateGroup(ctx context.Context, user reading.UserID, g 
 // CreateGroup's when g.ID is empty. It writes nothing.
 func (s *ManageService) CheckGroup(ctx context.Context, user reading.UserID, g Group) error {
 	change := replaceGroup(user, g)
+	var fresh GroupID
 	if g.ID == "" {
-		g.ID = GroupID(newID())
+		fresh = GroupID(newID())
+		g.ID = fresh
 		change = appendGroup(g)
 	}
-	return s.tx(ctx, func(tx ManageStore) error {
+	return ownError(s.tx(ctx, func(tx ManageStore) error {
 		_, _, err := s.changedGroups(ctx, tx, user, change)
 		return err
-	})
+	}), fresh)
 }
 
 func appendGroup(g Group) func([]Group, []Library) ([]Group, []Library, error) {

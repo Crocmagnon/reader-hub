@@ -466,10 +466,11 @@ func TestManage_CheckGroup(t *testing.T) {
 	bad := Group{Name: "Bad", Repeat: &Repeat{By: "colour"}}
 	_, createErr := svc.CreateGroup(ctx, "a", bad)
 	var want, got *GroupError
-	if !errors.As(createErr, &want) {
-		t.Fatalf("CreateGroup = %v", createErr)
+	// A new group's own error has no ID: the caller never saw the generated one.
+	if !errors.As(createErr, &want) || want.ID != "" {
+		t.Fatalf("CreateGroup = %#v", createErr)
 	}
-	if err := svc.CheckGroup(ctx, "a", bad); !errors.As(err, &got) || got.Field != want.Field || got.Problem != want.Problem {
+	if err := svc.CheckGroup(ctx, "a", bad); !errors.As(err, &got) || *got != *want {
 		t.Errorf("CheckGroup = %v, want %v", err, createErr)
 	}
 	if err := svc.CheckGroup(ctx, "a", Group{ID: id}); !errors.As(err, &got) || got.ID != id || got.Field != "name" {

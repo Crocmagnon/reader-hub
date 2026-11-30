@@ -106,23 +106,12 @@ func parseGroupForm(r *http.Request, f *groupForm, configured []string) (hub.Gro
 // hub.ErrNotFound when that group is missing.
 func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.GroupID, err error, f *groupForm) error {
 	var groupErr *hub.GroupError
-	switch {
-	case errors.Is(err, hub.ErrNotFound):
-		return err
-	case errors.As(err, &groupErr) && groupErr.ID == id:
+	if errors.As(err, &groupErr) && groupErr.ID == id { // a new group's own error has no ID
 		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
 		return nil
 	}
-	msg, link, err := s.blocker(r, user, err)
-	switch {
-	case groupErr != nil && id == "" && errors.Is(err, hub.ErrNotFound): // the new group's generated ID
-		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
-	case err != nil:
-		return err
-	default:
-		f.FormError, f.OtherURL = msg, link
-	}
-	return nil
+	f.FormError, f.OtherURL, err = s.blocker(r, user, err)
+	return err
 }
 
 // handleGroupPreview lists the collections of group {id} as the devices get them.
