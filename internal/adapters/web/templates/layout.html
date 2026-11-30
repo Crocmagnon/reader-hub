@@ -11,7 +11,8 @@
 <body>
 <header>
 <a href="/web/">reader-hub</a>
-{{if .User}}<form method="post" action="/web/logout"><button type="submit">Se déconnecter</button></form>{{end}}
+{{if .User}}<nav aria-label="Principale"><a href="/web/"{{if not .Config}} aria-current="page"{{end}}>Collections</a> <a href="/web/config"{{if .Config}} aria-current="page"{{end}}>Configuration</a></nav>
+<form method="post" action="/web/logout"><button type="submit">Se déconnecter</button></form>{{end}}
 </header>
 <main>
 {{template "content" .}}
@@ -19,16 +20,9 @@
 </body>
 </html>
 {{end}}
-{{/* A collection's filters and sort, for the home page and its preview. */}}
+{{/* A collection's filters and sort, for the home page. */}}
 {{define "labels"}}{{or (join .Labels) "toutes"}}{{with .ExcludedLabels}} sauf {{join .}}{{end}}{{end}}
 {{define "repeat"}}{{if eq . "label"}}étiquette{{else if eq . "author"}}auteur{{else}}série{{end}}{{end}}
-{{/* The filter rows of a collection's or a group template's summary list. */}}
-{{define "summary"}}<div><dt>Sources</dt><dd>{{join .Sources}}</dd></div>
-<div><dt>Étiquettes</dt><dd>{{template "labels" .}}</dd></div>
-<div><dt>Auteurs</dt><dd>{{or (join .Authors) "tous"}}</dd></div>
-<div><dt>Séries</dt><dd>{{or (join .Series) "toutes"}}</dd></div>
-<div><dt>Statut</dt><dd>{{template "status" .}}</dd></div>
-<div><dt>Tri</dt><dd>{{template "sort" .}}</dd></div>{{end}}
 {{define "status"}}{{statusText .Status}}{{end}}
 {{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else if eq $k.Field "author"}}Auteur{{else if eq $k.Field "series"}}Série{{else if eq $k.Field "random"}}Aléatoire{{else}}Date d'ajout{{end}}{{if eq $k.Field "random"}}{{else if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}
 {{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
@@ -37,60 +31,78 @@
 <option value="series"{{if eq . "series"}} selected{{end}}>Série</option>
 <option value="random"{{if eq . "random"}} selected{{end}}>Aléatoire</option>{{end}}
 {{/* The filters, sorts and maximum shared by the collection form and a group's template. */}}
-{{define "filters"}}<fieldset{{if .Errors.sources}} aria-describedby="sources-error"{{end}}>
+{{define "filters"}}<section class="card template">
+<div class="card-head"><h2>Filtres</h2></div>
+<div class="card-body">
+<fieldset class="chips"{{if .Errors.sources}} aria-describedby="sources-error"{{end}}>
 <legend>Sources</legend>
-{{range $i, $s := .Sources}}
-<input type="checkbox" id="source-{{$i}}" name="sources" value="{{$s.Name}}"{{if $s.Checked}} checked{{end}}{{if $.Errors.sources}} aria-invalid="true"{{end}}>
-<label for="source-{{$i}}">{{$s.Name}}{{if $s.Stale}} <strong>(plus configurée : à décocher)</strong>{{end}}</label>
-{{end}}
+<div class="chip-row">
+{{range $i, $s := .Sources}}<input type="checkbox" id="source-{{$i}}" name="sources" value="{{$s.Name}}"{{if $s.Checked}} checked{{end}}{{if $.Errors.sources}} aria-invalid="true"{{end}}>
+<label for="source-{{$i}}" class="chip">{{$s.Name}}{{if $s.Stale}} <strong>(plus configurée : à décocher)</strong>{{end}}</label>
+{{end}}</div>
 {{with .Errors.sources}}<span class="error" id="sources-error">{{.}}</span>{{end}}
 </fieldset>
-<p>
-<label for="labels">Étiquettes (séparées par des virgules ; vide = toutes)</label>
-<input type="text" id="labels" name="labels" value="{{.Labels}}">
-</p>
-<p>
-<label for="excluded_labels">Étiquettes exclues (séparées par des virgules ; vide = aucune)</label>
-<input type="text" id="excluded_labels" name="excluded_labels" value="{{.ExcludedLabels}}">
-</p>
-<p>
-<label for="authors">Auteurs (séparés par des virgules ; vide = tous)</label>
-<input type="text" id="authors" name="authors" value="{{.Authors}}">
-</p>
-<p>
-<label for="series">Séries (séparées par des virgules ; vide = toutes)</label>
-<input type="text" id="series" name="series" value="{{.Series}}">
-</p>
-<fieldset{{if .Errors.status}} aria-describedby="status-error"{{end}}>
+<fieldset class="chips"{{if .Errors.status}} aria-describedby="status-error"{{end}}>
 <legend>Statut</legend>
-{{range .Status}}
-<input type="checkbox" id="status-{{.Value}}" name="status" value="{{.Value}}"{{if .Checked}} checked{{end}}{{if $.Errors.status}} aria-invalid="true"{{end}}>
-<label for="status-{{.Value}}">{{.Label}}</label>
-{{end}}
+<div class="chip-row">
+{{range .Status}}<input type="checkbox" id="status-{{.Value}}" name="status" value="{{.Value}}"{{if .Checked}} checked{{end}}{{if $.Errors.status}} aria-invalid="true"{{end}}>
+<label for="status-{{.Value}}" class="chip">{{.Label}}</label>
+{{end}}</div>
 {{with .Errors.status}}<span class="error" id="status-error">{{.}}</span>{{end}}
 </fieldset>
-<fieldset{{if .Errors.sort}} aria-describedby="sort-error"{{end}}>
-<legend>Tri</legend>
-<p>
-<label for="sort1_field">Clé principale</label>
+<div class="field">
+<label for="labels">Étiquettes</label>
+<input type="text" id="labels" name="labels" list="labels-list" autocomplete="off" data-complete value="{{.Labels}}" aria-describedby="labels-hint">
+<span class="hint" id="labels-hint">Séparées par des virgules ; vide = toutes.</span>
+</div>
+<div class="field">
+<label for="excluded_labels">Sauf les étiquettes</label>
+<input type="text" id="excluded_labels" name="excluded_labels" list="labels-list" autocomplete="off" data-complete value="{{.ExcludedLabels}}" aria-describedby="excluded-hint">
+<span class="hint" id="excluded-hint">Séparées par des virgules ; vide = aucune.</span>
+</div>
+<div class="field">
+<label for="authors">Auteurs</label>
+<input type="text" id="authors" name="authors" list="authors-list" autocomplete="off" data-complete value="{{.Authors}}" aria-describedby="authors-hint">
+<span class="hint" id="authors-hint">Séparés par des virgules ; vide = tous.</span>
+</div>
+<div class="field">
+<label for="series">Séries</label>
+<input type="text" id="series" name="series" list="series-list" autocomplete="off" data-complete value="{{.Series}}" aria-describedby="series-hint">
+<span class="hint" id="series-hint">Séparées par des virgules ; vide = toutes.</span>
+</div>
+</div>
+{{with .Suggestions}}<datalist id="labels-list">{{range .Labels}}<option value="{{.Value}}" data-sources="{{join .Sources}}">{{end}}</datalist>
+<datalist id="authors-list">{{range .Authors}}<option value="{{.Value}}" data-sources="{{join .Sources}}">{{end}}</datalist>
+<datalist id="series-list">{{range .Series}}<option value="{{.Value}}" data-sources="{{join .Sources}}">{{end}}</datalist>{{end}}
+</section>
+<section class="card template">
+<div class="card-head"><h2>Tri et limite</h2></div>
+<div class="card-body">
+<fieldset class="sort"{{if .Errors.sort}} aria-describedby="sort-error"{{end}}>
+<legend>Trier par</legend>
+<div class="sort-key">
+<label for="sort1_field" class="visually-hidden">Clé principale</label>
 <select id="sort1_field" name="sort1_field">{{template "sortfield" .Sort1}}</select>
 <input type="checkbox" id="sort1_desc" name="sort1_desc"{{if .Sort1Desc}} checked{{end}}>
-<label for="sort1_desc">décroissant</label>
-</p>
-<p>
-<label for="sort2_field">Clé secondaire</label>
+<label for="sort1_desc" class="chip">décroissant</label>
+</div>
+<div class="sort-key">
+<label for="sort2_field">puis</label>
 <select id="sort2_field" name="sort2_field"><option value=""{{if not .Sort2}} selected{{end}}>aucune</option>
 {{template "sortfield" .Sort2}}</select>
 <input type="checkbox" id="sort2_desc" name="sort2_desc"{{if .Sort2Desc}} checked{{end}}>
-<label for="sort2_desc">décroissant</label>
-</p>
+<label for="sort2_desc" class="chip">décroissant</label>
+</div>
 {{with .Errors.sort}}<span class="error" id="sort-error">{{.}}</span>{{end}}
 </fieldset>
-<p>
-<label for="max">Maximum (0 = sans limite ; les documents en cours de lecture restent au-delà)</label>
-<input type="number" id="max" name="max" min="0" value="{{.Max}}"{{if .Errors.max}} aria-invalid="true" aria-describedby="max-error"{{end}}>
+<div class="field">
+<label for="max">Maximum</label>
+<input type="number" id="max" name="max" min="0" value="{{.Max}}" aria-describedby="max-hint{{if .Errors.max}} max-error{{end}}"{{if .Errors.max}} aria-invalid="true"{{end}}>
+<span class="hint" id="max-hint">0 = sans limite ; les documents en cours de lecture restent au-delà.</span>
 {{with .Errors.max}}<span class="error" id="max-error">{{.}}</span>{{end}}
-</p>{{end}}
+</div>
+</div>
+</section>{{end}}
 {{/* A collection preview's document count and documents, in rank order. */}}
 {{define "members"}}<p>{{template "count" .}}</p>
 {{template "documents" .}}{{end}}

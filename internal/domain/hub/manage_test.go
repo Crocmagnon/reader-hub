@@ -698,3 +698,34 @@ func TestManage_Order(t *testing.T) {
 		t.Errorf("A = %+v", a)
 	}
 }
+
+func TestManage_Suggestions(t *testing.T) {
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	for i, labels := range [][]string{{"Rust", "go"}, {"rust", "Émacs"}, {"go"}} {
+		d := doc(reading.DocumentID(fmt.Sprint("d", i)), fmt.Sprint("Doc ", i), i, labels...)
+		d.User = "a"
+		d.Authors = []string{"Leblanc"}
+		if i == 1 {
+			d.Series, d.Source = "Arsène Lupin", "other"
+		}
+		addDoc(t, store, d)
+	}
+	gone := doc("d9", "Gone", 9, "supprimée")
+	gone.User, gone.Deleted = "a", true
+	addDoc(t, store, gone)
+	other := doc("o1", "Other", 1, "autre")
+	other.User = "b"
+	addDoc(t, store, other)
+
+	got, err := svc.Suggestions(t.Context(), "a")
+	must(t, err)
+	want := Suggestions{
+		Labels:  []Suggestion{{"Émacs", []string{"other"}}, {"go", []string{"src"}}, {"Rust", []string{"src"}}, {"rust", []string{"other"}}},
+		Authors: []Suggestion{{"Leblanc", []string{"other", "src"}}},
+		Series:  []Suggestion{{"Arsène Lupin", []string{"other"}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Suggestions = %+v, want %+v", got, want)
+	}
+}

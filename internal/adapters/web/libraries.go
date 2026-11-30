@@ -73,11 +73,8 @@ type statusOption struct {
 
 // statusText summarises a status set: « toutes », « pas encore lues » or the statuses kept.
 func statusText(f hub.StatusFilter) string {
-	switch f {
-	case hub.AllStatuses:
-		return "toutes"
-	case hub.NotRead:
-		return "pas encore lues"
+	if f == hub.AllStatuses {
+		return "tous"
 	}
 	var labels []string
 	for _, o := range statusOptions {
@@ -103,6 +100,17 @@ type filterForm struct {
 	Status                                                     []statusOption
 	Sources                                                    []sourceOption
 	Errors                                                     map[string]string // by field
+	Suggestions                                                hub.Suggestions   // what the text fields complete
+}
+
+// suggest returns what the filters complete; none if they cannot be read, as
+// the form works without them.
+func (s *server) suggest(r *http.Request, user reading.UserID) hub.Suggestions {
+	sg, err := s.manage.Suggestions(r.Context(), user)
+	if err != nil {
+		s.log.Error("suggestions", "path", r.URL.Path, "err", err)
+	}
+	return sg
 }
 
 type libraryForm struct {
@@ -200,7 +208,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 	if id != "" {
 		lib, err := s.manage.Library(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
-			s.notFound(w)
+			s.notFound(w, user)
 			return
 		} else if err != nil {
 			s.fail(w, r, "library", err)
@@ -214,6 +222,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 	}
 	if r.Method != http.MethodPost {
 		f.page = page{User: user, Title: title}
+		f.Suggestions = s.suggest(r, user)
 		s.render(w, http.StatusOK, "library_form", f)
 		return
 	}
@@ -221,6 +230,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 	lib, ok := parseLibraryForm(r, &f, configured)
 	f.page = page{User: user, Title: title}
 	if !ok {
+		f.Suggestions = s.suggest(r, user)
 		s.render(w, http.StatusUnprocessableEntity, "library_form", f)
 		return
 	}
@@ -236,9 +246,10 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 			s.fail(w, r, "library error", err)
 			return
 		}
+		f.Suggestions = s.suggest(r, user)
 		s.render(w, http.StatusUnprocessableEntity, "library_form", f)
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w)
+		s.notFound(w, user)
 	case err != nil:
 		s.fail(w, r, "save library", err)
 	default:
@@ -280,30 +291,7 @@ func otherInvalid(what, name, field string, problem hub.Problem) string {
 	return what + " « " + name + " » est invalide : " + string(unicode.ToLower(first)) + msg[size:]
 }
 
-// handleLibraryPreview lists the documents of collection {id} as the devices get them.
-func (s *server) handleLibraryPreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
-	lib, err := s.manage.Library(r.Context(), user, hub.LibraryID(r.PathValue("id")))
-	if errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w)
-		return
-	} else if err != nil {
-		s.fail(w, r, "library", err)
-		return
-	}
-	p, err := s.manage.Preview(r.Context(), user, lib)
-	if err != nil {
-		s.fail(w, r, "library preview", err)
-		return
-	}
-	s.render(w, http.StatusOK, "library_preview", struct {
-		page
-		Library hub.Library
-		hub.LibraryPreview
-	}{page{User: user, Title: "Aperçu de « " + lib.Name + " »"}, lib, p})
-}
-
-// handleLivePreview renders the collection the form posts as the preview page
-// lists it, or the errors saving it would meet, saving nothing: the form's
+// handleLivePreview renders the documents of the collection the form posts, or the errors saving it would meet, saving nothing: the form's
 // live preview.
 func (s *server) handleLivePreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.LibraryID(r.PathValue("id"))
@@ -318,7 +306,7 @@ func (s *server) handleLivePreview(w http.ResponseWriter, r *http.Request, user 
 				return
 			}
 		case errors.Is(err, hub.ErrNotFound):
-			s.notFound(w)
+			s.notFound(w, user)
 			return
 		case err != nil:
 			s.fail(w, r, "check library", err)
@@ -332,7 +320,7 @@ func (s *server) handleLivePreview(w http.ResponseWriter, r *http.Request, user 
 		FormError string
 	}{Library: lib, Errors: f.Errors, FormError: f.FormError}
 	if len(f.Errors) > 0 || f.FormError != "" {
-		s.renderPart(w, http.StatusUnprocessableEntity, "library_preview", "live", data)
+		s.renderPart(w, http.StatusUnprocessableEntity, "library_form", "live", data)
 		return
 	}
 	var err error
@@ -340,14 +328,14 @@ func (s *server) handleLivePreview(w http.ResponseWriter, r *http.Request, user 
 		s.fail(w, r, "library preview", err)
 		return
 	}
-	s.renderPart(w, http.StatusOK, "library_preview", "live", data)
+	s.renderPart(w, http.StatusOK, "library_form", "live", data)
 }
 
 // handleDeleteLibrary shows the confirmation on GET and deletes on POST.
 func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	lib, err := s.manage.Library(r.Context(), user, hub.LibraryID(r.PathValue("id")))
 	if errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w)
+		s.notFound(w, user)
 		return
 	} else if err != nil {
 		s.fail(w, r, "library", err)
@@ -366,7 +354,7 @@ func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, use
 		s.log.Info("library deleted", "user", user, "library", lib.ID, "name", lib.Name)
 		http.Redirect(w, r, "/web/", http.StatusSeeOther)
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w)
+		s.notFound(w, user)
 	default:
 		// Another stored collection is invalid: a source left the configuration.
 		if data.Error, data.OtherURL, err = s.blocker(r, user, err); err != nil {

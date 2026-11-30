@@ -1,19 +1,21 @@
 {{define "content"}}
 <h1>Ajouter une liseuse</h1>
 <form method="post" action="/web/devices">
-<p>
+<div class="field">
 <label for="name">Nom</label>
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
 {{with .Errors.name}}<span class="error" id="name-error">{{.}}</span>{{end}}
-</p>
-<fieldset{{if .Errors.client}} aria-describedby="client-error"{{end}}>
+</div>
+<fieldset class="chips"{{if .Errors.client}} aria-describedby="client-error"{{end}}>
 <legend>Client</legend>
+<div class="chip-row">
 <input type="radio" id="client-kobo" name="client" value="kobo"{{if ne .Client "crosspoint"}} checked{{end}}>
-<label for="client-kobo">Kobo</label>
+<label for="client-kobo" class="chip">Kobo</label>
 <input type="radio" id="client-crosspoint" name="client" value="crosspoint"{{if eq .Client "crosspoint"}} checked{{end}}>
-<label for="client-crosspoint">CrossPoint</label>
+<label for="client-crosspoint" class="chip">CrossPoint</label>
+</div>
 {{with .Errors.client}}<span class="error" id="client-error">{{.}}</span>{{end}}
 </fieldset>
-<p><button type="submit">Ajouter</button></p>
+<div class="form-bar"><button type="submit">Ajouter</button> <a class="button" href="/web/config">Annuler</a></div>
 </form>
 {{end}}

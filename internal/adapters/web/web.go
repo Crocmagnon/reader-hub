@@ -34,16 +34,19 @@ var (
 	htmxJS []byte
 	//go:embed static/favicon.svg
 	faviconSVG []byte
+	//go:embed static/complete.js
+	completeJS []byte
 )
 
 // Static files are served with a long cache: their URLs carry a hash of
 // their content, and the stylesheet's reference to the font carries the font's.
 var (
-	fontURL  = "/web/static/literata.woff2?v=" + version(literataWOFF2)
-	css      = bytes.ReplaceAll(styleCSS, []byte("/web/static/literata.woff2"), []byte(fontURL))
-	styleURL = "/web/static/style.css?v=" + version(css)
-	htmxURL  = "/web/static/htmx.min.js?v=" + version(htmxJS)
-	iconURL  = "/web/static/favicon.svg?v=" + version(faviconSVG)
+	fontURL     = "/web/static/literata.woff2?v=" + version(literataWOFF2)
+	css         = bytes.ReplaceAll(styleCSS, []byte("/web/static/literata.woff2"), []byte(fontURL))
+	styleURL    = "/web/static/style.css?v=" + version(css)
+	htmxURL     = "/web/static/htmx.min.js?v=" + version(htmxJS)
+	iconURL     = "/web/static/favicon.svg?v=" + version(faviconSVG)
+	completeURL = "/web/static/complete.js?v=" + version(completeJS)
 )
 
 const staticCache = "public, max-age=31536000, immutable"
@@ -83,13 +86,14 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		panic(err) // cmd imports time/tzdata
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "percent": percent, "join": join, "statusText": statusText}
-	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete", "group_preview", "order"} {
+	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL }, "percent": percent, "join": join, "statusText": statusText}
+	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "group_form", "group_delete", "order", "config"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /web", http.RedirectHandler("/web/", http.StatusSeeOther))
 	mux.HandleFunc("GET /web/{$}", s.authed(s.handleHome))
+	mux.HandleFunc("GET /web/config", s.authed(s.handleConfig))
 	mux.HandleFunc("GET /web/devices/new", s.authed(s.handleNewDevice))
 	mux.HandleFunc("POST /web/devices", s.authed(s.handleAddDevice))
 	mux.HandleFunc("GET /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
@@ -98,7 +102,6 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/libraries/new", s.authed(s.handleLibraryForm)) // the form posts to its own URL
 	mux.HandleFunc("GET /web/libraries/{id}", s.authed(s.handleLibraryForm))
 	mux.HandleFunc("POST /web/libraries/{id}", s.authed(s.handleLibraryForm))
-	mux.HandleFunc("GET /web/libraries/{id}/preview", s.authed(s.handleLibraryPreview))
 	mux.HandleFunc("POST /web/libraries/new/preview", s.authed(s.handleLivePreview))
 	mux.HandleFunc("POST /web/libraries/{id}/preview", s.authed(s.handleLivePreview))
 	mux.HandleFunc("GET /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
@@ -107,7 +110,6 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/groups/new", s.authed(s.handleGroupForm))
 	mux.HandleFunc("GET /web/groups/{id}", s.authed(s.handleGroupForm))
 	mux.HandleFunc("POST /web/groups/{id}", s.authed(s.handleGroupForm))
-	mux.HandleFunc("GET /web/groups/{id}/preview", s.authed(s.handleGroupPreview))
 	mux.HandleFunc("POST /web/groups/new/preview", s.authed(s.handleGroupLivePreview))
 	mux.HandleFunc("POST /web/groups/{id}/preview", s.authed(s.handleGroupLivePreview))
 	mux.HandleFunc("GET /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
@@ -133,11 +135,17 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(htmxJS)
 	})
+	mux.HandleFunc("GET /web/static/complete.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", staticCache)
+		_, _ = w.Write(completeJS)
+	})
 	mux.HandleFunc("GET /web/static/favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(faviconSVG)
 	})
+	mux.HandleFunc("/web/", func(w http.ResponseWriter, r *http.Request) { s.notFound(w, s.sessionUser(r)) }) // anything else under /web/
 	protected := new(http.CrossOriginProtection).Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", csp)
@@ -151,6 +159,7 @@ type page struct {
 	User        reading.UserID // the session's user; empty on pages shown without one
 	Title, Text string
 	LoginLink   bool
+	Config      bool // a configuration page, for the navigation; otherwise a collections page
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, data any) {
@@ -174,8 +183,19 @@ func (s *server) message(w http.ResponseWriter, status int, title, text string, 
 	s.render(w, status, "message", page{Title: title, Text: text, LoginLink: loginLink})
 }
 
-func (s *server) notFound(w http.ResponseWriter) {
-	s.message(w, http.StatusNotFound, "Introuvable", "Cette page n'existe pas.", false)
+// notFound shows the not-found page, with the navigation when user is set.
+func (s *server) notFound(w http.ResponseWriter, user reading.UserID) {
+	s.render(w, http.StatusNotFound, "message", page{User: user, Title: "Introuvable", Text: "Cette page n'existe pas."})
+}
+
+// sessionUser returns the user of r's session, or "" without a valid one.
+func (s *server) sessionUser(r *http.Request) reading.UserID {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return ""
+	}
+	user, _ := s.manage.SessionUser(r.Context(), c.Value) // "" on any error
+	return user
 }
 
 // date formats t in Europe/Paris, or returns unknown for a zero time.
@@ -193,7 +213,7 @@ func percent(f float64) string {
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	s.log.Error(what, "path", r.URL.Path, "err", err)
-	s.message(w, http.StatusInternalServerError, "Erreur interne", "", false)
+	s.render(w, http.StatusInternalServerError, "message", page{User: s.sessionUser(r), Title: "Erreur interne"})
 }
 
 // authed passes the session's user to h. Without a valid session, a GET is
@@ -226,11 +246,6 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 }
 
 func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading.UserID) {
-	devs, err := s.manage.Devices(r.Context(), user)
-	if err != nil {
-		s.fail(w, r, "devices", err)
-		return
-	}
 	libs, err := s.manage.Libraries(r.Context(), user)
 	if err != nil {
 		s.fail(w, r, "libraries", err)
@@ -241,19 +256,30 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading
 		s.fail(w, r, "groups", err)
 		return
 	}
+	views, lone := groupViews(groups, libs)
+	s.render(w, http.StatusOK, "home", struct {
+		page
+		Libraries []hub.LibraryInfo // without a group
+		Groups    []groupView
+	}{page{User: user}, lone, views})
+}
+
+func (s *server) handleConfig(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	devs, err := s.manage.Devices(r.Context(), user)
+	if err != nil {
+		s.fail(w, r, "devices", err)
+		return
+	}
 	sources, err := s.manage.SourceStatuses(r.Context(), user)
 	if err != nil {
 		s.fail(w, r, "sources", err)
 		return
 	}
-	views, lone := groupViews(groups, libs)
-	s.render(w, http.StatusOK, "home", struct {
+	s.render(w, http.StatusOK, "config", struct {
 		page
-		Devices   []hub.DeviceInfo
-		Sources   []hub.PollStatus
-		Libraries []hub.LibraryInfo // without a group
-		Groups    []groupView
-	}{page{User: user}, devs, sources, lone, views})
+		Devices []hub.DeviceInfo
+		Sources []hub.PollStatus
+	}{page{User: user, Title: "Configuration", Config: true}, devs, sources})
 }
 
 func join(s []string) string { return strings.Join(s, ", ") }

@@ -1,16 +1,17 @@
 {{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
 {{define "content"}}
 <h1>Ordre d'affichage</h1>
-<p>Les liseuses affichent les groupes et les collections dans cet ordre. Dans un groupe, les collections générées suivent, par ordre alphabétique.</p>
+<p class="lead">Les liseuses affichent les groupes et les collections dans cet ordre.</p>
 {{template "tree" .}}
 <p><a href="/web/">Retour à l'accueil</a></p>
 {{end}}
 {{define "tree"}}<ol id="order" class="order">
-{{range .Rows}}<li>{{template "row" .}}
-{{if eq .Kind "groups"}}<ol>
+{{range .Rows}}{{$r := .}}<li class="card">{{template "row" .}}
+{{if eq .Kind "groups"}}{{if or .Collections .Generated}}<ol>
 {{range .Collections}}<li>{{template "row" .}}</li>
-{{end}}{{range .Generated}}<li class="generated">{{.Name}}</li>
-{{end}}</ol>
+{{end}}{{with .Generated}}<li class="generated"><details><summary>{{len .}} collection{{if gt (len .) 1}}s{{end}} par {{template "repeat" $r.By}}, par ordre alphabétique</summary>
+<ul>{{range .}}<li>{{.Name}}</li>{{end}}</ul></details></li>
+{{end}}</ol>{{end}}
 {{end}}</li>
 {{end}}</ol>
 {{end}}

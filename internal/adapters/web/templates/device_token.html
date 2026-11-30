@@ -1,13 +1,13 @@
 {{define "content"}}
 <h1>Liseuse « {{.Name}} » ajoutée</h1>
-<p>Ce jeton n'est affiché qu'une fois.</p>
-<p>
+<div class="field">
 <label for="token">Jeton</label>
-<input type="text" id="token" value="{{.Token}}" readonly>
-</p>
+<input type="text" id="token" value="{{.Token}}" readonly aria-describedby="token-hint">
+<span class="hint" id="token-hint">Affiché une seule fois : copie-le maintenant.</span>
+</div>
 <p>À coller dans le <code>Settings.toml</code> de la liseuse :</p>
 <pre>[reader-hub]
 url = "{{.DeviceURL}}"
 token = "{{.Token}}"</pre>
-<p><a href="/web/">Retour</a></p>
+<div class="form-bar"><a class="button primary" href="/web/config">Terminé</a></div>
 {{end}}
