@@ -19,7 +19,7 @@ type problemKey struct {
 }
 
 // problemMessages are full sentences: they show next to a field, and lowercased
-// after "La collection « X » est invalide : " for another collection.
+// after "La collection « X » est invalide : " for another collection or group.
 var problemMessages = map[problemKey]string{
 	{"id", hub.ProblemRequired}:           "Son identifiant manque.",
 	{"id", hub.ProblemInvalid}:            "Son identifiant est invalide.",
@@ -33,13 +33,25 @@ var problemMessages = map[problemKey]string{
 	{"sort", hub.ProblemTooMany}:          "Deux clés de tri au plus.",
 	{"sort", hub.ProblemInvalid}:          "Le champ de tri est inconnu.",
 	{"max", hub.ProblemNegative}:          "Le maximum ne peut pas être négatif.",
+	{"group", hub.ProblemInvalid}:         "Ce groupe n'existe plus.",
+	{"repeat", hub.ProblemInvalid}:        "Le critère de répétition est inconnu.",
 }
 
-func problemMessage(e *hub.LibraryError) string {
-	if m, ok := problemMessages[problemKey{e.Field, e.Problem}]; ok {
+func problemMessage(field string, problem hub.Problem) string {
+	if m, ok := problemMessages[problemKey{field, problem}]; ok {
 		return m
 	}
-	return e.Error()
+	return field + ": " + problem.String()
+}
+
+// fieldProblem puts the message of (field, problem) in errs when field is one
+// of the form's fields, or returns it, for the top of the form.
+func fieldProblem(errs map[string]string, field string, problem hub.Problem, fields ...string) (formError string) {
+	if slices.Contains(fields, field) {
+		errs[field] = problemMessage(field, problem)
+		return ""
+	}
+	return problemMessage(field, problem)
 }
 
 type sourceOption struct {
@@ -60,6 +72,8 @@ type libraryForm struct {
 	filterForm
 	ID        hub.LibraryID // empty for a new one
 	Name      string
+	Group     hub.GroupID
+	Groups    []hub.Group // the options of Group
 	FormError string
 	Other     hub.LibraryID // the collection FormError is about
 }
@@ -114,7 +128,7 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 	case "not_read":
 		lib.Status = hub.NotRead
 	default:
-		f.Errors["status"] = problemMessages[problemKey{"status", hub.ProblemInvalid}]
+		f.Errors["status"] = problemMessage("status", hub.ProblemInvalid)
 	}
 	for _, k := range []hub.SortKey{{Field: hub.SortField(f.Sort1), Desc: f.Sort1Desc}, {Field: hub.SortField(f.Sort2), Desc: f.Sort2Desc}} {
 		if k.Field != "" {
@@ -133,8 +147,8 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 // false with f.Errors set for what the domain cannot be handed.
 func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub.Library, bool) {
 	lib, ff, ok := parseFilters(r, configured)
-	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), filterForm: ff}
-	lib.ID, lib.Name = f.ID, f.Name
+	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), Group: hub.GroupID(r.PostFormValue("group")), Groups: f.Groups, filterForm: ff}
+	lib.ID, lib.Name, lib.Group = f.ID, f.Name, f.Group
 	return lib, ok
 }
 
@@ -143,7 +157,12 @@ func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub
 func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.LibraryID(r.PathValue("id"))
 	configured := s.manage.Sources(user)
-	f := libraryForm{ID: id, filterForm: filtersFromLibrary(hub.Library{Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
+	groups, err := s.manage.Groups(r.Context(), user)
+	if err != nil {
+		s.fail(w, r, "groups", err)
+		return
+	}
+	f := libraryForm{ID: id, Groups: groups, filterForm: filtersFromLibrary(hub.Library{Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
 	if id != "" {
 		lib, err := s.manage.Library(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
@@ -153,7 +172,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 			s.fail(w, r, "library", err)
 			return
 		}
-		f = libraryForm{ID: lib.ID, Name: lib.Name, filterForm: filtersFromLibrary(lib, configured)}
+		f = libraryForm{ID: lib.ID, Name: lib.Name, Group: lib.Group, Groups: groups, filterForm: filtersFromLibrary(lib, configured)}
 	}
 	title := "Créer une collection"
 	if id != "" {
@@ -171,7 +190,6 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 		s.render(w, http.StatusUnprocessableEntity, "library_form", f)
 		return
 	}
-	var err error
 	if id == "" {
 		lib.ID, err = s.manage.CreateLibrary(r.Context(), user, lib)
 	} else {
@@ -212,24 +230,20 @@ func (s *server) explain(r *http.Request, user reading.UserID, id hub.LibraryID,
 		case err != nil:
 			return err
 		default:
-			f.FormError, f.Other = otherInvalid(other, e), other.ID
+			f.FormError, f.Other = otherInvalid("La collection", other.Name, e.Field, e.Problem), other.ID
 			return nil
 		}
 	}
-	switch e.Field {
-	case "name", "sources", "status", "sort", "max":
-		f.Errors[e.Field] = problemMessage(e)
-	default:
-		f.FormError = problemMessage(e)
-	}
+	f.FormError = fieldProblem(f.Errors, e.Field, e.Problem, "name", "group", "sources", "status", "sort", "max")
 	return nil
 }
 
-// otherInvalid tells that e, about another collection than the one acted on, blocks the change.
-func otherInvalid(other hub.Library, e *hub.LibraryError) string {
-	msg := problemMessage(e)
+// otherInvalid tells that a problem with field of another collection or group
+// than the one acted on (what: "La collection" or "Le groupe") blocks the change.
+func otherInvalid(what, name, field string, problem hub.Problem) string {
+	msg := problemMessage(field, problem)
 	first, size := utf8.DecodeRuneInString(msg)
-	return "La collection « " + other.Name + " » est invalide : " + string(unicode.ToLower(first)) + msg[size:]
+	return what + " « " + name + " » est invalide : " + string(unicode.ToLower(first)) + msg[size:]
 }
 
 // handleLibraryPreview lists the documents of collection {id} as the devices get them.
@@ -325,7 +339,7 @@ func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, use
 			s.fail(w, r, "library error", err)
 			return
 		}
-		data.Error, data.Other = otherInvalid(other, libErr), other.ID
+		data.Error, data.Other = otherInvalid("La collection", other.Name, libErr.Field, libErr.Problem), other.ID
 		s.render(w, http.StatusUnprocessableEntity, "library_delete", data)
 	case err != nil:
 		s.fail(w, r, "delete library", err)

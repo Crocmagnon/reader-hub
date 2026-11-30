@@ -81,6 +81,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 	for _, path := range []string{
 		"/web/", "/web/devices/new", "/web/devices/d1/revoke",
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
+		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete",
 	} {
 		wantRedirect(t, h.get(path), http.StatusSeeOther, "/web/login")
 		wantRedirect(t, h.do(http.MethodHead, path), http.StatusSeeOther, "/web/login")
@@ -88,6 +89,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 	for _, path := range []string{
 		"/web/devices", "/web/devices/d1/revoke",
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
+		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete",
 	} {
 		r := h.post(path, libForm("x"))
 		wantStatus(t, r, http.StatusUnauthorized)
@@ -300,7 +302,9 @@ func TestWeb_ForeignIDs404(t *testing.T) {
 	}
 	bobLib := hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}}
 	h.putLibraries("bob", bobLib)
-	for _, path := range []string{"/web/devices/bobdev/revoke", "/web/libraries/boblib", "/web/libraries/boblib/delete"} {
+	h.putGroups("bob", hub.Group{ID: "bobgroup", Name: "Bob"})
+	for _, path := range []string{"/web/devices/bobdev/revoke", "/web/libraries/boblib", "/web/libraries/boblib/delete",
+		"/web/groups/bobgroup", "/web/groups/bobgroup/delete"} {
 		wantStatus(t, h.get(path), http.StatusNotFound)
 		wantStatus(t, h.post(path, libForm("Volée")), http.StatusNotFound)
 	}
@@ -312,6 +316,12 @@ func TestWeb_ForeignIDs404(t *testing.T) {
 	}
 	if libs := h.libraries("alice"); len(libs) != 0 {
 		t.Errorf("alice's libraries: %+v", libs)
+	}
+	if groups := h.groups("bob"); len(groups) != 1 || groups[0].Name != "Bob" {
+		t.Errorf("bob's groups: %+v", groups)
+	}
+	if groups := h.groups("alice"); len(groups) != 0 {
+		t.Errorf("alice's groups: %+v", groups)
 	}
 }
 
@@ -334,7 +344,8 @@ func TestWeb_Accessibility(t *testing.T) {
 	h := loggedIn(t)
 	inputs := regexp.MustCompile(`<input[^>]*>`)
 	id := regexp.MustCompile(`\bid="([^"]+)"`)
-	for _, path := range []string{"/web/devices/new", "/web/libraries/new"} {
+	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"})
+	for _, path := range []string{"/web/devices/new", "/web/libraries/new", "/web/groups/new", "/web/groups/g1"} {
 		r := h.get(path)
 		wantStatus(t, r, http.StatusOK)
 		wantBody(t, r, `lang="fr"`, "<fieldset>", "<legend>")
@@ -348,11 +359,16 @@ func TestWeb_Accessibility(t *testing.T) {
 			}
 		}
 	}
-	lib := h.get("/web/libraries/new").body
-	for _, legend := range []string{"Sources", "Statut"} {
-		if !regexp.MustCompile(`<fieldset>\s*<legend>` + legend).MatchString(lib) {
-			t.Errorf("no fieldset with legend %s:\n%s", legend, lib)
+	for path, legends := range map[string][]string{"/web/libraries/new": {"Sources", "Statut"}, "/web/groups/new": {"Répéter par", "Sources", "Statut"}} {
+		body := h.get(path).body
+		for _, legend := range legends {
+			if !regexp.MustCompile(`<fieldset>\s*<legend>` + legend).MatchString(body) {
+				t.Errorf("%s: no fieldset with legend %s:\n%s", path, legend, body)
+			}
 		}
+	}
+	if sel := h.get("/web/libraries/new").body; !strings.Contains(sel, `<label for="group">`) {
+		t.Errorf("group select without a label:\n%s", sel)
 	}
 }
 
@@ -537,4 +553,190 @@ func TestWeb_LibraryFormAuthorsSeries(t *testing.T) {
 	wantBody(t, edit, `value="Leblanc, Verne"`, `value="Arsène Lupin"`, `<option value="series" selected>`, `<option value="author" selected>`)
 	wantBody(t, h.get("/web/"), "Série ↑, Auteur ↓")
 	wantBody(t, h.get("/web/libraries/"+string(lib.ID)+"/preview"), "Auteurs", "Leblanc, Verne", "Séries", "Arsène Lupin")
+}
+
+func (h *harness) groups(user reading.UserID) []hub.Group {
+	h.t.Helper()
+	groups, err := h.store.Groups(h.t.Context(), user)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return groups
+}
+
+func (h *harness) putGroups(user reading.UserID, groups ...hub.Group) {
+	h.t.Helper()
+	if err := h.store.PutGroups(h.t.Context(), user, groups); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func groupForm(name, repeat string) url.Values {
+	f := libForm(name)
+	f.Set("repeat", repeat)
+	return f
+}
+
+func TestWeb_GroupLifecycle(t *testing.T) {
+	h := loggedIn(t)
+	wantStatus(t, h.get("/web/groups/new"), http.StatusOK)
+
+	wantRedirect(t, h.post("/web/groups/new", groupForm("Lectures", "none")), http.StatusSeeOther, "/web/")
+	form := groupForm("Veille", "label")
+	form.Set("labels", "go, rust")
+	form.Set("sort1_field", "title")
+	form.Set("max", "3")
+	wantRedirect(t, h.post("/web/groups/new", form), http.StatusSeeOther, "/web/")
+	groups := h.groups("alice")
+	if len(groups) != 2 || groups[0].Name != "Lectures" || groups[0].Repeat != nil || groups[1].Name != "Veille" || groups[1].Repeat == nil {
+		t.Fatalf("groups = %+v", groups)
+	}
+	plain, veille := groups[0], groups[1]
+	tpl := veille.Repeat.Template
+	if veille.Repeat.By != hub.RepeatLabel || !slices.Equal(tpl.Sources, []string{"src"}) || !slices.Equal(tpl.Labels, []string{"go", "rust"}) ||
+		!slices.Equal(tpl.Sort, []hub.SortKey{{Field: hub.SortTitle}}) || tpl.Max != 3 {
+		t.Errorf("repeat = %+v", veille.Repeat)
+	}
+	edit := h.get("/web/groups/" + string(veille.ID))
+	wantStatus(t, edit, http.StatusOK)
+	wantBody(t, edit, `value="Veille"`, `value="label" checked`, `value="go, rust"`, `value="3"`, `<option value="title" selected>`)
+
+	wantRedirect(t, h.post("/web/groups/"+string(plain.ID), groupForm("Lectures", "author")), http.StatusSeeOther, "/web/")
+	if g := h.groups("alice")[0]; g.Repeat == nil || g.Repeat.By != hub.RepeatAuthor {
+		t.Errorf("after repeat=author: %+v", g)
+	}
+	wantRedirect(t, h.post("/web/groups/"+string(plain.ID), groupForm("Lectures 2", "none")), http.StatusSeeOther, "/web/")
+	if g := h.groups("alice")[0]; g.ID != plain.ID || g.Name != "Lectures 2" || g.Repeat != nil {
+		t.Errorf("after repeat=none: %+v", g)
+	}
+
+	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Un", Sources: []string{"src"}, Group: plain.ID})
+	confirm := h.get("/web/groups/" + string(plain.ID) + "/delete")
+	wantStatus(t, confirm, http.StatusOK)
+	wantBody(t, confirm, html.EscapeString("Ses collections faites à la main restent, sans groupe. Les collections générées disparaissent des liseuses à leur prochaine synchronisation."))
+	wantRedirect(t, h.post("/web/groups/"+string(plain.ID)+"/delete", nil), http.StatusSeeOther, "/web/")
+	if groups := h.groups("alice"); len(groups) != 1 || groups[0].ID != veille.ID {
+		t.Errorf("after delete: %+v", groups)
+	}
+	if libs := h.libraries("alice"); len(libs) != 1 || libs[0].Group != "" {
+		t.Errorf("collection after group delete: %+v", libs)
+	}
+	logs := h.logs.String()
+	for _, msg := range []string{"group created", "group updated", "group deleted"} {
+		if !strings.Contains(logs, `msg="`+msg+`" user=alice group=`) {
+			t.Errorf("%s not logged:\n%s", msg, logs)
+		}
+	}
+}
+
+func TestWeb_LibraryFormGroup(t *testing.T) {
+	h := loggedIn(t)
+	h.putGroups("alice", hub.Group{ID: "g1", Name: "Lectures"}, hub.Group{ID: "g2", Name: "Autres"})
+	form := libForm("Un")
+	form.Set("group", "g2")
+	wantRedirect(t, h.post("/web/libraries/new", form), http.StatusSeeOther, "/web/")
+	libs := h.libraries("alice")
+	if len(libs) != 1 || libs[0].Group != "g2" {
+		t.Fatalf("libraries = %+v", libs)
+	}
+	edit := h.get("/web/libraries/" + string(libs[0].ID))
+	wantBody(t, edit, `<select id="group" name="group">`, `<option value="g2" selected>Autres</option>`, `<option value="g1">Lectures</option>`)
+
+	form.Set("group", "gone")
+	r := h.post("/web/libraries/"+string(libs[0].ID), form)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, "Ce groupe n&#39;existe plus.")
+	form.Set("group", "")
+	wantRedirect(t, h.post("/web/libraries/"+string(libs[0].ID), form), http.StatusSeeOther, "/web/")
+	if libs := h.libraries("alice"); libs[0].Group != "" {
+		t.Errorf("group not cleared: %+v", libs)
+	}
+}
+
+func TestWeb_GroupErrors(t *testing.T) {
+	h := loggedIn(t)
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{groupForm("", "none"), "Le nom est obligatoire."},
+		{func() url.Values { f := groupForm("Veille", "label"); f.Del("sources"); return f }(), "Au moins une source est obligatoire."},
+		{groupForm("Veille", "tag"), "Le critère de répétition est inconnu."},
+	} {
+		r := h.post("/web/groups/new", c.form)
+		wantStatus(t, r, http.StatusUnprocessableEntity)
+		wantBody(t, r, html.EscapeString(c.want))
+	}
+	if groups := h.groups("alice"); len(groups) != 0 {
+		t.Errorf("groups = %+v", groups)
+	}
+
+	// Another stored group, or collection, is invalid: a source left the configuration.
+	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"},
+		hub.Group{ID: "stale", Name: "Périmé", Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Sources: []string{"gone"}}}})
+	r := h.post("/web/groups/g1", groupForm("Uno", "none"))
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, html.EscapeString("Le groupe « Périmé » est invalide : une source n'est plus configurée."), `href="/web/groups/stale"`, `value="Uno"`)
+	r = h.post("/web/groups/g1/delete", nil)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, html.EscapeString("Le groupe « Périmé » est invalide"), `href="/web/groups/stale"`)
+	edit := h.get("/web/groups/stale")
+	wantStatus(t, edit, http.StatusOK)
+	wantBody(t, edit, `value="gone" checked`, "plus configurée")
+
+	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"})
+	h.putLibraries("alice", hub.Library{ID: "old", Name: "Vieille", Sources: []string{"gone"}})
+	r = h.post("/web/groups/g1", groupForm("Uno", "none"))
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, html.EscapeString("La collection « Vieille » est invalide"), `href="/web/libraries/old"`)
+	if groups := h.groups("alice"); groups[0].Name != "Un" {
+		t.Errorf("groups changed: %+v", groups)
+	}
+}
+
+func TestWeb_HomeShowsGroups(t *testing.T) {
+	h := loggedIn(t)
+	for i, labels := range [][]string{{"go"}, {"go", "ci/cd"}, {"rust"}} {
+		d := hub.Document{ID: reading.DocumentID("doc" + string(rune('0'+i))), User: "alice", Source: "src", UpstreamID: "u", Labels: labels, AddedAt: time.Now()}
+		if err := h.store.PutDocument(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.PutState(t.Context(), "alice", d.ID, reading.NewState("")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.putGroups("alice",
+		hub.Group{ID: "veille", Name: "Veille", Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Sources: []string{"src"}, Labels: []string{"go", "ci/cd"}}}},
+		hub.Group{ID: "plain", Name: "À la main"})
+	h.putLibraries("alice",
+		hub.Library{ID: "lone", Name: "Seule", Sources: []string{"src"}},
+		hub.Library{ID: "mine", Name: "Rouille", Sources: []string{"src"}, Labels: []string{"rust"}, Group: "plain"})
+
+	home := h.get("/web/")
+	wantStatus(t, home, http.StatusOK)
+	wantBody(t, home, "Groupes", "Veille", html.EscapeString("À la main"), html.EscapeString("répété par étiquette — 2 collections"),
+		`href="/web/groups/veille"`, `href="/web/groups/veille/delete"`, `href="/web/groups/plain"`, `href="/web/groups/new"`,
+		"ci/cd", `href="/web/libraries/mine"`, `href="/web/libraries/mine/delete"`)
+	if strings.Contains(home.body, "/web/libraries/veille") {
+		t.Errorf("a generated collection is linked:\n%s", home.body)
+	}
+	lone := regexp.MustCompile(`(?s)<h2 id="libraries">.*?</section>`).FindString(home.body)
+	if !strings.Contains(lone, "Seule") || strings.Contains(lone, "Rouille") || strings.Contains(lone, "ci/cd") {
+		t.Errorf("lone collections table:\n%s", lone)
+	}
+	row := func(name string) string {
+		m := regexp.MustCompile(`(?s)<tr>\s*<td>` + regexp.QuoteMeta(name) + `</td>.*?</tr>`).FindString(home.body)
+		if m == "" {
+			t.Fatalf("no row for %s:\n%s", name, home.body)
+		}
+		return m
+	}
+	for name, count := range map[string]string{"go": "2 documents", "ci/cd": "1 document<", "Rouille": "1 document<"} {
+		if r := row(name); !strings.Contains(r, count) {
+			t.Errorf("row %s lacks %q: %s", name, count, r)
+		}
+	}
+	if r := row("go"); strings.Contains(r, "<a ") {
+		t.Errorf("generated row has actions: %s", r)
+	}
 }

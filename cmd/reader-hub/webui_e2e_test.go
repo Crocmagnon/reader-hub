@@ -404,3 +404,37 @@ func TestE2E_CollectionFormOffersBookOrbit(t *testing.T) {
 	romans := b.createLibrary(form)
 	wantLibrary(t, e.kobo.sync(), romans, bookID(id))
 }
+
+func TestE2E_GroupFromTheWebReachesDevice(t *testing.T) {
+	e := newWebEnv(t)
+	goDoc, rustDoc := e.addLabelled("b1", "go"), e.addLabelled("b2", "rust")
+	e.poll()
+
+	b := e.browser()
+	form := libForm("Veille", "")
+	form.Set("repeat", "label")
+	home := b.wantHome(b.post("/web/groups/new", form))
+	m := regexp.MustCompile(`href="/web/groups/([^/"]+)"`).FindAllStringSubmatch(home, -1)
+	var gid string
+	for _, l := range m {
+		if l[1] != "new" {
+			gid = l[1]
+		}
+	}
+	if gid == "" {
+		t.Fatalf("no group link on the home page\n%s", home)
+	}
+
+	man := e.kobo.sync()
+	wantLibrary(t, man, gid+":go", goDoc)
+	wantLibrary(t, man, gid+":rust", rustDoc)
+	for _, id := range []string{gid + ":go", gid + ":rust"} {
+		i := slices.IndexFunc(man.Libraries, func(l wireLibrary) bool { return l.ID == id })
+		if i < 0 || man.Libraries[i].Group != gid {
+			t.Errorf("library %s missing or not in group %s: %+v", id, gid, man.Libraries)
+		}
+	}
+	if len(man.Groups) != 1 || man.Groups[0].ID != gid || man.Groups[0].Name != "Veille" {
+		t.Errorf("groups = %+v", man.Groups)
+	}
+}

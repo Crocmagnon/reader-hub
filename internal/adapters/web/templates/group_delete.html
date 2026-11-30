@@ -1,0 +1,8 @@
+{{define "content"}}
+<h1>Supprimer « {{.Name}} »</h1>
+<p>Ses collections faites à la main restent, sans groupe. Les collections générées disparaissent des liseuses à leur prochaine synchronisation.</p>
+{{with .Error}}<p class="error" role="alert">{{.}} <a href="{{$.OtherURL}}">Modifier</a></p>{{end}}
+<form method="post">
+<p><button type="submit" class="danger">Supprimer</button> <a href="/web/">Annuler</a></p>
+</form>
+{{end}}

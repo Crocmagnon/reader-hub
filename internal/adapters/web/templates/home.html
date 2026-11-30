@@ -72,4 +72,33 @@
 {{end}}
 <p><a class="button" href="/web/libraries/new">Créer une collection</a></p>
 </section>
+<section>
+<h2 id="groups">Groupes</h2>
+{{range .Groups}}{{$g := .Group}}{{$n := len .Libraries}}
+<h3 id="group-{{$g.ID}}">{{$g.Name}}</h3>
+<p class="actions">{{with $g.Repeat}}<span>répété par {{if eq .By "label"}}étiquette{{else if eq .By "author"}}auteur{{else}}série{{end}} — {{$n}} collection{{if gt $n 1}}s{{end}}</span>{{end}}
+<a href="/web/groups/{{$g.ID}}">Modifier</a> <a href="/web/groups/{{$g.ID}}/delete">Supprimer</a></p>
+{{if .Libraries}}
+<div class="table-scroll" role="region" aria-labelledby="group-{{$g.ID}}" tabindex="0">
+<table>
+<thead><tr><th scope="col">Nom</th><th scope="col">Documents</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+<tbody>
+{{range .Libraries}}
+<tr>
+<td>{{.Name}}</td>
+<td>{{.Count}} document{{if gt .Count 1}}s{{end}}</td>
+<td>{{if not .ID.Generated}}<a href="/web/libraries/{{.ID}}/preview">Aperçu</a> <a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p>Aucune collection.</p>
+{{end}}
+{{else}}
+<p>Aucun groupe.</p>
+{{end}}
+<p><a class="button" href="/web/groups/new">Créer un groupe</a></p>
+</section>
 {{end}}

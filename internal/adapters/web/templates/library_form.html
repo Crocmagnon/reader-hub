@@ -8,6 +8,13 @@
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
 {{with .Errors.name}}<span class="error" id="name-error">{{.}}</span>{{end}}
 </p>
+<p>
+<label for="group">Groupe</label>
+<select id="group" name="group"{{if .Errors.group}} aria-invalid="true" aria-describedby="group-error"{{end}}><option value="">aucun</option>
+{{range .Groups}}<option value="{{.ID}}"{{if eq .ID $.Group}} selected{{end}}>{{.Name}}</option>
+{{end}}</select>
+{{with .Errors.group}}<span class="error" id="group-error">{{.}}</span>{{end}}
+</p>
 {{template "filters" .}}
 <p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/libraries/{{.ID}}/preview">Aperçu</a>{{end}}</p>
 </form>
