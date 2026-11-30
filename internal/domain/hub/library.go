@@ -87,7 +87,7 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 			case SortAuthor:
 				c, missing = compareValues(firstAuthor(a), firstAuthor(b))
 			case SortSeries:
-				c, missing = compareValues(strings.ToLower(a.Series), strings.ToLower(b.Series))
+				c, missing = compareValues(Fold(a.Series), Fold(b.Series))
 				if c == 0 && !missing {
 					c = cmp.Compare(a.SeriesIndex, b.SeriesIndex)
 				}
@@ -114,10 +114,17 @@ func firstAuthor(d Document) string {
 	if len(d.Authors) == 0 {
 		return ""
 	}
-	return strings.ToLower(d.Authors[0])
+	return Fold(d.Authors[0])
 }
 
-// compareValues compares two lowercased sort values; an empty one sorts last.
+// ponytail: folds the Latin accents French uses only; a full collation needs golang.org/x/text, not worth a dependency.
+var accents = strings.NewReplacer("à", "a", "â", "a", "ä", "a", "á", "a", "ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
+	"î", "i", "ï", "i", "í", "i", "ô", "o", "ö", "o", "ó", "o", "ù", "u", "û", "u", "ü", "u", "ú", "u", "ÿ", "y", "ñ", "n", "œ", "oe", "æ", "ae")
+
+// Fold lowercases s and strips its accents, to sort names as the devices do.
+func Fold(s string) string { return accents.Replace(strings.ToLower(s)) }
+
+// compareValues compares two folded sort values; an empty one sorts last.
 // missing reports that exactly one is empty, so the caller must not reverse it for Desc.
 func compareValues(a, b string) (c int, missing bool) {
 	switch {

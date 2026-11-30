@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -260,12 +259,6 @@ func groupViews(groups []hub.Group, libs []hub.LibraryInfo) ([]groupView, []hub.
 // byName sorts groups by name, ignoring case and accents, for the collection form's select.
 func byName(groups []hub.Group) []hub.Group {
 	return slices.SortedStableFunc(slices.Values(groups), func(a, b hub.Group) int {
-		return cmp.Compare(fold(a.Name), fold(b.Name))
+		return cmp.Compare(hub.Fold(a.Name), hub.Fold(b.Name))
 	})
 }
-
-// ponytail: folds the Latin accents French uses only; a full collation needs golang.org/x/text, not worth a dependency for a select.
-var accents = strings.NewReplacer("à", "a", "â", "a", "ä", "a", "á", "a", "ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
-	"î", "i", "ï", "i", "í", "i", "ô", "o", "ö", "o", "ó", "o", "ù", "u", "û", "u", "ü", "u", "ú", "u", "ÿ", "y", "ñ", "n", "œ", "oe", "æ", "ae")
-
-func fold(s string) string { return accents.Replace(strings.ToLower(s)) }
