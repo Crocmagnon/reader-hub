@@ -9,6 +9,7 @@ import (
 	"errors"
 	"html/template"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"sync"
@@ -150,7 +151,7 @@ func (s *server) date(t time.Time, unknown string) string {
 
 // percent formats a fraction from 0 to 1, rounded down: 0.996 is not done yet.
 func percent(f float64) string {
-	return strconv.Itoa(int(f*100)) + "\u202f%"
+	return strconv.Itoa(int(math.Floor(f*100+1e-9))) + "\u202f%" // 1e-9: 0.29*100 is 28.999…
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
