@@ -118,13 +118,13 @@
 - Consumes: Tasks 1–2.
 - Produces:
   - `Users` gains `Groups(ctx context.Context, user reading.UserID) ([]Group, error)` (in stored order) and `PutGroups(ctx context.Context, user reading.UserID, groups []Group) error` (replaces the user's groups, like `PutLibraries`).
-  - sqlite: migration v6 (Global Constraints). `Libraries`/`PutLibraries` read and write `group_id`, `authors`, `series`. `documentColumns` gains `series, series_index`. `Groups`/`PutGroups` on `library_groups`.
+  - sqlite: migration v6 (Global Constraints). `Libraries`/`PutLibraries` read and write `group_id`, `authors`, `series`. `documentColumns` gains `series, series_index`, and so do `PutDocument`'s `VALUES` and its hand-written `ON CONFLICT (id) DO UPDATE SET` list (`series = excluded.series, series_index = excluded.series_index`): without the latter, an existing document never gets its series, and the 81 books on srv-1 all exist already. `Groups`/`PutGroups` on `library_groups`.
   - `fakeStore`: groups kept per user.
 
 - [ ] **Step 1: Write the failing tests:**
   - `TestStore_MigratesV5`: a v5 database (baseline plus `migrations[0..3]` applied by hand, as `TestStore_MigratesV4` does) holding a collection and a document → `Open` → version 6. The collection reads back with `Group == ""` and no authors or series, the document with `Series == ""` and `SeriesIndex == 0`, and `Groups` is empty. A second `Open` changes nothing. Update the existing `v != 5` assertions (lines 86, 433, 538 and the like) to 6.
   - `TestStore_GroupsRoundTrip`: a plain group and a repeating one whose template sets every filter field (sources, labels, excluded labels, authors, series, status, sort, max) → read back equal, in order. `PutGroups` with one group → one left. Another user's groups are not listed.
-  - `TestStore_LibraryGroupAndFiltersRoundTrip`, `TestStore_DocumentSeriesRoundTrip` (index 2.5).
+  - `TestStore_LibraryGroupAndFiltersRoundTrip`. `TestStore_DocumentSeriesRoundTrip`: write a document without a series, write it again with `"Arsène Lupin"`, 2.5, read it back → both values (this is the upsert path the poller takes).
 - [ ] **Step 2:** `go test ./internal/adapters/sqlite/` → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** `mise run lint && mise run test` → PASS.
@@ -165,6 +165,7 @@
 - [ ] **Step 1: Write the failing tests:**
   - `client_test.go`: `TestClient_ListsWholeCatalogue` gains a card with `"seriesName":"Arsène Lupin","seriesIndex":2.5` → `Series`, `SeriesIndex`; a card with both null → `""`, 0.
   - `TestPoller_SeriesChangeRewritesDocument`: a known document whose source item gains a series (same `FileTag`) → after a cycle the stored document has it, and nothing was downloaded.
+  - `e2e_test.go`, `TestE2E_BookGainsSeries`: a book polled once without a series, then `setSeries` in the fake → one more poll → a collection sorted by series ranks it as such (the real sqlite upsert, end to end).
   - `e2e_test.go`, `TestE2E_BookSeriesSort`: three EPUB books, two in `Arsène Lupin` (2, 1) and one without a series; a collection created with `e.app.manage.CreateLibrary` (source `bookorbit`, sort `series`) → after a poll, its ranks are Lupin 1, Lupin 2, then the book without a series.
 - [ ] **Step 2:** `mise run test` → FAIL.
 - [ ] **Step 3:** Implement.
