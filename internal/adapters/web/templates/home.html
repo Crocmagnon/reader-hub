@@ -74,7 +74,7 @@
 </section>
 <section>
 <h2 id="groups">Groupes</h2>
-{{range .Groups}}{{$g := .Group}}{{$n := len .Libraries}}
+{{range .Groups}}{{$g := .Group}}{{$n := .Generated}}
 <h3 id="group-{{$g.ID}}">{{$g.Name}}</h3>
 <p class="actions">{{with $g.Repeat}}<span>répété par {{if eq .By "label"}}étiquette{{else if eq .By "author"}}auteur{{else}}série{{end}} — {{$n}} collection{{if gt $n 1}}s{{end}}</span>{{end}}
 <a href="/web/groups/{{$g.ID}}">Modifier</a> <a href="/web/groups/{{$g.ID}}/delete">Supprimer</a></p>

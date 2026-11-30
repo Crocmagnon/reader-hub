@@ -162,6 +162,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 		s.fail(w, r, "groups", err)
 		return
 	}
+	groups = byName(groups)
 	f := libraryForm{ID: id, Groups: groups, filterForm: filtersFromLibrary(hub.Library{Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
 	if id != "" {
 		lib, err := s.manage.Library(r.Context(), user, id)
@@ -321,31 +322,25 @@ func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, use
 	}
 	data := struct {
 		page
-		Name, Error string
-		Other       hub.LibraryID
+		Name, Error, OtherURL string
 	}{page: page{User: user, Title: "Supprimer une collection"}, Name: lib.Name}
 	if r.Method != http.MethodPost {
 		s.render(w, http.StatusOK, "library_delete", data)
 		return
 	}
-	var libErr *hub.LibraryError
 	switch err := s.manage.DeleteLibrary(r.Context(), user, lib.ID); {
-	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w)
-	case errors.As(err, &libErr):
-		// Another stored collection is invalid: a source left the configuration.
-		other, err := s.manage.Library(r.Context(), user, libErr.ID)
-		if err != nil {
-			s.fail(w, r, "library error", err)
-			return
-		}
-		data.Error, data.Other = otherInvalid("La collection", other.Name, libErr.Field, libErr.Problem), other.ID
-		s.render(w, http.StatusUnprocessableEntity, "library_delete", data)
-	case err != nil:
-		s.fail(w, r, "delete library", err)
-	default:
+	case err == nil:
 		s.log.Info("library deleted", "user", user, "library", lib.ID, "name", lib.Name)
 		http.Redirect(w, r, "/web/", http.StatusSeeOther)
+	case errors.Is(err, hub.ErrNotFound):
+		s.notFound(w)
+	default:
+		// Another stored collection is invalid: a source left the configuration.
+		if data.Error, data.OtherURL, err = s.blocker(r, user, err); err != nil {
+			s.fail(w, r, "delete library", err)
+			return
+		}
+		s.render(w, http.StatusUnprocessableEntity, "library_delete", data)
 	}
 }
 

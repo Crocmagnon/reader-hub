@@ -631,7 +631,8 @@ func TestWeb_GroupLifecycle(t *testing.T) {
 
 func TestWeb_LibraryFormGroup(t *testing.T) {
 	h := loggedIn(t)
-	h.putGroups("alice", hub.Group{ID: "g1", Name: "Lectures"}, hub.Group{ID: "g2", Name: "Autres"})
+	h.putGroups("alice", hub.Group{ID: "g1", Name: "Lectures"}, hub.Group{ID: "g2", Name: "Autres"},
+		hub.Group{ID: "g3", Name: "zéro"}, hub.Group{ID: "g4", Name: "Écrits"})
 	form := libForm("Un")
 	form.Set("group", "g2")
 	wantRedirect(t, h.post("/web/libraries/new", form), http.StatusSeeOther, "/web/")
@@ -641,6 +642,11 @@ func TestWeb_LibraryFormGroup(t *testing.T) {
 	}
 	edit := h.get("/web/libraries/" + string(libs[0].ID))
 	wantBody(t, edit, `<select id="group" name="group">`, `<option value="g2" selected>Autres</option>`, `<option value="g1">Lectures</option>`)
+	// By name, ignoring case and accents.
+	if got := regexp.MustCompile(`<option value="(g\d)"`).FindAllStringSubmatch(edit.body, -1); len(got) != 4 ||
+		got[0][1] != "g2" || got[1][1] != "g4" || got[2][1] != "g1" || got[3][1] != "g3" {
+		t.Errorf("group options = %v, want g2 g4 g1 g3", got)
+	}
 
 	form.Set("group", "gone")
 	r := h.post("/web/libraries/"+string(libs[0].ID), form)
@@ -710,13 +716,14 @@ func TestWeb_HomeShowsGroups(t *testing.T) {
 		hub.Group{ID: "plain", Name: "À la main"})
 	h.putLibraries("alice",
 		hub.Library{ID: "lone", Name: "Seule", Sources: []string{"src"}},
-		hub.Library{ID: "mine", Name: "Rouille", Sources: []string{"src"}, Labels: []string{"rust"}, Group: "plain"})
+		hub.Library{ID: "mine", Name: "Rouille", Sources: []string{"src"}, Labels: []string{"rust"}, Group: "plain"},
+		hub.Library{ID: "notes", Name: "Notes", Sources: []string{"src"}, Group: "veille"}) // hand-made, in a repeating group
 
 	home := h.get("/web/")
 	wantStatus(t, home, http.StatusOK)
 	wantBody(t, home, "Groupes", "Veille", html.EscapeString("À la main"), html.EscapeString("répété par étiquette — 2 collections"),
 		`href="/web/groups/veille"`, `href="/web/groups/veille/delete"`, `href="/web/groups/plain"`, `href="/web/groups/new"`,
-		"ci/cd", `href="/web/libraries/mine"`, `href="/web/libraries/mine/delete"`)
+		"ci/cd", `href="/web/libraries/mine"`, `href="/web/libraries/mine/delete"`, `href="/web/libraries/notes"`)
 	if strings.Contains(home.body, "/web/libraries/veille") {
 		t.Errorf("a generated collection is linked:\n%s", home.body)
 	}

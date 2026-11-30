@@ -1,8 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -18,10 +21,14 @@ type groupForm struct {
 	OtherURL   string // the form of the group or collection FormError is about
 }
 
+// groupFields are the group form's fields a *hub.GroupError can be shown next to.
+var groupFields = []string{"name", "repeat", "sources", "status", "sort", "max"}
+
 // groupView is a group of the home page and its collections, generated ones included.
 type groupView struct {
 	Group     hub.Group
 	Libraries []hub.LibraryInfo
+	Generated int // how many of Libraries are generated
 }
 
 // handleGroupForm shows (GET) or saves (POST) a new group, or the one of ID {id}.
@@ -82,12 +89,12 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 		s.notFound(w)
 		return
 	case errors.As(err, &groupErr) && groupErr.ID == id:
-		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, "name", "repeat", "sources", "status", "sort", "max")
+		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
 	default:
 		msg, link, err := s.blocker(r, user, err)
 		switch {
 		case groupErr != nil && id == "" && errors.Is(err, hub.ErrNotFound): // the new group's generated ID
-			f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, "name", "repeat", "sources", "status", "sort", "max")
+			f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
 		case err != nil:
 			s.fail(w, r, "save group", err)
 			return
@@ -167,9 +174,25 @@ func groupViews(groups []hub.Group, libs []hub.LibraryInfo) ([]groupView, []hub.
 	for _, l := range libs {
 		if i, ok := index[l.Group]; ok {
 			views[i].Libraries = append(views[i].Libraries, l)
+			if l.ID.Generated() {
+				views[i].Generated++
+			}
 		} else {
 			lone = append(lone, l)
 		}
 	}
 	return views, lone
 }
+
+// byName sorts groups by name, ignoring case and accents, for the collection form's select.
+func byName(groups []hub.Group) []hub.Group {
+	return slices.SortedStableFunc(slices.Values(groups), func(a, b hub.Group) int {
+		return cmp.Compare(fold(a.Name), fold(b.Name))
+	})
+}
+
+// ponytail: folds the Latin accents French uses only; a full collation needs golang.org/x/text, not worth a dependency for a select.
+var accents = strings.NewReplacer("à", "a", "â", "a", "ä", "a", "á", "a", "ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
+	"î", "i", "ï", "i", "í", "i", "ô", "o", "ö", "o", "ó", "o", "ù", "u", "û", "u", "ü", "u", "ú", "u", "ÿ", "y", "ñ", "n", "œ", "oe", "æ", "ae")
+
+func fold(s string) string { return accents.Replace(strings.ToLower(s)) }
