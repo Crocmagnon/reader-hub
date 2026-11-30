@@ -732,7 +732,7 @@ func TestWeb_HomeShowsGroups(t *testing.T) {
 		t.Errorf("lone collections table:\n%s", lone)
 	}
 	row := func(name string) string {
-		m := regexp.MustCompile(`(?s)<tr>\s*<td>` + regexp.QuoteMeta(name) + `</td>.*?</tr>`).FindString(home.body)
+		m := regexp.MustCompile(`(?s)<tr>\s*<td>(<a [^>]*>)?` + regexp.QuoteMeta(name) + `(</a>)?</td>.*?</tr>`).FindString(home.body)
 		if m == "" {
 			t.Fatalf("no row for %s:\n%s", name, home.body)
 		}
@@ -743,7 +743,99 @@ func TestWeb_HomeShowsGroups(t *testing.T) {
 			t.Errorf("row %s lacks %q: %s", name, count, r)
 		}
 	}
-	if r := row("go"); strings.Contains(r, "<a ") {
-		t.Errorf("generated row has actions: %s", r)
+	if r := row("go"); len(regexp.MustCompile(`<a `).FindAllString(r, -1)) != 1 || !strings.Contains(r, `<a href="/web/groups/veille/preview#veille%3Ago">go</a>`) {
+		t.Errorf("generated row links elsewhere than its group's preview: %s", r)
 	}
+	wantBody(t, home, `href="/web/groups/veille/preview"`, `href="/web/groups/plain/preview"`, `href="/web/groups/veille/preview#veille%3Aci%2Fcd"`)
+}
+
+// putDocs stores alice's documents, unread, added a day apart in order.
+func (h *harness) putDocs(docs ...hub.Document) {
+	h.t.Helper()
+	for i, d := range docs {
+		d.User, d.Source, d.UpstreamID = "alice", "src", string(d.ID)
+		d.AddedAt = time.Date(2026, 1, i+1, 8, 0, 0, 0, time.UTC)
+		if err := h.store.PutDocument(h.t.Context(), d); err != nil {
+			h.t.Fatal(err)
+		}
+		if err := h.store.PutState(h.t.Context(), "alice", d.ID, reading.NewState("")); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+// wantOrder fails unless each part appears in body after the previous one.
+func wantOrder(t *testing.T, body string, parts ...string) {
+	t.Helper()
+	last := -1
+	for _, p := range parts {
+		i := strings.Index(body[last+1:], p)
+		if i < 0 {
+			t.Fatalf("%q not after the previous part:\n%s", p, body)
+		}
+		last += 1 + i
+	}
+}
+
+func TestWeb_GroupPreview(t *testing.T) {
+	h := loggedIn(t)
+	h.putDocs(hub.Document{ID: "d1", Title: "Premier", Labels: []string{"go"}},
+		hub.Document{ID: "d2", Title: "Second", Labels: []string{"ci/cd", "go"}},
+		hub.Document{ID: "d3", Title: "Troisième", Labels: []string{"go"}})
+	h.putGroups("alice",
+		hub.Group{ID: "veille", Name: "Veille", Repeat: &hub.Repeat{By: hub.RepeatLabel,
+			Template: hub.Library{Sources: []string{"src"}, Labels: []string{"go", "ci/cd"}, Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}}}},
+		hub.Group{ID: "vide", Name: "Vide"})
+	h.putLibraries("alice", hub.Library{ID: "notes", Name: "Notes", Sources: []string{"src"}, Labels: []string{"ci/cd"}, Group: "veille"})
+	h.putGroups("bob", hub.Group{ID: "bobg", Name: "Bob"})
+
+	r := h.get("/web/groups/veille/preview")
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, "Veille", html.EscapeString("étiquette"), "go, ci/cd", `href="/web/groups/veille"`)
+	wantOrder(t, r.body, `<h2 id="notes">Notes</h2>`, "1 document", "Second",
+		`<h2 id="veille%3Aci%2Fcd">ci/cd</h2>`, "1 document", "Second",
+		`<h2 id="veille%3Ago">go</h2>`, "3 documents", html.EscapeString("Troisième"), "Second", "Premier")
+
+	r = h.get("/web/groups/vide/preview")
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, "Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer.")
+
+	wantStatus(t, h.get("/web/groups/bobg/preview"), http.StatusNotFound)
+	wantStatus(t, h.get("/web/groups/nope/preview"), http.StatusNotFound)
+}
+
+// The group form's live preview renders the posted group without saving it.
+func TestWeb_GroupLivePreview(t *testing.T) {
+	h := loggedIn(t)
+	h.putDocs(hub.Document{ID: "d1", Title: "Premier", Labels: []string{"go"}},
+		hub.Document{ID: "d2", Title: "Second", Labels: []string{"rust"}})
+	h.putLibraries("alice", hub.Library{ID: "lone", Name: "Seule", Sources: []string{"src"}})
+	h.putGroups("alice", hub.Group{ID: "g1", Name: "Un"})
+	h.putGroups("bob", hub.Group{ID: "bobg", Name: "Bob"})
+	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
+
+	for _, path := range []string{"/web/groups/new", "/web/groups/g1"} {
+		wantBody(t, h.get(path), `<script src="/web/static/htmx.min.js?v=`, `id="group-form"`, `hx-post="`+path+`/preview"`, `hx-include="#group-form"`)
+	}
+
+	r := h.post("/web/groups/new/preview", groupForm("Par étiquette", "label"), htmx...)
+	wantStatus(t, r, http.StatusOK)
+	wantOrder(t, r.body, "<h2>Aperçu</h2>", "<h3>go</h3>", "Premier", "<h3>rust</h3>", "Second")
+	if strings.Contains(r.body, "Seule") || strings.Contains(r.body, "<html") || strings.Contains(r.body, " id=") {
+		t.Errorf("not the group's fragment:\n%s", r.body)
+	}
+	if groups := h.groups("alice"); len(groups) != 1 || groups[0].Name != "Un" {
+		t.Errorf("preview saved: %+v", groups)
+	}
+	wantBody(t, h.post("/web/groups/g1/preview", groupForm("Un", "none"), htmx...),
+		"Ce groupe n'apparaît pas sur les liseuses")
+
+	r = h.post("/web/groups/new/preview", groupForm("", "label"), htmx...)
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, "Le nom est obligatoire.")
+	if strings.Contains(r.body, "<html") {
+		t.Errorf("not a fragment:\n%s", r.body)
+	}
+	wantStatus(t, h.post("/web/groups/bobg/preview", groupForm("Volé", "none"), htmx...), http.StatusNotFound)
+	wantStatus(t, newHarness(t).post("/web/groups/g1/preview", groupForm("Un", "none")), http.StatusUnauthorized)
 }

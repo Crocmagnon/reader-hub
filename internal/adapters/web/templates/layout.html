@@ -81,3 +81,24 @@
 <input type="number" id="max" name="max" min="0" value="{{.Max}}"{{if .Errors.max}} aria-invalid="true" aria-describedby="max-error"{{end}}>
 {{with .Errors.max}}<span class="error" id="max-error">{{.}}</span>{{end}}
 </p>{{end}}
+{{/* A collection preview's document count and documents, in rank order. */}}
+{{define "count"}}{{len .Documents}} document{{if gt (len .Documents) 1}}s{{end}}{{if and .Library.Max (gt .Matching .Library.Max)}}, limité à {{.Library.Max}} sur {{.Matching}} (les documents en cours restent au-delà){{end}}{{end}}
+{{define "documents"}}{{if .Documents}}
+<ol class="preview">
+{{range .Documents}}
+<li>
+<span class="doc-title">{{or .Doc.Title "Sans titre"}}</span>
+{{if or .Doc.Authors .Doc.Site}}<span class="doc-by">{{range $i, $a := .Doc.Authors}}{{if $i}}, {{end}}{{$a}}{{end}}{{if and .Doc.Authors .Doc.Site}} · {{end}}{{.Doc.Site}}</span>{{end}}
+<span class="doc-meta">{{$st := .State.Status.String}}<span class="status status-{{$st}}">{{if eq $st "read"}}Lu{{else if eq $st "reading"}}En cours{{if .HasProgress}} · {{percent .Progress}}{{end}}{{else}}Non lu{{end}}</span> · {{.Doc.Source}} · <span class="nowrap">ajouté le {{date .Doc.AddedAt "—"}}</span></span>
+{{with .Doc.Labels}}<ul class="labels" aria-label="Étiquettes">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</li>
+{{end}}
+</ol>
+{{else}}
+<p>Aucun document dans cette collection pour l'instant.</p>
+{{end}}
+{{end}}
+{{/* Why a live preview has no documents: the errors saving the form would meet. */}}
+{{define "form_errors"}}{{with .FormError}}<p class="error">{{.}}</p>{{end}}
+{{range .Errors}}<p class="error">{{.}}</p>
+{{end}}{{end}}

@@ -1,7 +1,8 @@
+{{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
 {{define "content"}}
 <h1>{{.Title}}</h1>
 {{with .FormError}}<p class="error" role="alert">{{.}}{{with $.OtherURL}} <a href="{{.}}">Modifier</a>{{end}}</p>{{end}}
-<form method="post">
+<form method="post" id="group-form">
 <p>
 <label for="name">Nom</label>
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
@@ -21,6 +22,9 @@
 </fieldset>
 <p>Le tri et le maximum s'appliquent à chaque collection générée ; les autres champs filtrent les documents du groupe. Ignorés sans répétition.</p>
 {{template "filters" .}}
-<p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a></p>
+<p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/groups/{{.ID}}/preview">Aperçu</a>{{end}}</p>
 </form>
+{{/* Filled by htmx as the form changes; empty without JavaScript. */}}
+<section class="live-preview" aria-live="polite" hx-post="/web/groups/{{or .ID "new"}}/preview" hx-include="#group-form" hx-sync="this:replace"
+ hx-trigger="{{if .ID}}load, {{end}}input changed delay:400ms from:#group-form, change changed from:#group-form"></section>
 {{end}}
