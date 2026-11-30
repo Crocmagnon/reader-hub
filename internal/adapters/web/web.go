@@ -80,7 +80,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
 	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "percent": percent}
-	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview"} {
+	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
 	mux := http.NewServeMux()
@@ -99,6 +99,12 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/libraries/{id}/preview", s.authed(s.handleLivePreview))
 	mux.HandleFunc("GET /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
 	mux.HandleFunc("POST /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
+	mux.HandleFunc("GET /web/groups/new", s.authed(s.handleGroupForm))
+	mux.HandleFunc("POST /web/groups/new", s.authed(s.handleGroupForm))
+	mux.HandleFunc("GET /web/groups/{id}", s.authed(s.handleGroupForm))
+	mux.HandleFunc("POST /web/groups/{id}", s.authed(s.handleGroupForm))
+	mux.HandleFunc("GET /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
+	mux.HandleFunc("POST /web/groups/{id}/delete", s.authed(s.handleDeleteGroup))
 	mux.HandleFunc("GET /web/login", s.handleLogin)
 	mux.HandleFunc("GET /web/auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /web/logout", s.handleLogout)
@@ -215,15 +221,22 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading
 		s.fail(w, r, "libraries", err)
 		return
 	}
+	groups, err := s.manage.Groups(r.Context(), user)
+	if err != nil {
+		s.fail(w, r, "groups", err)
+		return
+	}
 	sources, err := s.manage.SourceStatuses(r.Context(), user)
 	if err != nil {
 		s.fail(w, r, "sources", err)
 		return
 	}
+	views, lone := groupViews(groups, libs)
 	s.render(w, http.StatusOK, "home", struct {
 		page
 		Devices   []hub.DeviceInfo
 		Sources   []hub.PollStatus
-		Libraries []hub.LibraryInfo
-	}{page{User: user}, devs, sources, libs})
+		Libraries []hub.LibraryInfo // without a group
+		Groups    []groupView
+	}{page{User: user}, devs, sources, lone, views})
 }

@@ -128,6 +128,14 @@ h2 {
   line-height: 1.3;
 }
 
+/* A group's name on the home page, above its collections. */
+h3 {
+  margin: 2rem 0 0.25rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 section {
   margin-top: 2.5rem;
 }
@@ -221,6 +229,11 @@ tbody td:last-child {
 
 [aria-labelledby="sources"] .error {
   min-width: 16rem;
+}
+
+/* The group tables line up with one another. */
+[aria-labelledby^="group-"] :is(th, td):first-child {
+  width: 50%;
 }
 
 tbody td:last-child a + a {
@@ -412,8 +425,14 @@ p.error {
   overflow-wrap: anywhere;
 }
 
-.actions a + a {
-  margin-left: 1.25rem;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.actions > span {
+  color: var(--muted);
 }
 
 .preview {
