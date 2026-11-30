@@ -164,7 +164,8 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 	var file reading.FileVersion
 	var size int64
 	var sp reading.Spine
-	oldStored := found && p.stored(known.File)
+	// Only a deleted document or a new version needs to know: no open per known document and cycle.
+	oldStored := found && (known.Deleted || it.FileTag != known.FileTag) && p.stored(known.File)
 	if !found || known.Deleted && !oldStored || it.FileTag != known.FileTag {
 		if file, size, err = p.download(ctx, src, c.ID); err != nil {
 			return err
@@ -185,7 +186,7 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 			d = Document{ID: id, User: user, Source: src.Name(), UpstreamID: it.ID, AddedAt: it.Created}
 		}
 		if file != "" && file != d.File { // new, restored after its file was freed, or a new version
-			old, err := storedSpine(ctx, tx, d.File)
+			old, err := tx.Spine(ctx, d.File)
 			if err != nil {
 				return err
 			}
@@ -201,6 +202,10 @@ func (p *Poller) reconcile(ctx context.Context, user reading.UserID, src Source,
 					}
 				}
 				release, d.File, d.FileSize = d.File, file, size
+			}
+		} else if file != "" { // restored with the same bytes: a legacy version gets its spine
+			if err := tx.PutSpine(ctx, sp); err != nil {
+				return err
 			}
 		}
 		d.FileTag = it.FileTag
@@ -232,7 +237,7 @@ func moveState(ctx context.Context, tx PollerStore, d Document, sp reading.Spine
 	if err != nil {
 		return err
 	}
-	from, err := storedSpine(ctx, tx, s.Position().File())
+	from, err := tx.Spine(ctx, s.Position().File())
 	if err != nil {
 		return err
 	}
@@ -248,15 +253,6 @@ func (p *Poller) spine(ctx context.Context, v reading.FileVersion) reading.Spine
 		return reading.Spine{File: v}
 	}
 	return sp
-}
-
-// storedSpine returns the stored spine of v, or an unknown one.
-func storedSpine(ctx context.Context, tx Spines, v reading.FileVersion) (reading.Spine, error) {
-	sp, found, err := tx.Spine(ctx, v)
-	if err != nil || !found {
-		return reading.Spine{File: v}, err
-	}
-	return sp, nil
 }
 
 // stored tells whether the file of version v is still there.
@@ -378,7 +374,7 @@ func inbound(ctx context.Context, tx PollerStore, user reading.UserID, d Documen
 	if err != nil {
 		return err
 	}
-	sp, err := storedSpine(ctx, tx, d.File)
+	sp, err := tx.Spine(ctx, d.File)
 	if err != nil {
 		return err
 	}
@@ -441,7 +437,7 @@ func (p *Poller) push(ctx context.Context, user reading.UserID, src Source, e Ou
 		}
 		// The position may name another version than d.File (one applied as is): its
 		// percentage comes from its own version's spine.
-		sp, err := storedSpine(ctx, tx, s.Position().File())
+		sp, err := tx.Spine(ctx, s.Position().File())
 		if err != nil {
 			return err
 		}

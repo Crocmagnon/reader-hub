@@ -279,11 +279,11 @@ func TestPoller_SpineRecordedAtDownload(t *testing.T) {
 	src.set("1", bookmark{file: "a:100|b:300", progress: 62})
 	cycle(t, p, src)
 	d := docOf(t, store, "alice", docID("1"))
-	sp, found, err := store.Spine(t.Context(), d.File)
+	sp, err := store.Spine(t.Context(), d.File)
 	must(t, err)
 	want := []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 300}}
-	if !found || sp.File != d.File || !slices.Equal(sp.Docs, want) {
-		t.Fatalf("%v %+v", found, sp)
+	if sp.File != d.File || !slices.Equal(sp.Docs, want) {
+		t.Fatalf("%+v", sp)
 	}
 	pos := stateOf(t, store, "alice", docID("1")).Position()
 	if pos.Spine() != 1 || math.Abs(pos.Fraction()-(0.62*400-100)/300) > 1e-9 || !pos.Approximate() || pos.File() != d.File {
@@ -304,7 +304,7 @@ func TestPoller_UnreadableSpineIsUnknown(t *testing.T) {
 	src.set("1", bookmark{file: "a:100|b:300", progress: 62})
 	cycle(t, p, src)
 	d := docOf(t, store, "alice", docID("1"))
-	if _, found, _ := store.Spine(t.Context(), d.File); found {
+	if sp, _ := store.Spine(t.Context(), d.File); len(sp.Docs) > 0 {
 		t.Fatal("unknown spine stored")
 	}
 	pos := stateOf(t, store, "alice", docID("1")).Position()
@@ -863,7 +863,7 @@ func TestPoller_UnknownOldSpineFallsBack(t *testing.T) {
 	src.set("1", bookmark{file: "a:100|x:50|b:100", fileTag: "t2"})
 	cycle(t, p, src)
 	d := docOf(t, store, "alice", docID("1"))
-	sp, _, err := store.Spine(t.Context(), d.File)
+	sp, err := store.Spine(t.Context(), d.File)
 	must(t, err)
 	if pos, want := stateOf(t, store, "alice", docID("1")).Position(), sp.At(0.4); pos != want || !pos.Approximate() {
 		t.Fatalf("%+v, want %+v", pos, want)
@@ -890,5 +890,25 @@ func TestPoller_PushUsesSpineOfPositionFile(t *testing.T) {
 	cycle(t, p, src)
 	if len(src.pushes) != 1 || src.pushes[0].target != encode(false, 62) {
 		t.Fatalf("%+v", src.pushes)
+	}
+}
+
+// A legacy document (no stored spine) restored with the same bytes keeps the
+// spine computed at its new download.
+func TestPoller_RestoredSameBytesStoresSpine(t *testing.T) {
+	store, _, src, p := listerFixture()
+	src.set("1", bookmark{file: "a:100|b:300"})
+	cycle(t, p, src)
+	v := docOf(t, store, "alice", docID("1")).File
+	delete(store.data.spines, v)
+	src.remove("1")
+	cycle(t, p, src)
+	src.set("1", bookmark{file: "a:100|b:300"})
+	cycle(t, p, src)
+	if d := docOf(t, store, "alice", docID("1")); d.Deleted || d.File != v {
+		t.Fatalf("%+v", d)
+	}
+	if sp, err := store.Spine(t.Context(), v); err != nil || len(sp.Docs) != 2 {
+		t.Fatalf("%+v, %v", sp, err)
 	}
 }

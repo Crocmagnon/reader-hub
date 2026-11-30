@@ -428,10 +428,8 @@ func (f fakeFiles) Spine(v reading.FileVersion) (reading.Spine, error) {
 	return sp, nil
 }
 
-func (f *fakeStore) Spine(_ context.Context, v reading.FileVersion) (reading.Spine, bool, error) {
-	sp, ok := f.data.spines[v]
-	sp.Docs = slices.Clone(sp.Docs)
-	return sp, ok, nil
+func (f *fakeStore) Spine(_ context.Context, v reading.FileVersion) (reading.Spine, error) {
+	return reading.Spine{File: v, Docs: slices.Clone(f.data.spines[v].Docs)}, nil
 }
 
 func (f *fakeStore) PutSpine(_ context.Context, sp reading.Spine) error {

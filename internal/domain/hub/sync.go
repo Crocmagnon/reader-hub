@@ -149,12 +149,12 @@ func applyUpdate(ctx context.Context, tx SyncStore, user reading.UserID, device 
 // translated moves pos into version to when the spines of both versions are
 // stored, and leaves it as is otherwise.
 func translated(ctx context.Context, tx Spines, pos reading.Position, to reading.FileVersion) (reading.Position, error) {
-	from, found, err := tx.Spine(ctx, pos.File())
-	if err != nil || !found {
+	from, err := tx.Spine(ctx, pos.File())
+	if err != nil || len(from.Docs) == 0 {
 		return pos, err
 	}
-	sp, found, err := tx.Spine(ctx, to)
-	if err != nil || !found {
+	sp, err := tx.Spine(ctx, to)
+	if err != nil || len(sp.Docs) == 0 {
 		return pos, err
 	}
 	return reading.Translate(pos, from, sp), nil

@@ -293,21 +293,21 @@ func (s *Store) FileInUse(ctx context.Context, v reading.FileVersion) (bool, err
 	return used, err
 }
 
-func (s *Store) Spine(ctx context.Context, v reading.FileVersion) (reading.Spine, bool, error) {
+func (s *Store) Spine(ctx context.Context, v reading.FileVersion) (reading.Spine, error) {
 	rows, err := s.q.QueryContext(ctx, `SELECT hash, text_len FROM spines WHERE version = ? ORDER BY idx`, v)
 	if err != nil {
-		return reading.Spine{}, false, err
+		return reading.Spine{}, err
 	}
 	defer func() { _ = rows.Close() }()
 	sp := reading.Spine{File: v}
 	for rows.Next() {
 		var d reading.SpineDoc
 		if err := rows.Scan(&d.Hash, &d.TextLen); err != nil {
-			return reading.Spine{}, false, err
+			return reading.Spine{}, err
 		}
 		sp.Docs = append(sp.Docs, d)
 	}
-	return sp, len(sp.Docs) > 0, rows.Err()
+	return sp, rows.Err()
 }
 
 // PutSpine stores sp in one transaction; a version already stored is kept as is.

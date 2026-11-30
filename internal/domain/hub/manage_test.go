@@ -174,7 +174,8 @@ func TestManage_ForeignIDs(t *testing.T) {
 
 func libEqual(x, y Library) bool {
 	return x.ID == y.ID && x.Name == y.Name && slices.Equal(x.Sources, y.Sources) &&
-		slices.Equal(x.Labels, y.Labels) && x.Status == y.Status && slices.Equal(x.Sort, y.Sort) && x.Max == y.Max
+		slices.Equal(x.Labels, y.Labels) && x.Status == y.Status && slices.Equal(x.Sort, y.Sort) && x.Max == y.Max &&
+		slices.Equal(x.ExcludedLabels, y.ExcludedLabels)
 }
 
 func libIDs(t *testing.T, store *fakeStore) []LibraryID {
