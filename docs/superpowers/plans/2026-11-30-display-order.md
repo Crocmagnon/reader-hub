@@ -50,7 +50,7 @@
   - `directories_bar.rs` `display_order_follows_rank`: dirs `/lib/zola`, `/lib/Adam`, `/lib/Émile` with ranks zola 0, Émile 1, Adam 2 → `zola`, `Émile`, `Adam`. The existing `display_order_folds_case_and_accents` passes `|_| None` and keeps its expectation.
   - `plato.rs` `virtual_dirs_keep_manifest_order` (pins the protocol contract; passes on current code): groups `[("g", "Auteurs")]`, libraries `[("z","Zeta",""), ("g:B","B","g"), ("a","Alpha",""), ("g:A","A","g")]` → `dir_paths == ["Zeta", "Auteurs/B", "Alpha", "Auteurs/A"]`.
   - `plato.rs` `virtual_dirs_lone_collection_keeps_its_name`: groups `[("v", "Veille")]`, libraries `[("v:go","go","v"), ("veille","Veille","")]` (group first) → `dir_paths == ["Veille (2)/go", "Veille"]`. The existing `virtual_dirs_names_are_safe_and_unique` keeps its expectations.
-- [ ] **Step 2:** `cargo test -p plato-core dir_rank display_order` → FAIL (compile errors on the new signatures count).
+- [ ] **Step 2:** `cargo test -p plato-core -- dir_rank display_order virtual_dirs` → FAIL (compile errors on the new signatures count).
 - [ ] **Step 3:** Implement the interfaces above.
 - [ ] **Step 4:** `cargo test -p plato-core` → PASS; the crate builds (`cargo build -p plato-core`).
 - [ ] **Step 5:** Commit `feat(home): directories follow the server's order with virtual directories`; draft PR on `Crocmagnon/reader-kobo`.
@@ -84,15 +84,15 @@
   - `TestArrange_TiesPutCollectionsFirst`: groups `g0(0)`, `g1(1)`; libs `x(0)`, `y(1)`, `z(0, g0)` → items `x`, `g0{z}`, `y`, `g1`; the arguments' positions are unchanged after the call.
   - `group_test.go` `TestExpand_HandMadeBeforeGenerated`: a repeating group `g` by label (documents labelled `go`, `rust`) holding hand-made `notes`, plus a lone `a` positioned after `g` → `g`'s hand-made then generated, then `a`: IDs `notes, g:go, g:rust, a`. Existing Expand tests that assumed "hand-made collections first, then all generated ones" get their expected order updated, nothing else.
   - `manage_test.go` (order observed through `svc.Libraries` IDs, groups given at least one collection):
-    - `TestManage_NewItemsGoLast`: create lib `A`, group `G` with lib `C` in it, lib `B`, then lib `D` in `G` → `A, C, D, B`.
+    - `TestManage_NewItemsGoLast`: create lib `A`, group `G` with lib `C` in it, lib `B`, then lib `D` in `G` → `A, C, D, B`. Every position stored in the fake store is below its number of siblings (top level < 3, in `G` < 2): it fails if a write path skips `arrange` and `last` (`MaxInt`) reaches the store.
     - `TestManage_UpdateKeepsPlace`: from `A, G{C}, B`, `UpdateLibrary` of `A` (renamed, `Position` 0 as from a form) and `UpdateGroup` of `G` (renamed) → order unchanged.
     - `TestManage_RegroupGoesLast`: `A, G{C, D}, H{E}, B`: `UpdateLibrary(C with Group H)` → `A, G{D}, H{E, C}, B`; then `UpdateLibrary(E with Group "")` → `A, G{D}, H{C}, B, E`.
     - `TestManage_DeleteGroupFreesCollectionsLast`: `A, G{C, D}, H{E}` → `DeleteGroup(G)` → `A, H{E}, C, D`.
-    - `TestManage_LegacyOrderSurvivesFirstWrite`: fake store holding groups `g0(0)`, `g1(1)` and libs `x(0)`, `y(1)`, `z(0, g0)`, `w(0, g1)` written directly; `svc.Libraries` IDs = `x, z, y, w`; after `UpdateLibrary(y renamed)` the IDs are the same and the stored positions are `x 0, g0 1, y 2, g1 3`, `z 0`, `w 0`.
+    - `TestManage_LegacyOrderSurvivesFirstWrite`: fake store holding data as production has it (groups numbered 0..m, every collection numbered 0..n together, grouped ones included): groups `g0(0)`, `g1(1)`, libs `x(0)`, `z(1, g0)`, `y(2)`, `w(3, g1)`, written directly. Top level reads `x(0), g0(0), g1(1), y(2)`, so `svc.Libraries` IDs = `x, z, w, y`; after `UpdateLibrary(y renamed)` the IDs are the same and the stored positions are `x 0, g0 1, g1 2, y 3`, `z 0`, `w 0`.
   - `store_test.go` `TestStore_PositionsRoundTrip`: `PutLibraries` `[p(5), q(2), r(2)]` → read `q, r, p` with those positions; `PutGroups` `[g(1), h(0)]` → `h, g`; all-zero positions read back in slice order.
 - [ ] **Step 2:** `mise run test` → FAIL.
 - [ ] **Step 3:** Implement the interfaces above.
-- [ ] **Step 4:** `mise run lint && mise run test` → PASS (existing web tests that read the home page order may need their expectations moved to the display order, nothing else).
+- [ ] **Step 4:** `mise run lint && mise run test` → PASS Existing tests that break only because of the new order or of `Position` may have their expectations updated, and nothing else: web tests reading the home page order, and store tests that insert rows at `position` > 0 then `reflect.DeepEqual` them, at least `TestStore_MigratesV6` (collections at 0 and 1, groups at 0, 1, 2: add `Position` to the expected values); check `TestStore_MigratesV1` and `TestStore_MigratesV5` too.
 - [ ] **Step 5:** Commit `feat(hub): display order of groups and collections, stored in position`; draft PR.
 
 ### Task 3 (reader-hub): Moving items, and the order tree
@@ -136,7 +136,8 @@
   - `CLAUDE.md` « Design »: append the spec `docs/superpowers/specs/2026-11-30-display-order-design.md` (display order spec) and this plan `docs/superpowers/plans/2026-11-30-display-order.md` (plan of the display order).
 
 - [ ] **Step 1: Write the failing tests** (`pages_test.go`)
-  - `TestWeb_OrderPage`: alice has lone `A`, group `G` (repeating by label, documents labelled `go`) with hand-made `notes`, lone `B` → `GET /web/order` 200; `wantOrder` `A`, `G`, `notes`, `go`, `B`; no `up-libraries-A` and no `down-libraries-B` button, `up-groups-G` and `down-groups-G` present; the `go` row has `class="generated"` and no form; the page references `htmxURL`. `GET /web/` contains `href="/web/order"`.
+  - `TestWeb_OrderPage` (positions explicit, as `h.putLibraries`/`h.putGroups` write the store directly: `A` 0, `G` 1, `B` 2, `notes` 0): alice has lone `A`, group `G` (repeating by label, documents labelled `go`) with hand-made `notes`, lone `B` → `GET /web/order` 200; `wantOrder` `A`, `G`, `notes`, `go`, `B`; no `up-libraries-A` and no `down-libraries-B` button, `up-groups-G` and `down-groups-G` present; the `go` row has `class="generated"` and no form; the page references `htmxURL`. `GET /web/` contains `href="/web/order"`.
+  - `TestWeb_RoutesWithoutSession` gains `GET /web/order` (303 to `/web/login`, HEAD too) and `POST /web/libraries/l1/move`, `POST /web/groups/g1/move` (401).
   - `TestWeb_MoveWithoutJS`: `POST /web/groups/G/move` `dir=up` → 303, `Location: /web/order`; `h.libraries("alice")` and `h.groups("alice")` positions now put `G` first.
   - `TestWeb_MoveWithHtmx`: same POST with header `HX-Request: true` → 200, body starts with `<ol id="order"` and has no `<html`.
   - `TestWeb_MoveErrors`: `dir=sideways` → 400; `POST /web/libraries/G%3Ago/move` → 404; bob's collection → 404; a cross-site POST (`Sec-Fetch-Site: cross-site`) → 403; with `HX-Request: true`, an unknown collection → 200, body starts with `<ol id="order"`, no `<html`.
