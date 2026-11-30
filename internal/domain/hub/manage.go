@@ -441,6 +441,110 @@ func (s *ManageService) changedGroups(ctx context.Context, tx ManageStore, user 
 	return groups, libs, ValidateLibraries(libs, groups, s.sources[user])
 }
 
+// Direction is where Move shifts an item: towards the first place, or the last.
+type Direction int
+
+const (
+	Up   Direction = -1
+	Down Direction = 1
+)
+
+// MoveLibrary swaps the collection with its sibling in direction d: in its
+// group, or at the top level among collections without a group and groups.
+// At the edge nothing changes.
+func (s *ManageService) MoveLibrary(ctx context.Context, user reading.UserID, id LibraryID, d Direction) error {
+	return s.move(ctx, user, d, func(groups []Group, libs []Library) (*int, []*int, error) {
+		i, err := libraryIndex(libs, user, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		inGroup := hasGroup(groups, libs[i].Group)
+		var siblings []*int
+		for j := range libs {
+			if inGroup && libs[j].Group == libs[i].Group || !inGroup && !hasGroup(groups, libs[j].Group) {
+				siblings = append(siblings, &libs[j].Position)
+			}
+		}
+		if !inGroup {
+			for j := range groups {
+				siblings = append(siblings, &groups[j].Position)
+			}
+		}
+		return &libs[i].Position, siblings, nil
+	})
+}
+
+// MoveGroup swaps the group with its top-level sibling in direction d.
+// At the edge nothing changes.
+func (s *ManageService) MoveGroup(ctx context.Context, user reading.UserID, id GroupID, d Direction) error {
+	return s.move(ctx, user, d, func(groups []Group, libs []Library) (*int, []*int, error) {
+		i, err := groupIndex(groups, user, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		var siblings []*int
+		for j := range groups {
+			siblings = append(siblings, &groups[j].Position)
+		}
+		for j := range libs {
+			if !hasGroup(groups, libs[j].Group) {
+				siblings = append(siblings, &libs[j].Position)
+			}
+		}
+		return &groups[i].Position, siblings, nil
+	})
+}
+
+func hasGroup(groups []Group, id GroupID) bool {
+	return slices.ContainsFunc(groups, func(g Group) bool { return g.ID == id })
+}
+
+// move arranges the user's groups and collections, then swaps the position of
+// the item pick returns with its sibling's at position+d, if any. It does not
+// validate: a stored state that is invalid can still be reordered.
+func (s *ManageService) move(ctx context.Context, user reading.UserID, d Direction, pick func([]Group, []Library) (*int, []*int, error)) error {
+	return s.tx(ctx, func(tx ManageStore) error {
+		groups, err := tx.Groups(ctx, user)
+		if err != nil {
+			return err
+		}
+		libs, err := tx.Libraries(ctx, user)
+		if err != nil {
+			return err
+		}
+		arrange(groups, libs) // reorders the slices: pick after it
+		self, siblings, err := pick(groups, libs)
+		if err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(siblings, func(p *int) bool { return *p == *self+int(d) }); i >= 0 {
+			*siblings[i], *self = *self, *siblings[i]
+		}
+		return write(ctx, tx, user, groups, libs)
+	})
+}
+
+// Order returns the user's top-level items in display order.
+func (s *ManageService) Order(ctx context.Context, user reading.UserID) (items []OrderItem, err error) {
+	err = s.tx(ctx, func(tx ManageStore) error {
+		groups, err := tx.Groups(ctx, user)
+		if err != nil {
+			return err
+		}
+		libs, err := tx.Libraries(ctx, user)
+		if err != nil {
+			return err
+		}
+		docs, states, err := liveDocuments(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		items = displayTree(libs, groups, docs, states)
+		return nil
+	})
+	return items, err
+}
+
 func groupIndex(groups []Group, user reading.UserID, id GroupID) (int, error) {
 	i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == id })
 	if i < 0 {
