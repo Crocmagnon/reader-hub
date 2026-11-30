@@ -64,6 +64,8 @@ type bookmark struct {
 	notLoaded bool
 	file      string // content of its file; "epub <id>" if empty
 	fileTag   string
+	series    string
+	index     float64
 }
 
 type push struct {
@@ -127,7 +129,8 @@ func (s *fakeSource) Item(_ context.Context, id string) (Item, error) {
 	if !ok {
 		return Item{}, ErrNotFound
 	}
-	return Item{ID: id, Title: "T " + id, Readable: !b.notLoaded, Raw: encode(b.archived, b.progress), FileTag: b.fileTag}, nil
+	return Item{ID: id, Title: "T " + id, Readable: !b.notLoaded, Raw: encode(b.archived, b.progress), FileTag: b.fileTag,
+		Series: b.series, SeriesIndex: b.index}, nil
 }
 
 func (s *fakeSource) File(_ context.Context, id string) (io.ReadCloser, error) {
@@ -1008,5 +1011,20 @@ func TestPoller_RecordsPollStatus(t *testing.T) {
 	cycle(t, p, src)
 	if st := pollStatus(t, store); !st.LastSuccess.Equal(clock) || !st.ErrorSince.IsZero() || st.Error != "" {
 		t.Fatalf("after a new success: %+v", st)
+	}
+}
+
+func TestPoller_SeriesChangeRewritesDocument(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{})
+	cycle(t, p, src)
+	if d := docOf(t, store, "alice", docID("1")); d.Series != "" || d.SeriesIndex != 0 {
+		t.Fatalf("%+v", d)
+	}
+	src.set("1", bookmark{series: "Lupin", index: 2.5})
+	cycle(t, p, src)
+	d := docOf(t, store, "alice", docID("1"))
+	if d.Series != "Lupin" || d.SeriesIndex != 2.5 || src.downloads != 1 {
+		t.Fatalf("%+v, %d downloads", d, src.downloads)
 	}
 }

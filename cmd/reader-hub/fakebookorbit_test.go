@@ -33,16 +33,18 @@ type fakeBookOrbit struct {
 }
 
 type fakeBook struct {
-	id       int64
-	title    string
-	authors  []string
-	tags     []string
-	language string
-	addedAt  time.Time
-	status   string // present | missing
-	files    []fakeBookFile
-	progress float32 // the primary file's percentage, 0–100
-	hasProg  bool
+	id          int64
+	title       string
+	authors     []string
+	tags        []string
+	language    string
+	series      string  // "" when none
+	seriesIndex float64 // 0 when none
+	addedAt     time.Time
+	status      string // present | missing
+	files       []fakeBookFile
+	progress    float32 // the primary file's percentage, 0–100
+	hasProg     bool
 
 	readStatus string // "" when none
 	manual     bool
@@ -119,6 +121,11 @@ func (f *fakeBookOrbit) setStatus(id int64, status string) {
 // read is reading in BookOrbit's own reader, up to pct.
 func (f *fakeBookOrbit) read(id int64, pct float32) {
 	f.change(id, func(b *fakeBook) { b.setProgress(pct) })
+}
+
+// setSeries is the series set by hand in BookOrbit's web UI.
+func (f *fakeBookOrbit) setSeries(id int64, name string, index float64) {
+	f.change(id, func(b *fakeBook) { b.series, b.seriesIndex = name, index })
 }
 
 // remove deletes books, as BookOrbit's delete (or a merge, for its source book).
@@ -215,6 +222,13 @@ func (b *fakeBook) card() map[string]any {
 	c := map[string]any{
 		"id": b.id, "status": b.status, "title": b.title, "authors": b.authors, "language": b.language,
 		"tags": b.tags, "addedAt": b.addedAt, "files": files, "readingProgress": nil, "readStatus": nil,
+	}
+	c["seriesName"], c["seriesIndex"] = nil, nil
+	if b.series != "" {
+		c["seriesName"] = b.series
+	}
+	if b.seriesIndex != 0 {
+		c["seriesIndex"] = strconv.FormatFloat(b.seriesIndex, 'f', -1, 64) // a string, as BookOrbit serves it
 	}
 	if b.hasProg {
 		c["readingProgress"] = float64(b.progress) // float32 read back as a float64, as PostgreSQL's real

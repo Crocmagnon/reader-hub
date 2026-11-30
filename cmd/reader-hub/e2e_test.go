@@ -1396,3 +1396,40 @@ func TestE2E_BookDeleted(t *testing.T) {
 		e.wantLive(bookID(i), i > ids[14])
 	}
 }
+
+// seriesLibrary creates a BookOrbit collection sorted by series and returns its ID.
+func (e *env) seriesLibrary() string {
+	e.t.Helper()
+	id, err := e.app.manage.CreateLibrary(e.t.Context(), e2eUser, hub.Library{
+		Name: "Par série", Sources: []string{"bookorbit"}, Sort: []hub.SortKey{{Field: hub.SortSeries}},
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return string(id)
+}
+
+func TestE2E_BookSeriesSort(t *testing.T) {
+	e := newEnv(t)
+	two := e.bo.add("Two", nil, epubFile(testEPUB("a")))
+	one := e.bo.add("One", nil, epubFile(testEPUB("b")))
+	none := e.bo.add("None", nil, epubFile(testEPUB("c")))
+	e.bo.setSeries(two, "Arsène Lupin", 2)
+	e.bo.setSeries(one, "Arsène Lupin", 1)
+	lib := e.seriesLibrary()
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), lib, bookID(one), bookID(two), bookID(none))
+}
+
+func TestE2E_BookGainsSeries(t *testing.T) {
+	e := newEnv(t)
+	a := e.bo.add("A", nil, epubFile(testEPUB("a")))
+	b := e.bo.add("B", nil, epubFile(testEPUB("b")))
+	e.bo.setSeries(b, "Saga", 1)
+	lib := e.seriesLibrary()
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), lib, bookID(b), bookID(a))
+	e.bo.setSeries(a, "Saga", 0.5)
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), lib, bookID(a), bookID(b))
+}
