@@ -160,14 +160,11 @@ func translated(ctx context.Context, tx Spines, pos reading.Position, to reading
 	return reading.Translate(pos, from, sp), nil
 }
 
-func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Manifest, error) {
-	libs, err := tx.Libraries(ctx, user)
-	if err != nil {
-		return Manifest{}, err
-	}
+// liveDocuments returns the user's documents still in their source, and their states.
+func liveDocuments(ctx context.Context, tx SyncStore, user reading.UserID) ([]Document, map[reading.DocumentID]reading.State, error) {
 	all, err := tx.Documents(ctx, user)
 	if err != nil {
-		return Manifest{}, err
+		return nil, nil, err
 	}
 	var docs []Document
 	states := map[reading.DocumentID]reading.State{}
@@ -177,10 +174,22 @@ func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Mani
 		}
 		st, err := tx.State(ctx, user, d.ID)
 		if err != nil {
-			return Manifest{}, fmt.Errorf("state of %s: %w", d.ID, err)
+			return nil, nil, fmt.Errorf("state of %s: %w", d.ID, err)
 		}
 		docs = append(docs, d)
 		states[d.ID] = st
+	}
+	return docs, states, nil
+}
+
+func buildManifest(ctx context.Context, tx SyncStore, user reading.UserID) (Manifest, error) {
+	libs, err := tx.Libraries(ctx, user)
+	if err != nil {
+		return Manifest{}, err
+	}
+	docs, states, err := liveDocuments(ctx, tx, user)
+	if err != nil {
+		return Manifest{}, err
 	}
 	ranks := map[reading.DocumentID]map[LibraryID]int{}
 	for _, lib := range libs {

@@ -56,12 +56,12 @@
 <tr>
 <td>{{.Name}}</td>
 <td>{{range $i, $s := .Sources}}{{if $i}}, {{end}}{{$s}}{{end}}</td>
-<td>{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}{{with .ExcludedLabels}} sauf {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}{{end}}</td>
-<td>{{if .Status}}Pas encore lues{{else}}Toutes{{end}}</td>
-<td>{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}</td>
+<td>{{template "labels" .}}</td>
+<td>{{template "status" .}}</td>
+<td>{{template "sort" .}}</td>
 <td>{{if .Max}}{{.Max}}{{else}}sans limite{{end}}</td>
 <td>{{.Count}} document{{if gt .Count 1}}s{{end}}</td>
-<td><a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a></td>
+<td><a href="/web/libraries/{{.ID}}/preview">Aperçu</a> <a href="/web/libraries/{{.ID}}">Modifier</a> <a href="/web/libraries/{{.ID}}/delete">Supprimer</a></td>
 </tr>
 {{end}}
 </tbody>

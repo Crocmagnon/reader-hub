@@ -386,3 +386,116 @@ p.error {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Collection preview: the filters as a definition list, then the documents in rank order. */
+.summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.375rem 1.5rem;
+  max-width: 38rem;
+  margin: 0 0 1.5rem;
+}
+
+.summary > div {
+  display: contents;
+}
+
+.summary dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.85; /* the baseline of the 16px value next to it */
+}
+
+.summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions a + a {
+  margin-left: 1.25rem;
+}
+
+.preview {
+  max-width: 46rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: rank;
+  border-top: 1px solid var(--ink);
+}
+
+.preview > li {
+  counter-increment: rank;
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  column-gap: 0.5rem;
+  padding: 0.875rem 0;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.preview > li::before {
+  content: counter(rank);
+  grid-row: 1 / span 4;
+  color: var(--muted);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: right;
+  padding-right: 0.5rem;
+}
+
+.preview > li > * {
+  grid-column: 2;
+}
+
+@media (min-width: 40rem) {
+  .preview > li {
+    grid-template-columns: 2.75rem 1fr;
+  }
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.doc-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.doc-by {
+  font-style: italic;
+}
+
+.doc-meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.status-reading {
+  color: var(--accent);
+}
+
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.labels li {
+  padding: 0 0.5rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}

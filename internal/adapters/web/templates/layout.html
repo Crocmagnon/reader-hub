@@ -17,3 +17,7 @@
 </body>
 </html>
 {{end}}
+{{/* A collection's filters and sort, for the home page and its preview. */}}
+{{define "labels"}}{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{else}}toutes{{end}}{{with .ExcludedLabels}} sauf {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}{{end}}{{end}}
+{{define "status"}}{{if .Status}}Pas encore lues{{else}}Toutes{{end}}{{end}}
+{{define "sort"}}{{range $i, $k := .Sort}}{{if $i}}, {{end}}{{if eq $k.Field "title"}}Titre{{else}}Date d'ajout{{end}}{{if $k.Desc}} ↓{{else}} ↑{{end}}{{else}}—{{end}}{{end}}

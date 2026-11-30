@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -73,8 +74,8 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		panic(err) // cmd imports time/tzdata
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }}
-	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete"} {
+	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "percent": percent}
+	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
 	mux := http.NewServeMux()
@@ -88,6 +89,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 	mux.HandleFunc("POST /web/libraries/new", s.authed(s.handleLibraryForm)) // the form posts to its own URL
 	mux.HandleFunc("GET /web/libraries/{id}", s.authed(s.handleLibraryForm))
 	mux.HandleFunc("POST /web/libraries/{id}", s.authed(s.handleLibraryForm))
+	mux.HandleFunc("GET /web/libraries/{id}/preview", s.authed(s.handleLibraryPreview))
 	mux.HandleFunc("GET /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
 	mux.HandleFunc("POST /web/libraries/{id}/delete", s.authed(s.handleDeleteLibrary))
 	mux.HandleFunc("GET /web/login", s.handleLogin)
@@ -144,6 +146,11 @@ func (s *server) date(t time.Time, unknown string) string {
 		return unknown
 	}
 	return t.In(s.paris).Format("02/01/2006 15:04")
+}
+
+// percent formats a fraction from 0 to 1, rounded down: 0.996 is not done yet.
+func percent(f float64) string {
+	return strconv.Itoa(int(f*100)) + "\u202f%"
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {

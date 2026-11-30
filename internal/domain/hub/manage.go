@@ -275,3 +275,52 @@ func libraryIndex(libs []Library, user reading.UserID, id LibraryID) (int, error
 	}
 	return i, nil
 }
+
+// PreviewDoc is a document of a library preview.
+type PreviewDoc struct {
+	Doc   Document
+	State reading.State
+	// Progress is how far a document being read is, from 0 to 1; HasProgress
+	// is false when its file's spine is unknown.
+	Progress    float64
+	HasProgress bool
+}
+
+// LibraryPreview is what the devices get of a library: its members, in rank order.
+type LibraryPreview struct {
+	Documents []PreviewDoc
+	Matching  int // the documents that pass the filters, before the maximum
+}
+
+// Preview returns lib's members, computed as for the manifest.
+func (s *ManageService) Preview(ctx context.Context, user reading.UserID, lib Library) (LibraryPreview, error) {
+	var p LibraryPreview
+	err := s.tx(ctx, func(tx ManageStore) error {
+		docs, states, err := liveDocuments(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		unlimited := lib
+		unlimited.Max = 0
+		p.Matching = len(Members(unlimited, docs, states))
+		byID := map[reading.DocumentID]Document{}
+		for _, d := range docs {
+			byID[d.ID] = d
+		}
+		for _, id := range Members(lib, docs, states) {
+			pd := PreviewDoc{Doc: byID[id], State: states[id]}
+			if pos := pd.State.Position(); pd.State.Status() == reading.Reading {
+				sp, err := tx.Spine(ctx, pos.File())
+				if err != nil {
+					return err
+				}
+				if len(sp.Docs) > 0 {
+					pd.Progress, pd.HasProgress = sp.Percent(pos), true
+				}
+			}
+			p.Documents = append(p.Documents, pd)
+		}
+		return nil
+	})
+	return p, err
+}
