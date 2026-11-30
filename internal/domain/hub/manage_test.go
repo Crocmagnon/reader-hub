@@ -2,6 +2,7 @@ package hub
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"testing"
@@ -303,5 +304,92 @@ func TestManage_CheckLibrary(t *testing.T) {
 	}
 	if after, _ := store.Libraries(ctx, "a"); !slices.EqualFunc(before, after, libEqual) {
 		t.Errorf("CheckLibrary wrote: %v", after)
+	}
+}
+
+func TestManage_GroupLifecycle(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	id, err := svc.CreateGroup(ctx, "a", Group{Name: "Veille"})
+	must(t, err)
+	if !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(string(id)) {
+		t.Fatalf("new ID %q", id)
+	}
+	if gs, err := svc.Groups(ctx, "a"); err != nil || len(gs) != 1 || gs[0].ID != id || gs[0].Name != "Veille" {
+		t.Fatalf("Groups = %+v, %v", gs, err)
+	}
+	if g, err := svc.Group(ctx, "a", id); err != nil || g.Name != "Veille" {
+		t.Fatalf("Group = %+v, %v", g, err)
+	}
+
+	must(t, svc.UpdateGroup(ctx, "a", Group{ID: id, Name: "Lectures"}))
+	if g, _ := svc.Group(ctx, "a", id); g.Name != "Lectures" {
+		t.Fatalf("after update: %+v", g)
+	}
+
+	var ge *GroupError
+	if err := svc.UpdateGroup(ctx, "a", Group{ID: id}); !errors.As(err, &ge) || ge.Field != "name" {
+		t.Fatalf("invalid update: %v", err)
+	}
+	if _, err := svc.CreateGroup(ctx, "a", Group{Name: "Bad", Repeat: &Repeat{By: "colour"}}); !errors.As(err, &ge) || ge.Field != "repeat" {
+		t.Fatalf("invalid create: %v", err)
+	}
+	if gs, _ := svc.Groups(ctx, "a"); len(gs) != 1 || gs[0].Name != "Lectures" {
+		t.Fatalf("invalid group written: %+v", gs)
+	}
+
+	lib, err := svc.CreateLibrary(ctx, "a", Library{Name: "Go", Group: id, Sources: []string{"src"}})
+	must(t, err)
+
+	for name, err := range map[string]error{
+		"Group":       func() error { _, err := svc.Group(ctx, "b", id); return err }(),
+		"UpdateGroup": svc.UpdateGroup(ctx, "b", Group{ID: id, Name: "Mine"}),
+		"DeleteGroup": svc.DeleteGroup(ctx, "b", id),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s of another user's group: %v", name, err)
+		}
+	}
+
+	must(t, svc.DeleteGroup(ctx, "a", id))
+	if gs, _ := svc.Groups(ctx, "a"); len(gs) != 0 {
+		t.Fatalf("after delete: %+v", gs)
+	}
+	if l, err := svc.Library(ctx, "a", lib); err != nil || l.Group != "" {
+		t.Fatalf("collection after delete: %+v, %v", l, err)
+	}
+}
+
+func TestManage_LibraryInUnknownGroup(t *testing.T) {
+	svc := newManage(newFakeStore(), abLogins)
+	var le *LibraryError
+	_, err := svc.CreateLibrary(t.Context(), "a", Library{Name: "Go", Group: "nope", Sources: []string{"src"}})
+	if !errors.As(err, &le) || le.Field != "group" {
+		t.Fatalf("CreateLibrary = %v", err)
+	}
+}
+
+func TestManage_LibraryCountsGenerated(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	for i, labels := range [][]string{{"go"}, {"go", "rust"}, nil} {
+		d := doc(reading.DocumentID(fmt.Sprint("d", i)), "Doc", i, labels...)
+		d.User = "a"
+		addDoc(t, store, d)
+	}
+	_, err := svc.CreateGroup(ctx, "a", Group{Name: "Par étiquette",
+		Repeat: &Repeat{By: RepeatLabel, Template: Library{Sources: []string{"src"}}}})
+	must(t, err)
+
+	infos, err := svc.Libraries(ctx, "a")
+	must(t, err)
+	got := map[string]int{}
+	for _, info := range infos {
+		got[info.Name] = info.Count
+	}
+	if len(infos) != 2 || got["go"] != 2 || got["rust"] != 1 {
+		t.Fatalf("Libraries = %+v", infos)
 	}
 }
