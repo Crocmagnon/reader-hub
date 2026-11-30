@@ -128,7 +128,11 @@ type Repeat struct {
 2. Collect the distinct values of the repeat key among them: every label of each document (a
    document with three labels is in three collections), every author, its series. Documents without
    any value (no series, no author) are in no generated collection. An **excluded label never
-   becomes a collection**.
+   becomes a collection**. **When the template filters on the repeat key itself, only the listed
+   values are generated** (Gabriel, 30/11, option A): a group "by label" filtered on
+   `go, securite, reseau` generates exactly those three, never "ingenierie" carried by an article
+   also labelled `go`. Same for "by author" with an authors filter and "by series" with a series
+   filter. Without such a filter, every value found is generated.
 3. For each value: a collection with `ID = <group id>:<value as written>`, `Name = <value>`,
    `Group = <group id>`, the template's filter plus "has this value", the template's sort and
    maximum. Members are computed by the existing `Members` function.
@@ -175,8 +179,11 @@ the new fields and keep showing every collection flat (no regression, just a lon
   "Adam"); accents: compare with a simple fold (lowercase) — builder's call if Plato already has a
   collation helper.
 - `info_from_manifest_document` fills Plato's `series` and `number` from the document.
-- A group or collection name equal to a lone collection's name: the device suffixes " (2)" — builder's
-  call, must not crash.
+- A group or collection name equal to a lone collection's name, or a hand-made collection named like
+  a generated one in the same group: the device suffixes " (2)" — must not crash.
+- A group with no collection to show (a plain group still empty, or a repeating group whose generated
+  collections are all empty) is not sent in `groups` (my call, approved by Gabriel: "empty = hidden",
+  no empty directory in the bar).
 
 ### Web UI
 
@@ -190,7 +197,8 @@ the new fields and keep showing every collection flat (no regression, just a lon
 - Collection form: "Groupe" (select: none + the user's groups), "Auteurs", "Séries" (comma-separated,
   like labels), sort keys gain "Auteur" and "Série".
 - Validation (domain `ValidateLibraries` / a `ValidateGroups`): group IDs unique and not `new`, a
-  collection's group exists, the repeat key valid.
+  collection's group exists, the repeat key valid. Hand-made collection names stay unique across the
+  user's collections, groups or not (my call, approved by Gabriel).
 
 ### Testing
 
