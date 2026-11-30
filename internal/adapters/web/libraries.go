@@ -47,15 +47,21 @@ type sourceOption struct {
 	Checked, Stale bool // Stale: no longer configured
 }
 
+// filterForm holds the fields shared by the collection form and the group's template.
+type filterForm struct {
+	Labels, ExcludedLabels, Authors, Series, Status, Sort1, Sort2, Max string
+	Sort1Desc, Sort2Desc                                               bool
+	Sources                                                            []sourceOption
+	Errors                                                             map[string]string // by field
+}
+
 type libraryForm struct {
 	page
-	ID                                                      hub.LibraryID // empty for a new one
-	Name, Labels, ExcludedLabels, Status, Sort1, Sort2, Max string
-	Sort1Desc, Sort2Desc                                    bool
-	Sources                                                 []sourceOption
-	Errors                                                  map[string]string // by field
-	FormError                                               string
-	Other                                                   hub.LibraryID // the collection FormError is about
+	filterForm
+	ID        hub.LibraryID // empty for a new one
+	Name      string
+	FormError string
+	Other     hub.LibraryID // the collection FormError is about
 }
 
 // sourceOptions lists the configured sources, then the checked ones no longer configured.
@@ -72,10 +78,10 @@ func sourceOptions(configured, checked []string) []sourceOption {
 	return opts
 }
 
-func formFromLibrary(lib hub.Library, configured []string) libraryForm {
-	f := libraryForm{ID: lib.ID, Name: lib.Name, Labels: strings.Join(lib.Labels, ", "),
-		ExcludedLabels: strings.Join(lib.ExcludedLabels, ", "),
-		Status:         "any", Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
+func filtersFromLibrary(lib hub.Library, configured []string) filterForm {
+	f := filterForm{Labels: strings.Join(lib.Labels, ", "), ExcludedLabels: strings.Join(lib.ExcludedLabels, ", "),
+		Authors: strings.Join(lib.Authors, ", "), Series: strings.Join(lib.Series, ", "),
+		Status: "any", Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
 	if lib.Status == hub.NotRead {
 		f.Status = "not_read"
 	}
@@ -88,19 +94,20 @@ func formFromLibrary(lib hub.Library, configured []string) libraryForm {
 	return f
 }
 
-// parseLibraryForm reads the posted form into f and returns the library, or
-// false with f.Errors set for what the domain cannot be handed.
-func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub.Library, bool) {
+// parseFilters reads the posted filter fields and returns the library holding
+// them (without ID or name), or false with f.Errors set for what the domain
+// cannot be handed.
+func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm, bool) {
 	_ = r.ParseForm() // a malformed body leaves the fields empty: the domain rejects them
 	sources := r.PostForm["sources"]
-	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), Labels: r.PostFormValue("labels"),
-		ExcludedLabels: r.PostFormValue("excluded_labels"),
-		Status:         r.PostFormValue("status"), Max: strings.TrimSpace(r.PostFormValue("max")),
+	f := filterForm{Labels: r.PostFormValue("labels"), ExcludedLabels: r.PostFormValue("excluded_labels"),
+		Authors: r.PostFormValue("authors"), Series: r.PostFormValue("series"),
+		Status: r.PostFormValue("status"), Max: strings.TrimSpace(r.PostFormValue("max")),
 		Sort1: r.PostFormValue("sort1_field"), Sort1Desc: r.PostFormValue("sort1_desc") != "",
 		Sort2: r.PostFormValue("sort2_field"), Sort2Desc: r.PostFormValue("sort2_desc") != "",
 		Sources: sourceOptions(configured, sources), Errors: map[string]string{}}
-	lib := hub.Library{ID: f.ID, Name: f.Name, Sources: sources}
-	lib.Labels, lib.ExcludedLabels = splitLabels(f.Labels), splitLabels(f.ExcludedLabels)
+	lib := hub.Library{Sources: sources, Labels: splitLabels(f.Labels), ExcludedLabels: splitLabels(f.ExcludedLabels),
+		Authors: splitLabels(f.Authors), Series: splitLabels(f.Series)}
 	switch f.Status {
 	case "any":
 		lib.Status = hub.Any
@@ -119,7 +126,16 @@ func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub
 		f.Errors["max"] = "Un nombre entier est attendu."
 	}
 	lib.Max = max
-	return lib, len(f.Errors) == 0
+	return lib, f, len(f.Errors) == 0
+}
+
+// parseLibraryForm reads the posted form into f and returns the library, or
+// false with f.Errors set for what the domain cannot be handed.
+func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub.Library, bool) {
+	lib, ff, ok := parseFilters(r, configured)
+	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), filterForm: ff}
+	lib.ID, lib.Name = f.ID, f.Name
+	return lib, ok
 }
 
 // handleLibraryForm shows (GET) or saves (POST) a new collection, or the one
@@ -127,7 +143,7 @@ func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub
 func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.LibraryID(r.PathValue("id"))
 	configured := s.manage.Sources(user)
-	f := libraryForm{ID: id, Status: "any", Sort1: string(hub.SortAdded), Max: "0", Sources: sourceOptions(configured, nil)}
+	f := libraryForm{ID: id, filterForm: filtersFromLibrary(hub.Library{Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
 	if id != "" {
 		lib, err := s.manage.Library(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
@@ -137,7 +153,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 			s.fail(w, r, "library", err)
 			return
 		}
-		f = formFromLibrary(lib, configured)
+		f = libraryForm{ID: lib.ID, Name: lib.Name, filterForm: filtersFromLibrary(lib, configured)}
 	}
 	title := "Créer une collection"
 	if id != "" {
