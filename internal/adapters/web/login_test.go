@@ -428,8 +428,14 @@ func TestWeb_StaticFiles(t *testing.T) {
 	h := newHarness(t)
 	h.login()
 	page := h.get("/web/").body
-	if !strings.Contains(page, `<link rel="icon" href="data:image/svg+xml,%3Csvg `) {
-		t.Fatal("no inline SVG favicon")
+	icon := regexp.MustCompile(`<link rel="icon" href="(/web/static/favicon\.svg\?v=[0-9a-f]+)">`).FindStringSubmatch(page)
+	if icon == nil {
+		t.Fatal("no versioned favicon link")
+	}
+	svg := h.get(icon[1])
+	wantStatus(t, svg, http.StatusOK)
+	if !strings.HasPrefix(svg.body, "<svg ") {
+		t.Fatalf("favicon body: %.40q", svg.body)
 	}
 	link := regexp.MustCompile(`<link rel="stylesheet" href="(/web/static/style\.css\?v=[0-9a-f]+)">`).FindStringSubmatch(page)
 	if link == nil {
