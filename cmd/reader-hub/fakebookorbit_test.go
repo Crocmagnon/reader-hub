@@ -28,7 +28,7 @@ type fakeBookOrbit struct {
 	nextID       int64 // books and files share it
 	books        map[int64]*fakeBook
 	patches      []map[string]any // PATCH status bodies with their "book", in order
-	puts         []map[string]any // PUT reading-progress writes, in order
+	puts         []map[string]any // PUT reading-progress bodies ({"writes": […]}), one per request, in order
 	unauthorized bool             // every route answers 401
 }
 
@@ -156,6 +156,9 @@ func (b *fakeBook) patch(status string) {
 
 // setProgress records the progress and, unless the status is a manual read or
 // unread, derives an auto status: read at 98 % (the default threshold), reading above 0.
+// Real BookOrbit v3.9.0 differs (reading-attempt.service.ts): progress projects an
+// auto status over any manual one, except after a completed read, where only progress
+// going back at least 10 points counts. The fake keeps every manual read or unread.
 func (b *fakeBook) setProgress(pct float32) {
 	b.progress, b.hasProg = pct, true
 	if b.manual && (b.readStatus == "read" || b.readStatus == "unread") {
@@ -280,7 +283,7 @@ func (f *fakeBookOrbit) handleProgress(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "fake bookorbit: bad progress", http.StatusBadRequest)
 		return
 	}
-	var results []map[string]any
+	var results, writes []any
 	for _, wr := range body.Writes {
 		b := f.bookOfFile(wr.FileID)
 		if b == nil || wr.Percentage < 0 || wr.Percentage > 100 {
@@ -292,8 +295,9 @@ func (f *fakeBookOrbit) handleProgress(w http.ResponseWriter, r *http.Request) {
 		}
 		b.setProgress(float32(wr.Percentage))
 		results = append(results, map[string]any{"fileId": wr.FileID, "status": "saved"})
-		f.puts = append(f.puts, map[string]any{"fileId": wr.FileID, "percentage": wr.Percentage})
+		writes = append(writes, map[string]any{"fileId": wr.FileID, "percentage": wr.Percentage})
 	}
+	f.puts = append(f.puts, map[string]any{"writes": writes})
 	writeJSON(w, map[string]any{"results": results})
 }
 

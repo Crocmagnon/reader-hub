@@ -46,11 +46,11 @@ type env struct {
 
 func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, true) }
 
-// newEnvWith builds the environment; without miniflux, the user's configuration
-// has Readeck only, as in production before Miniflux and BookOrbit.
-func newEnvWith(t *testing.T, withMiniflux bool) *env {
+// newEnvWith builds the environment; without withAllSources, the user's
+// configuration has Readeck only, as in production before Miniflux and BookOrbit.
+func newEnvWith(t *testing.T, withAllSources bool) *env {
 	t.Helper()
-	return newEnvOpts(t, envOpts{miniflux: withMiniflux, bookorbit: withMiniflux})
+	return newEnvOpts(t, envOpts{miniflux: withAllSources, bookorbit: withAllSources})
 }
 
 type envOpts struct {
