@@ -21,6 +21,10 @@
 <label for="labels">Étiquettes (séparées par des virgules ; vide = toutes)</label>
 <input type="text" id="labels" name="labels" value="{{.Labels}}">
 </p>
+<p>
+<label for="excluded_labels">Étiquettes exclues (séparées par des virgules ; vide = aucune)</label>
+<input type="text" id="excluded_labels" name="excluded_labels" value="{{.ExcludedLabels}}">
+</p>
 <fieldset{{if .Errors.status}} aria-describedby="status-error"{{end}}>
 <legend>Statut</legend>
 <input type="radio" id="status-any" name="status" value="any"{{if ne .Status "not_read"}} checked{{end}}>

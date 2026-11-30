@@ -37,9 +37,11 @@ type Library struct {
 	Name    string
 	Sources []string
 	Labels  []string // any of; empty = all
-	Status  StatusFilter
-	Sort    []SortKey
-	Max     int // 0 = no maximum; documents being read are kept beyond it
+	// ExcludedLabels: none of; empty = nothing excluded. Wins over Labels.
+	ExcludedLabels []string
+	Status         StatusFilter
+	Sort           []SortKey
+	Max            int // 0 = no maximum; documents being read are kept beyond it
 }
 
 // Members returns the IDs of the documents in lib, in order: the index is the rank.
@@ -51,6 +53,9 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 			continue
 		}
 		if len(lib.Labels) > 0 && !slices.ContainsFunc(d.Labels, func(l string) bool { return slices.Contains(lib.Labels, l) }) {
+			continue
+		}
+		if slices.ContainsFunc(d.Labels, func(l string) bool { return slices.Contains(lib.ExcludedLabels, l) }) {
 			continue
 		}
 		if lib.Status == NotRead && states[d.ID].Status() == reading.Read {
