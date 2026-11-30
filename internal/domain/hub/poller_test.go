@@ -63,6 +63,7 @@ type bookmark struct {
 	progress  int
 	notLoaded bool
 	file      string // content of its file; "epub <id>" if empty
+	fileTag   string
 }
 
 type push struct {
@@ -126,7 +127,7 @@ func (s *fakeSource) Item(_ context.Context, id string) (Item, error) {
 	if !ok {
 		return Item{}, ErrNotFound
 	}
-	return Item{ID: id, Title: "T " + id, Readable: !b.notLoaded, Raw: encode(b.archived, b.progress)}, nil
+	return Item{ID: id, Title: "T " + id, Readable: !b.notLoaded, Raw: encode(b.archived, b.progress), FileTag: b.fileTag}, nil
 }
 
 func (s *fakeSource) File(_ context.Context, id string) (io.ReadCloser, error) {
@@ -144,8 +145,9 @@ func (s *fakeSource) Push(_ context.Context, id string, confirmed, target upstre
 		return errors.New("push failed")
 	}
 	s.pushes = append(s.pushes, push{id, confirmed, target})
-	a, p := decode(target)
-	s.set(id, bookmark{archived: a, progress: p})
+	b := s.bookmarks[id]
+	b.archived, b.progress = decode(target)
+	s.set(id, b)
 	return nil
 }
 
@@ -787,5 +789,106 @@ func TestPoller_RestoredDocumentRedownloads(t *testing.T) {
 	cycle(t, p, src)
 	if d := docOf(t, store, "alice", docID("1")); d.Deleted || src.downloads != 3 || files[d.File] == nil {
 		t.Fatalf("%+v, %d downloads", d, src.downloads)
+	}
+}
+
+func TestPoller_NewVersionTranslatesPosition(t *testing.T) {
+	store, files, src, p := listerFixture()
+	src.set("1", bookmark{file: "a:100|b:100", fileTag: "t1"})
+	cycle(t, p, src)
+	old := docOf(t, store, "alice", docID("1")).File
+	deviceReadsAt(t, store, docID("1"), 1, 0.4)
+	rev := stateOf(t, store, "alice", docID("1")).PositionRev()
+
+	src.set("1", bookmark{file: "a:100|x:50|b:100", fileTag: "t2"})
+	cycle(t, p, src)
+	d := docOf(t, store, "alice", docID("1"))
+	if d.File == old || d.FileTag != "t2" || string(files[d.File]) != "a:100|x:50|b:100" || d.FileSize != int64(len("a:100|x:50|b:100")) {
+		t.Fatalf("%+v", d)
+	}
+	s := stateOf(t, store, "alice", docID("1"))
+	if pos := s.Position(); pos.File() != d.File || pos.Spine() != 2 || pos.Fraction() != 0.4 || pos.Approximate() || s.PositionRev() != rev {
+		t.Fatalf("%+v rev %d", pos, s.PositionRev())
+	}
+	if _, ok := files[old]; ok {
+		t.Fatal("old version kept")
+	}
+	if src.downloads != 2 {
+		t.Fatalf("%d downloads", src.downloads)
+	}
+}
+
+func TestPoller_SameSignatureKeepsVersion(t *testing.T) {
+	store, files, src, p := listerFixture()
+	src.set("1", bookmark{file: "a:100|b:100", fileTag: "t1"})
+	cycle(t, p, src)
+	old := docOf(t, store, "alice", docID("1")).File
+
+	src.set("1", bookmark{file: "a:100|b:100#opf2", fileTag: "t2"})
+	cycle(t, p, src)
+	if d := docOf(t, store, "alice", docID("1")); d.File != old || d.FileTag != "t2" {
+		t.Fatalf("%+v", d)
+	}
+	if len(files) != 1 || files[old] == nil {
+		t.Fatalf("files %v", slices.Collect(maps.Keys(files)))
+	}
+	src.set("1", bookmark{file: "a:100|b:100#opf2", fileTag: "t2"})
+	cycle(t, p, src)
+	if src.downloads != 2 {
+		t.Fatalf("%d downloads", src.downloads)
+	}
+}
+
+func TestPoller_NewVersionKeptWhileShared(t *testing.T) {
+	store, files, src, p := listerFixture()
+	src.set("1", bookmark{file: "a:100|b:100", fileTag: "t1"})
+	cycle(t, p, src)
+	must(t, p.Cycle(t.Context(), "bob", src))
+	old := docOf(t, store, "alice", docID("1")).File
+
+	src.set("1", bookmark{file: "a:100|x:50|b:100", fileTag: "t2"})
+	cycle(t, p, src)
+	if docOf(t, store, "alice", docID("1")).File == old || files[old] == nil {
+		t.Fatal("bob's live file removed, or alice kept the old version")
+	}
+}
+
+func TestPoller_UnknownOldSpineFallsBack(t *testing.T) {
+	store, _, src, p := listerFixture()
+	src.set("1", bookmark{file: "a:100|b:100", fileTag: "t1"})
+	cycle(t, p, src)
+	delete(store.data.spines, docOf(t, store, "alice", docID("1")).File)
+	deviceReadsAt(t, store, docID("1"), 1, 0.4)
+
+	src.set("1", bookmark{file: "a:100|x:50|b:100", fileTag: "t2"})
+	cycle(t, p, src)
+	d := docOf(t, store, "alice", docID("1"))
+	sp, _, err := store.Spine(t.Context(), d.File)
+	must(t, err)
+	if pos, want := stateOf(t, store, "alice", docID("1")).Position(), sp.At(0.4); pos != want || !pos.Approximate() {
+		t.Fatalf("%+v, want %+v", pos, want)
+	}
+}
+
+func TestPoller_PushUsesSpineOfPositionFile(t *testing.T) {
+	store, src, p := pollerFixture()
+	src.set("1", bookmark{file: "x:300|a:100|b:300"})
+	cycle(t, p, src)
+	ctx := t.Context()
+	must(t, store.PutSpine(ctx, reading.Spine{File: "v1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 300}}}))
+	// A position in an older version, applied as is: pushed through that version's spine.
+	pos, err := reading.NewPosition(1, "v1", 1, 0.5, false)
+	must(t, err)
+	s := stateOf(t, store, "alice", docID("1"))
+	s, _, o := reading.Apply(s, nil, reading.Update{ID: "u", Writer: reading.Writer{Kind: reading.Device, ID: "kobo"},
+		Cycle: reading.CycleRef{Number: s.Cycle()}, Kind: reading.SetPosition, Position: pos, BaseRev: s.PositionRev()})
+	if o != reading.Applied {
+		t.Fatal(o)
+	}
+	must(t, store.PutState(ctx, "alice", docID("1"), s))
+	must(t, store.QueueOutbound(ctx, "alice", docID("1")))
+	cycle(t, p, src)
+	if len(src.pushes) != 1 || src.pushes[0].target != encode(false, 62) {
+		t.Fatalf("%+v", src.pushes)
 	}
 }

@@ -228,3 +228,39 @@ func TestSync_TouchesDevice(t *testing.T) {
 		t.Fatalf("devices = %+v, want last sync %v", devs, now)
 	}
 }
+
+// versionsFixture holds d1 on v2 ("a,x,b"), and the spines of v1 ("a,b") and v2.
+func versionsFixture(t *testing.T) (*fakeStore, *SyncService) {
+	t.Helper()
+	store := newFakeStore()
+	d := doc("d1", "First", 0)
+	d.File = "v2"
+	addDoc(t, store, d)
+	must(t, store.PutSpine(t.Context(), reading.Spine{File: "v1", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "b", TextLen: 100}}}))
+	must(t, store.PutSpine(t.Context(), reading.Spine{File: "v2", Docs: []reading.SpineDoc{{Hash: "a", TextLen: 100}, {Hash: "x", TextLen: 50}, {Hash: "b", TextLen: 100}}}))
+	return store, NewSyncService(store.tx(), fakeFiles{})
+}
+
+func positionUpdate(t *testing.T, file reading.FileVersion, spine int, f float64) DeviceUpdate {
+	t.Helper()
+	p, err := reading.NewPosition(1, file, spine, f, false)
+	must(t, err)
+	return DeviceUpdate{DocumentID: "d1", Update: reading.Update{ID: "u1", Cycle: reading.CycleRef{Number: 1},
+		Kind: reading.SetPosition, Position: p}}
+}
+
+func TestSync_PositionFromOlderVersionTranslated(t *testing.T) {
+	store, svc := versionsFixture(t)
+	doSync(t, svc, "alice", "kobo", positionUpdate(t, "v1", 1, 0.3))
+	if p := stateOf(t, store, "alice", "d1").Position(); p.File() != "v2" || p.Spine() != 2 || p.Fraction() != 0.3 || p.Approximate() {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestSync_PositionUnknownVersionAppliedAsIs(t *testing.T) {
+	store, svc := versionsFixture(t)
+	doSync(t, svc, "alice", "kobo", positionUpdate(t, "vX", 1, 0.3))
+	if p := stateOf(t, store, "alice", "d1").Position(); p.File() != "vX" || p.Spine() != 1 || p.Fraction() != 0.3 {
+		t.Fatalf("%+v", p)
+	}
+}
