@@ -36,6 +36,7 @@ type env struct {
 	dc       *http.Client // for the device API
 	rd       *fakeReadeck
 	mf       *fakeMiniflux
+	bo       *fakeBookOrbit
 	stateDir string
 	api      *httptest.Server
 	kobo, x4 *device
@@ -45,15 +46,18 @@ type env struct {
 
 func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, true) }
 
-// newEnvWith builds the environment; without miniflux, the user's configuration
-// has Readeck only, as in production before Miniflux.
-func newEnvWith(t *testing.T, withMiniflux bool) *env {
+// newEnvWith builds the environment; without withAllSources, the user's
+// configuration has Readeck only, as in production before Miniflux and BookOrbit.
+func newEnvWith(t *testing.T, withAllSources bool) *env {
 	t.Helper()
-	return newEnvOpts(t, envOpts{miniflux: withMiniflux})
+	return newEnvOpts(t, envOpts{miniflux: withAllSources, bookorbit: withAllSources})
 }
 
 type envOpts struct {
 	miniflux bool
+	// bookorbit configures the fake BookOrbit, with the collections livres
+	// (unread books by title) and sf (books tagged sf).
+	bookorbit bool
 	// web gives the user a login and serves the web UI, behind a fake OIDC
 	// issuer, next to the device API on one TLS server.
 	web bool
@@ -75,6 +79,11 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	if err := os.WriteFile(mfTokenFile, []byte(mf.token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	bo := newFakeBookOrbit(t)
+	boTokenFile := filepath.Join(dir, "bookorbit-token")
+	if err := os.WriteFile(boTokenFile, []byte(bo.token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	stateDir := filepath.Join(dir, "state")
 	mfJSON := fmt.Sprintf(`"miniflux": {"url": %q, "token_file": %q, "public_url": %q},`, mf.srv.URL, mfTokenFile, fakeMinifluxPublic)
 	mfLibs := `,
@@ -84,6 +93,14 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 					"status": "not_read"}`
 	if !o.miniflux {
 		mfJSON, mfLibs = "", ""
+	}
+	boJSON := fmt.Sprintf(`"bookorbit": {"url": %q, "token_file": %q},`, bo.srv.URL, boTokenFile)
+	boLibs := `,
+				{"id": "livres", "name": "Livres", "sources": ["bookorbit"],
+					"status": "not_read", "sort": [{"field": "title"}]},
+				{"id": "sf", "name": "SF", "sources": ["bookorbit"], "labels": ["sf"]}`
+	if !o.bookorbit {
+		boJSON, boLibs = "", ""
 	}
 	var (
 		api            *httptest.Server
@@ -123,12 +140,13 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 			%s
 			"readeck": {"url": %q, "token_file": %q},
 			%s
+			%s
 			"libraries": [
 				{"id": "unread", "name": "Not read", "sources": ["readeck"],
-					"status": "not_read", "sort": [{"field": "added", "desc": true}]}%s
+					"status": "not_read", "sort": [{"field": "added", "desc": true}]}%s%s
 			]
 		}%s]
-	}`, stateDir, webJSON, e2eUser, login, rd.srv.URL, tokenFile, mfJSON, mfLibs, claireJSON)
+	}`, stateDir, webJSON, e2eUser, login, rd.srv.URL, tokenFile, mfJSON, boJSON, mfLibs, boLibs, claireJSON)
 	if err := os.WriteFile(cfgFile, []byte(cfgJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +172,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	t.Cleanup(api.Close)
 	dc := api.Client()
 	dc.Timeout = 5 * time.Second
-	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, dc: dc, rd: rd, mf: mf,
+	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, dc: dc, rd: rd, mf: mf, bo: bo,
 		stateDir: stateDir, api: api, issuer: issuer, claireRd: claireRd}
 	e.kobo = e.newDevice("Kobo", "kobo")
 	e.x4 = e.newDevice("X4", "crosspoint")
@@ -227,12 +245,14 @@ type wireUpdate struct {
 }
 
 type wireDoc struct {
-	ID    string         `json:"id"`
-	Title string         `json:"title"`
-	Site  string         `json:"site"`
-	File  string         `json:"file"`
-	Ranks map[string]int `json:"ranks"`
-	State struct {
+	ID      string         `json:"id"`
+	Title   string         `json:"title"`
+	Site    string         `json:"site"`
+	Labels  []string       `json:"labels"`
+	AddedAt time.Time      `json:"added_at"`
+	File    string         `json:"file"`
+	Ranks   map[string]int `json:"ranks"`
+	State   struct {
 		Cycle           int          `json:"cycle"`
 		Status          string       `json:"status"`
 		Position        wirePosition `json:"position"`
@@ -1082,4 +1102,97 @@ func TestE2E_BulkMarkReadOnTheWeb(t *testing.T) {
 		}
 	}
 	e.wantPuts()
+}
+
+// BookOrbit scenarios.
+
+func bookID(id int64) string { return docID("bookorbit", fmt.Sprint(id)) }
+
+func epubFile(b []byte) fakeBookFile { return fakeBookFile{format: "epub", bytes: b} }
+
+// wantNoBookOrbitWrites checks the fake BookOrbit received no PATCH and no PUT.
+func (e *env) wantNoBookOrbitWrites() {
+	e.t.Helper()
+	if p, u := e.bo.patchLog(), e.bo.putLog(); len(p) != 0 || len(u) != 0 {
+		e.t.Fatalf("BookOrbit got PATCH %v and PUT %v, want none", p, u)
+	}
+}
+
+func (e *env) wantStatus(doc string, want reading.Status) reading.State {
+	e.t.Helper()
+	st, err := e.app.store.State(e.t.Context(), e2eUser, reading.DocumentID(doc))
+	if err != nil || st.Status() != want {
+		e.t.Fatalf("%s: state %v, %v; want %v", doc, st.Status(), err, want)
+	}
+	return st
+}
+
+func TestE2E_BookOrbitToDevice(t *testing.T) {
+	e := newEnv(t)
+	content := testEPUB("One", "Two", "Three")
+	id := e.bo.add("Dune", []string{"sf"}, epubFile(content))
+	pdf := e.bo.add("Scan", []string{"sf"}, fakeBookFile{format: "pdf", bytes: []byte("%PDF-1.7")}, epubFile(testEPUB("x")))
+	gone := e.bo.add("Gone", []string{"sf"}, epubFile(testEPUB("y")))
+	e.bo.change(gone, func(b *fakeBook) { b.status = "missing" })
+	e.poll()
+
+	m := e.kobo.sync()
+	wantLibrary(t, m, "livres", bookID(id))
+	wantLibrary(t, m, "sf", bookID(id))
+	wantNoDoc(t, m, bookID(pdf))
+	wantNoDoc(t, m, bookID(gone))
+	d := wantDoc(t, m, bookID(id))
+	if d.Title != "Dune" || !slices.Equal(d.Labels, []string{"sf"}) || !d.AddedAt.Equal(e.bo.book(id).addedAt) {
+		t.Errorf("title %q, labels %v, added_at %v; want Dune, [sf], %v", d.Title, d.Labels, d.AddedAt, e.bo.book(id).addedAt)
+	}
+	wantState(t, d, "unread", 0)
+	if status, body := e.kobo.download(d.File); status != http.StatusOK || !bytes.Equal(body, content) {
+		t.Fatalf("download = %d, %d bytes; want the book's %d bytes", status, len(body), len(content))
+	}
+	e.wantNoBookOrbitWrites()
+}
+
+func TestE2E_BookStatusFromBookOrbit(t *testing.T) {
+	e := newEnv(t)
+	first := e.bo.add("A", nil, epubFile(testEPUB("One", "Two", "Three")))
+	second := e.bo.add("B", nil, epubFile(testEPUB("One", "Two", "Three")))
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), "livres", bookID(first), bookID(second))
+	cycle := e.wantStatus(bookID(first), reading.Unread).Cycle()
+
+	e.bo.setStatus(first, "read")
+	e.poll()
+	wantLibrary(t, e.kobo.sync(), "livres", bookID(second))
+	e.wantStatus(bookID(first), reading.Read)
+
+	e.bo.read(second, 99) // BookOrbit derives an auto read
+	e.poll()
+	d := wantDoc(t, e.kobo.sync(), bookID(second))
+	if p := d.State.Position; d.State.Status != "reading" || p.Spine != 2 || !p.Approximate {
+		t.Fatalf("state = %+v, want reading, approximate in the last chapter", d.State)
+	}
+
+	e.bo.setStatus(first, "unread")
+	e.poll()
+	m := e.kobo.sync()
+	wantLibrary(t, m, "livres", bookID(first), bookID(second))
+	d = wantDoc(t, m, bookID(first))
+	wantState(t, d, "unread", 0)
+	if d.State.Cycle != cycle+1 {
+		t.Errorf("cycle = %d, want %d", d.State.Cycle, cycle+1)
+	}
+	e.poll()
+	e.wantNoBookOrbitWrites()
+}
+
+func TestE2E_BookOrbitDownDoesNotBlockReadeck(t *testing.T) {
+	e := newEnv(t)
+	e.bo.add("A", nil, epubFile(testEPUB("One")))
+	e.bo.setUnauthorized(true)
+	e.rd.add("b1", "First", epub("b1"))
+	err := e.app.pollOnce(t.Context(), e.hc)
+	if err == nil || !strings.Contains(err.Error(), "bookorbit refused the API key") {
+		t.Fatalf("poll error = %v, want BookOrbit's key error", err)
+	}
+	wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 }

@@ -33,8 +33,9 @@ type Web struct {
 type User struct {
 	ID        reading.UserID
 	Login     string    // the Authelia login; empty: no web access
-	Readeck   *Readeck  // nil: the user has no Readeck
+	Readeck   *Conn     // nil: the user has no Readeck
 	Miniflux  *Miniflux // nil: the user has no Miniflux
+	BookOrbit *Conn     // nil: the user has no BookOrbit; URL is the instance root, without /api/v1
 	Libraries []hub.Library
 }
 
@@ -47,10 +48,14 @@ func (u User) Sources() []string {
 	if u.Miniflux != nil {
 		s = append(s, "miniflux")
 	}
+	if u.BookOrbit != nil {
+		s = append(s, "bookorbit")
+	}
 	return s
 }
 
-type Readeck struct {
+// Conn is a connection to a source.
+type Conn struct {
 	URL string
 	// TokenFile is absolute when $CREDENTIALS_DIRECTORY is set; Load never reads it.
 	TokenFile string
@@ -89,6 +94,7 @@ type file struct {
 			source
 			PublicURL string `json:"public_url"`
 		} `json:"miniflux"`
+		BookOrbit *source `json:"bookorbit"`
 		Libraries []struct {
 			ID       string   `json:"id"`
 			Name     string   `json:"name"`
@@ -155,7 +161,14 @@ func Load(path string) (Config, error) {
 			if err != nil {
 				return Config{}, err
 			}
-			u.Readeck = &Readeck{URL: r.URL, TokenFile: tf}
+			u.Readeck = &Conn{URL: r.URL, TokenFile: tf}
+		}
+		if b := fu.BookOrbit; b != nil {
+			tf, err := b.tokenFile(fu.ID, "bookorbit")
+			if err != nil {
+				return Config{}, err
+			}
+			u.BookOrbit = &Conn{URL: b.URL, TokenFile: tf}
 		}
 		if m := fu.Miniflux; m != nil {
 			tf, err := m.tokenFile(fu.ID, "miniflux")
