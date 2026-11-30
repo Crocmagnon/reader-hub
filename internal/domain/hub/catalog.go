@@ -22,6 +22,9 @@ type Document struct {
 	AddedAt                        time.Time
 	File                           reading.FileVersion // current file version
 	FileSize                       int64
+	// FileTag is the source's marker of the file it was downloaded from; empty
+	// for sources whose files never change.
+	FileTag string
 	// Deleted: gone from its source. Its state is kept, it leaves every library.
 	Deleted bool
 }

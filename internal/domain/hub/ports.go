@@ -147,9 +147,18 @@ type Cursors interface {
 	PutCursor(ctx context.Context, user reading.UserID, source string, t time.Time, retry []string) error
 }
 
+// Spines holds the spine of each file version, kept after its bytes are freed.
+type Spines interface {
+	Spine(ctx context.Context, v reading.FileVersion) (reading.Spine, bool, error)
+	// PutSpine of a version already stored is a no-op: a version's spine never changes.
+	PutSpine(ctx context.Context, sp reading.Spine) error
+}
+
 // Files stores document files by content.
 type Files interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
+	// Spine returns the reading order of the stored EPUB v.
+	Spine(v reading.FileVersion) (reading.Spine, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
 	// Remove deletes the file of version v; a missing file is not an error.
 	Remove(v reading.FileVersion) error

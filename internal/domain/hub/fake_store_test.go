@@ -8,6 +8,8 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +39,7 @@ type fakeData struct {
 	devices   map[string]fakeDevice // by token hash
 	cursors   map[cursorKey]fakeCursor
 	sessions  map[string]fakeSession // by token hash
+	spines    map[reading.FileVersion]reading.Spine
 }
 
 type fakeSession struct {
@@ -83,6 +86,7 @@ func newFakeStore() *fakeStore {
 		devices:   map[string]fakeDevice{},
 		cursors:   map[cursorKey]fakeCursor{},
 		sessions:  map[string]fakeSession{},
+		spines:    map[reading.FileVersion]reading.Spine{},
 	}}
 }
 
@@ -101,6 +105,7 @@ func (d *fakeData) clone() *fakeData {
 	c.devices = maps.Clone(d.devices)
 	c.cursors = maps.Clone(d.cursors)
 	c.sessions = maps.Clone(d.sessions)
+	c.spines = maps.Clone(d.spines)
 	return &c
 }
 
@@ -399,6 +404,42 @@ func (f fakeFiles) Open(v reading.FileVersion) (io.ReadSeekCloser, error) {
 		return nil, ErrNotFound
 	}
 	return nopCloser{bytes.NewReader(b)}, nil
+}
+
+// Spine reads a file's content up to an optional '#' as "hash:len" items
+// separated by '|' ("a:100|b:300#opf2" has the spine of "a:100|b:300" and
+// other bytes, standing for an OPF rewrite); any other content is one
+// document whose hash is the content and whose length is its byte count.
+func (f fakeFiles) Spine(v reading.FileVersion) (reading.Spine, error) {
+	b, ok := f[v]
+	if !ok {
+		return reading.Spine{}, ErrNotFound
+	}
+	sp := reading.Spine{File: v}
+	items, _, _ := strings.Cut(string(b), "#")
+	for item := range strings.SplitSeq(items, "|") {
+		hash, n, ok := strings.Cut(item, ":")
+		l, err := strconv.Atoi(n)
+		if !ok || err != nil {
+			return reading.Spine{File: v, Docs: []reading.SpineDoc{{Hash: string(b), TextLen: len(b)}}}, nil
+		}
+		sp.Docs = append(sp.Docs, reading.SpineDoc{Hash: hash, TextLen: l})
+	}
+	return sp, nil
+}
+
+func (f *fakeStore) Spine(_ context.Context, v reading.FileVersion) (reading.Spine, bool, error) {
+	sp, ok := f.data.spines[v]
+	sp.Docs = slices.Clone(sp.Docs)
+	return sp, ok, nil
+}
+
+func (f *fakeStore) PutSpine(_ context.Context, sp reading.Spine) error {
+	if _, ok := f.data.spines[sp.File]; !ok {
+		sp.Docs = slices.Clone(sp.Docs)
+		f.data.spines[sp.File] = sp
+	}
+	return nil
 }
 
 var _ PollerStore = (*fakeStore)(nil)
