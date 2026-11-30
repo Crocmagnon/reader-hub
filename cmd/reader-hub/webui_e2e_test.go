@@ -265,7 +265,7 @@ func (b *browser) revokeDevice(name string) {
 
 // libForm is a collection of every status from Readeck, on one label.
 func libForm(name, label string) url.Values {
-	return url.Values{"name": {name}, "sources": {"readeck"}, "labels": {label}, "status": {"any"},
+	return url.Values{"name": {name}, "sources": {"readeck"}, "labels": {label}, "status": {"unread", "reading", "read"},
 		"sort1_field": {"added"}, "max": {"0"}}
 }
 

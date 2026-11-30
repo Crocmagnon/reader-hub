@@ -110,7 +110,7 @@ type file struct {
 	} `json:"users"`
 }
 
-var statuses = map[string]hub.StatusFilter{"": hub.Any, "any": hub.Any, "not_read": hub.NotRead}
+var statuses = map[string]hub.StatusFilter{"": hub.AllStatuses, "any": hub.AllStatuses, "not_read": hub.NotRead}
 
 // unknownStatus is what an unrecognised status decodes to; hub.ValidateLibraries rejects it.
 const unknownStatus = hub.StatusFilter(-1)

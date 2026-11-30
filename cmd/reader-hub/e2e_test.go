@@ -1413,7 +1413,7 @@ func TestE2E_BookDeleted(t *testing.T) {
 // seriesLibrary creates a BookOrbit collection sorted by series and returns its ID.
 func (e *env) seriesLibrary() string {
 	e.t.Helper()
-	id, err := e.app.manage.CreateLibrary(e.t.Context(), e2eUser, hub.Library{
+	id, err := e.app.manage.CreateLibrary(e.t.Context(), e2eUser, hub.Library{Status: hub.AllStatuses,
 		Name: "Par série", Sources: []string{"bookorbit"}, Sort: []hub.SortKey{{Field: hub.SortSeries}},
 	})
 	if err != nil {
@@ -1450,7 +1450,7 @@ func TestE2E_BookGainsSeries(t *testing.T) {
 func (e *env) createLabelGroup() string {
 	e.t.Helper()
 	gid, err := e.app.manage.CreateGroup(e.t.Context(), e2eUser, hub.Group{Name: "Veille",
-		Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Sources: []string{"readeck"},
+		Repeat: &hub.Repeat{By: hub.RepeatLabel, Template: hub.Library{Status: hub.AllStatuses, Sources: []string{"readeck"},
 			Sort: []hub.SortKey{{Field: hub.SortAdded, Desc: true}}}}})
 	if err != nil {
 		e.t.Fatal(err)

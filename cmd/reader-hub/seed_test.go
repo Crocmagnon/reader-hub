@@ -94,7 +94,7 @@ func TestSeed_ExistingUserWithoutConfiguredLibraries(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	readeck := hub.Library{ID: "readeck", Name: "Readeck", Sources: []string{"readeck"}, Status: hub.Any}
+	readeck := hub.Library{ID: "readeck", Name: "Readeck", Sources: []string{"readeck"}, Status: hub.AllStatuses}
 	if err := store.PutUser(ctx, "gaugendre", ""); err != nil {
 		t.Fatal(err)
 	}

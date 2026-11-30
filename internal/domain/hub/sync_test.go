@@ -311,7 +311,7 @@ func TestSync_EmptyGroupNotSent(t *testing.T) {
 	}
 
 	// A hand-made collection in the plain group, even an empty one, sends it.
-	empty := Library{ID: "empty", Name: "Empty", Group: "plain", Sources: []string{"src"}, Labels: []string{"none"}}
+	empty := Library{Status: AllStatuses, ID: "empty", Name: "Empty", Group: "plain", Sources: []string{"src"}, Labels: []string{"none"}}
 	must(t, store.PutLibraries(ctx, "alice", []Library{srcLib, empty}))
 	if m := doSync(t, svc, "alice", "kobo"); len(m.Groups) != 1 || m.Groups[0].ID != "plain" {
 		t.Fatalf("groups = %+v, want plain", m.Groups)

@@ -96,7 +96,7 @@ func TestConfig_LibrariesNotValidated(t *testing.T) {
 		t.Fatal(err)
 	}
 	libs := cfg.Users[0].Libraries
-	if len(libs) != 2 || libs[1].Status != hub.StatusFilter(-1) || libs[1].Sort[0].Field != hub.SortField("author") ||
+	if len(libs) != 2 || libs[0].Status != hub.AllStatuses || libs[1].Status != hub.StatusFilter(-1) || libs[1].Sort[0].Field != hub.SortField("author") ||
 		libs[1].Max != -1 || libs[1].Sources[0] != "miniflux" {
 		t.Errorf("libraries = %+v", libs)
 	}

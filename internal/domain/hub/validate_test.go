@@ -6,7 +6,7 @@ import (
 )
 
 func validLib(id LibraryID, name string) Library {
-	return Library{ID: id, Name: name, Sources: []string{"readeck"},
+	return Library{ID: id, Name: name, Sources: []string{"readeck"}, Status: Reading,
 		Sort: []SortKey{{Field: SortAdded, Desc: true}, {Field: SortTitle}}}
 }
 
@@ -57,6 +57,8 @@ func TestValidateLibraries(t *testing.T) {
 		{"no source", with(func(l *Library) { l.Sources = nil }), "x", "sources", ProblemRequired},
 		{"unknown source", with(func(l *Library) { l.Sources = []string{"readeck", "miniflux"} }), "x", "sources", ProblemUnknownSource},
 		{"bad status", with(func(l *Library) { l.Status = StatusFilter(-1) }), "x", "status", ProblemInvalid},
+		{"no status", with(func(l *Library) { l.Status = 0 }), "x", "status", ProblemInvalid},
+		{"status beyond the set", with(func(l *Library) { l.Status = AllStatuses + 1 }), "x", "status", ProblemInvalid},
 		{"three sort keys", with(func(l *Library) { l.Sort = append(l.Sort, SortKey{Field: SortAdded}) }), "x", "sort", ProblemTooMany},
 		{"bad sort field", with(func(l *Library) { l.Sort = []SortKey{{Field: "size"}} }), "x", "sort", ProblemInvalid},
 		{"negative max", with(func(l *Library) { l.Max = -1 }), "x", "max", ProblemNegative},
@@ -109,9 +111,12 @@ func TestValidateGroups(t *testing.T) {
 		{"empty name", with(func(g *Group) { g.Name = "" }), "x", "name", ProblemRequired},
 		{"dotdot name", with(func(g *Group) { g.Name = ".." }), "x", "name", ProblemInvalid},
 		{"slash name", with(func(g *Group) { g.Name = "a/b" }), "x", "name", ProblemInvalid},
-		{"bad repeat key", with(func(g *Group) { g.Repeat = &Repeat{By: "tag", Template: Library{Sources: []string{"readeck"}}} }), "x", "repeat", ProblemInvalid},
+		{"bad repeat key", with(func(g *Group) {
+			g.Repeat = &Repeat{By: "tag", Template: Library{Status: AllStatuses, Sources: []string{"readeck"}}}
+		}), "x", "repeat", ProblemInvalid},
 		{"template without source", rep(func(l *Library) { l.Sources = nil }), "x", "sources", ProblemRequired},
 		{"template unknown source", rep(func(l *Library) { l.Sources = []string{"miniflux"} }), "x", "sources", ProblemUnknownSource},
+		{"template without status", rep(func(l *Library) { l.Status = 0 }), "x", "status", ProblemInvalid},
 		{"template bad sort", rep(func(l *Library) { l.Sort = []SortKey{{Field: "size"}} }), "x", "sort", ProblemInvalid},
 		{"template negative max", rep(func(l *Library) { l.Max = -1 }), "x", "max", ProblemNegative},
 	}
