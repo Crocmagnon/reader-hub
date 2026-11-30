@@ -427,7 +427,11 @@ func TestWeb_Headers(t *testing.T) {
 func TestWeb_StaticFiles(t *testing.T) {
 	h := newHarness(t)
 	h.login()
-	link := regexp.MustCompile(`<link rel="stylesheet" href="(/web/static/style\.css\?v=[0-9a-f]+)">`).FindStringSubmatch(h.get("/web/").body)
+	page := h.get("/web/").body
+	if !strings.Contains(page, `<link rel="icon" href="data:image/svg+xml,%3Csvg `) {
+		t.Fatal("no inline SVG favicon")
+	}
+	link := regexp.MustCompile(`<link rel="stylesheet" href="(/web/static/style\.css\?v=[0-9a-f]+)">`).FindStringSubmatch(page)
 	if link == nil {
 		t.Fatal("no versioned stylesheet link")
 	}
