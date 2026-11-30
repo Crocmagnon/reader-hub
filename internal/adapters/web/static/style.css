@@ -59,7 +59,7 @@ html {
 }
 
 body {
-  max-width: 64rem;
+  max-width: 72rem;
   margin: 0 auto;
   padding: 0 1rem 4rem;
 }
@@ -129,11 +129,11 @@ h2 {
 }
 
 section {
-  margin-top: 3rem;
+  margin-top: 2.5rem;
 }
 
-main > h1 + section {
-  margin-top: 0;
+section + section {
+  margin-top: 3.5rem;
 }
 
 p,
@@ -189,6 +189,16 @@ th {
   font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* Short values stay on one line; names, sources and labels wrap. */
+td {
+  white-space: nowrap;
+}
+
+td:first-child,
+[aria-labelledby="libraries"] td:is(:nth-child(2), :nth-child(3)) {
+  white-space: normal;
 }
 
 td:first-child {
