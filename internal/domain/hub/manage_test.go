@@ -280,3 +280,28 @@ func TestManage_SourceStatuses(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestManage_CheckLibrary(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	id, err := svc.CreateLibrary(ctx, "a", Library{Name: "One", Sources: []string{"src"}})
+	must(t, err)
+	before, _ := store.Libraries(ctx, "a")
+
+	var le *LibraryError
+	if err := svc.CheckLibrary(ctx, "a", Library{Name: "One", Sources: []string{"src"}}); !errors.As(err, &le) || le.Field != "name" {
+		t.Errorf("new duplicate: %v", err)
+	}
+	must(t, svc.CheckLibrary(ctx, "a", Library{Name: "Two", Sources: []string{"src"}}))
+	must(t, svc.CheckLibrary(ctx, "a", Library{ID: id, Name: "Uno", Sources: []string{"src"}}))
+	if err := svc.CheckLibrary(ctx, "a", Library{ID: id, Sources: []string{"src"}}); !errors.As(err, &le) || le.ID != id || le.Field != "name" {
+		t.Errorf("update without a name: %v", err)
+	}
+	if err := svc.CheckLibrary(ctx, "b", Library{ID: id, Name: "Mine", Sources: []string{"src"}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("foreign ID: %v", err)
+	}
+	if after, _ := store.Libraries(ctx, "a"); !slices.EqualFunc(before, after, libEqual) {
+		t.Errorf("CheckLibrary wrote: %v", after)
+	}
+}

@@ -338,8 +338,8 @@ func TestWeb_Accessibility(t *testing.T) {
 		r := h.get(path)
 		wantStatus(t, r, http.StatusOK)
 		wantBody(t, r, `lang="fr"`, "<fieldset>", "<legend>")
-		if strings.Contains(r.body, "<script") {
-			t.Errorf("%s has a script", path)
+		if strings.Count(r.body, "<script") != strings.Count(r.body, "<script src=") {
+			t.Errorf("%s has an inline script", path) // the forms work without JavaScript
 		}
 		for _, in := range inputs.FindAllString(r.body, -1) {
 			m := id.FindStringSubmatch(in)
@@ -449,4 +449,61 @@ func TestWeb_LibraryPreview(t *testing.T) {
 	wantStatus(t, h.get("/web/libraries/nope/preview"), http.StatusNotFound)
 	wantStatus(t, h.get("/web/libraries/boblib/preview"), http.StatusNotFound)
 	wantRedirect(t, newHarness(t).get("/web/libraries/l1/preview"), http.StatusSeeOther, "/web/login")
+}
+
+// The form's live preview renders the posted values without saving them.
+func TestWeb_LivePreview(t *testing.T) {
+	h := loggedIn(t)
+	for _, d := range []hub.Document{
+		{ID: "d1", User: "alice", Source: "src", UpstreamID: "d1", Title: "Étiqueté", Labels: []string{"tech"}},
+		{ID: "d2", User: "alice", Source: "src", UpstreamID: "d2", Title: "Autre"},
+	} {
+		if err := h.store.PutDocument(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.PutState(t.Context(), "alice", d.ID, reading.NewState("")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.putLibraries("alice", hub.Library{ID: "l1", Name: "Un", Sources: []string{"src"}})
+	h.putLibraries("bob", hub.Library{ID: "boblib", Name: "Bob", Sources: []string{"src"}})
+	htmx := []string{"Sec-Fetch-Site", "same-origin", "HX-Request", "true"}
+
+	wantBody(t, h.get("/web/libraries/l1"), `hx-post="/web/libraries/l1/preview"`)
+	wantBody(t, h.get("/web/libraries/new"), `hx-post="/web/libraries/new/preview"`)
+
+	form := libForm("Renommée")
+	form.Set("labels", "tech")
+	r := h.post("/web/libraries/l1/preview", form, htmx...)
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, html.EscapeString("Étiqueté"), "1 document")
+	if strings.Contains(r.body, "Autre") || strings.Contains(r.body, "<html") {
+		t.Errorf("not the filtered fragment:\n%s", r.body)
+	}
+	wantBody(t, h.post("/web/libraries/new/preview", libForm("Deux"), htmx...), "2 documents")
+	if libs := h.libraries("alice"); len(libs) != 1 || libs[0].Name != "Un" {
+		t.Errorf("preview saved: %+v", libs)
+	}
+
+	for _, c := range []struct {
+		path string
+		form url.Values
+		want string
+	}{
+		{"/web/libraries/new/preview", libForm(""), "Le nom est obligatoire."},
+		{"/web/libraries/new/preview", libForm("Un"), "Une autre collection porte déjà ce nom."},
+		{"/web/libraries/l1/preview", url.Values{"name": {"Un"}, "status": {"any"}, "max": {"abc"}}, "Un nombre entier est attendu."},
+	} {
+		r := h.post(c.path, c.form, htmx...)
+		wantStatus(t, r, http.StatusUnprocessableEntity)
+		wantBody(t, r, html.EscapeString(c.want))
+		if strings.Contains(r.body, "<html") {
+			t.Errorf("not a fragment:\n%s", r.body)
+		}
+	}
+
+	wantStatus(t, h.post("/web/libraries/boblib/preview", libForm("Volée"), htmx...), http.StatusNotFound)
+	wantStatus(t, h.post("/web/libraries/l1/preview", libForm("Un"), "Sec-Fetch-Site", "cross-site"), http.StatusForbidden)
+	wantStatus(t, h.post("/web/libraries/l1/preview", libForm("Un"), "Origin", "https://evil.example"), http.StatusForbidden)
+	wantStatus(t, newHarness(t).post("/web/libraries/l1/preview", libForm("Un")), http.StatusUnauthorized)
 }

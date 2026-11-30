@@ -1,9 +1,10 @@
 {{define "sortfield"}}<option value="added"{{if eq . "added"}} selected{{end}}>Date d'ajout</option>
 <option value="title"{{if eq . "title"}} selected{{end}}>Titre</option>{{end}}
+{{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
 {{define "content"}}
 <h1>{{.Title}}</h1>
 {{with .FormError}}<p class="error" role="alert">{{.}}{{if $.Other}} <a href="/web/libraries/{{$.Other}}">La modifier</a>{{end}}</p>{{end}}
-<form method="post">
+<form method="post" id="library-form">
 <p>
 <label for="name">Nom</label>
 <input type="text" id="name" name="name" value="{{.Name}}" required{{if .Errors.name}} aria-invalid="true" aria-describedby="name-error"{{end}}>
@@ -57,4 +58,7 @@
 </p>
 <p><button type="submit">Enregistrer</button> <a href="/web/">Annuler</a>{{if .ID}} <a href="/web/libraries/{{.ID}}/preview">Aperçu</a>{{end}}</p>
 </form>
+{{/* Filled by htmx as the form changes; empty without JavaScript. */}}
+<section class="live-preview" aria-live="polite" hx-post="/web/libraries/{{or .ID "new"}}/preview" hx-include="#library-form" hx-sync="this:replace"
+ hx-trigger="{{if .ID}}load, {{end}}input changed delay:400ms from:#library-form, change changed from:#library-form"></section>
 {{end}}
