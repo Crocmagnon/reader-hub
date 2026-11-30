@@ -820,8 +820,8 @@ func TestWeb_GroupLivePreview(t *testing.T) {
 
 	r := h.post("/web/groups/new/preview", groupForm("Par étiquette", "label"), htmx...)
 	wantStatus(t, r, http.StatusOK)
-	wantOrder(t, r.body, ">go</h2>", "Premier", ">rust</h2>", "Second")
-	if strings.Contains(r.body, "Seule") || strings.Contains(r.body, "<html") {
+	wantOrder(t, r.body, "<h2>Aperçu</h2>", "<h3>go</h3>", "Premier", "<h3>rust</h3>", "Second")
+	if strings.Contains(r.body, "Seule") || strings.Contains(r.body, "<html") || strings.Contains(r.body, " id=") {
 		t.Errorf("not the group's fragment:\n%s", r.body)
 	}
 	if groups := h.groups("alice"); len(groups) != 1 || groups[0].Name != "Un" {

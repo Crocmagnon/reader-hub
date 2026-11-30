@@ -17,16 +17,21 @@
 <p class="actions"><a href="/web/groups/{{.Group.ID}}">Modifier</a> <a href="/web/">Retour à l'accueil</a></p>
 {{template "collections" .Collections}}
 {{end}}
-{{/* Each collection of a group, as the devices get it. */}}
+{{/* Each collection of a group, as the devices get it, with an anchor for the home page's links. */}}
 {{define "collections"}}{{range .}}
 <section>
 <h2 id="{{urlquery .Library.ID}}">{{.Library.Name}}</h2>
 <p>{{template "count" .}}</p>
 {{template "documents" .}}
 </section>
-{{else}}
-<p>Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer.</p>
-{{end}}{{end}}
-{{/* The group form's live preview: its collections, or why there are none. */}}
+{{else}}{{template "no_collections"}}{{end}}{{end}}
+{{define "no_collections"}}<p>Ce groupe n'apparaît pas sur les liseuses : il n'a aucune collection à montrer.</p>{{end}}
+{{/* The group form's live preview: its collections, under its heading and without the page's anchors, or why there are none. */}}
 {{define "group_live"}}<h2>Aperçu</h2>
-{{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}{{template "collections" .Collections}}{{end}}{{end}}
+{{if or .FormError .Errors}}{{template "form_errors" .}}{{else}}{{range .Collections}}
+<section>
+<h3>{{.Library.Name}}</h3>
+<p>{{template "count" .}}</p>
+{{template "documents" .}}
+</section>
+{{else}}{{template "no_collections"}}{{end}}{{end}}{{end}}
