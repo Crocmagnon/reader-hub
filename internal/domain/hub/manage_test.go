@@ -603,3 +603,98 @@ func TestManage_LegacyOrderSurvivesFirstWrite(t *testing.T) {
 		t.Fatalf("positions = %v, want %v", got, want)
 	}
 }
+
+func TestManage_MoveTopLevel(t *testing.T) {
+	ctx := t.Context()
+	svc := newManage(newFakeStore(), abLogins)
+	libs, groups := orderSetup(t, svc, "A", "G:C", "B")
+	must(t, svc.MoveGroup(ctx, "a", groups["G"], Up))
+	wantNames(t, svc, "C", "A", "B")
+	must(t, svc.MoveLibrary(ctx, "a", libs["B"], Up))
+	wantNames(t, svc, "C", "B", "A")
+}
+
+func TestManage_MoveInGroup(t *testing.T) {
+	ctx := t.Context()
+	svc := newManage(newFakeStore(), abLogins)
+	libs, _ := orderSetup(t, svc, "A", "G:C", "G:D")
+	must(t, svc.MoveLibrary(ctx, "a", libs["D"], Up))
+	wantNames(t, svc, "A", "D", "C")
+	must(t, svc.MoveLibrary(ctx, "a", libs["D"], Down))
+	wantNames(t, svc, "A", "C", "D")
+}
+
+func TestManage_MoveAtEdgeIsNoop(t *testing.T) {
+	ctx := t.Context()
+	svc := newManage(newFakeStore(), abLogins)
+	libs, _ := orderSetup(t, svc, "A", "G:C", "G:D")
+	must(t, svc.MoveLibrary(ctx, "a", libs["A"], Up))
+	must(t, svc.MoveLibrary(ctx, "a", libs["D"], Down))
+	wantNames(t, svc, "A", "C", "D")
+}
+
+func TestManage_MoveUnknown(t *testing.T) {
+	ctx := t.Context()
+	svc := newManage(newFakeStore(), abLogins)
+	orderSetup(t, svc, "A")
+	other, err := svc.CreateLibrary(ctx, "b", coll("B", ""))
+	must(t, err)
+	if err := svc.MoveLibrary(ctx, "a", "g:go", Up); !errors.Is(err, ErrNotFound) {
+		t.Errorf("generated: %v", err)
+	}
+	if err := svc.MoveLibrary(ctx, "a", other, Up); !errors.Is(err, ErrNotFound) {
+		t.Errorf("foreign: %v", err)
+	}
+	if err := svc.MoveGroup(ctx, "a", "nope", Up); !errors.Is(err, ErrNotFound) {
+		t.Errorf("group: %v", err)
+	}
+}
+
+func TestManage_MoveIgnoresInvalidStoredState(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	libs, _ := orderSetup(t, svc, "A", "B")
+	stale := coll("Stale", "")
+	stale.ID, stale.Sources, stale.Position = "stale", []string{"gone"}, 5
+	got, err := store.Libraries(ctx, "a")
+	must(t, err)
+	must(t, store.PutLibraries(ctx, "a", append(got, stale)))
+	must(t, svc.MoveLibrary(ctx, "a", libs["B"], Up))
+	wantNames(t, svc, "B", "A", "Stale")
+}
+
+func TestManage_Order(t *testing.T) {
+	ctx := t.Context()
+	store := newFakeStore()
+	svc := newManage(store, abLogins)
+	d := doc("d1", "Doc", 1, "go")
+	d.User = "a"
+	addDoc(t, store, d)
+	_, err := svc.CreateGroup(ctx, "a", Group{Name: "E"})
+	must(t, err)
+	g, err := svc.CreateGroup(ctx, "a", Group{Name: "G",
+		Repeat: &Repeat{By: RepeatLabel, Template: Library{Status: AllStatuses, Sources: []string{"src"}}}})
+	must(t, err)
+	_, err = svc.CreateLibrary(ctx, "a", coll("notes", g))
+	must(t, err)
+	_, err = svc.CreateLibrary(ctx, "a", coll("A", ""))
+	must(t, err)
+
+	items, err := svc.Order(ctx, "a")
+	must(t, err)
+	if len(items) != 3 {
+		t.Fatalf("items = %+v", items)
+	}
+	e, gi, a := items[0], items[1], items[2]
+	if e.Group == nil || e.Group.Name != "E" || len(e.Collections) != 0 {
+		t.Errorf("E = %+v", e)
+	}
+	if gi.Group == nil || gi.Group.Name != "G" || len(gi.Collections) != 1 || gi.Collections[0].Name != "notes" ||
+		len(gi.Generated) != 1 || gi.Generated[0].ID != LibraryID(g)+":go" {
+		t.Errorf("G = %+v", gi)
+	}
+	if a.Group != nil || a.Library.Name != "A" {
+		t.Errorf("A = %+v", a)
+	}
+}
