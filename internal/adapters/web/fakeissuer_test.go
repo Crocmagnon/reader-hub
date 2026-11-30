@@ -36,6 +36,8 @@ type fakeIssuer struct {
 	// sign, if set, replaces the RS256 signature with the configured key.
 	sign     func(claims map[string]any) string
 	userinfo map[string]any
+	// userinfoError, if set, is the body of a 500 answer from /userinfo.
+	userinfoError string
 	// What /token handed out last, to check the logs.
 	accessToken, idToken string
 }
@@ -138,6 +140,10 @@ func (f *fakeIssuer) token(w http.ResponseWriter, r *http.Request) {
 func (f *fakeIssuer) userInfo(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.userinfoError != "" {
+		http.Error(w, f.userinfoError, http.StatusInternalServerError)
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer "+f.accessToken {
 		http.Error(w, "bad token", http.StatusUnauthorized)
 		return

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
@@ -26,7 +27,7 @@ var (
 const csp = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
 
 // Config is the UI's configuration. URL and DeviceURL are https origins;
-// HTTPClient talks to the issuer.
+// HTTPClient talks to the issuer (nil: a client with a 10 s timeout).
 type Config struct {
 	URL, DeviceURL, Issuer, ClientID, ClientSecret string
 	HTTPClient                                     *http.Client
@@ -44,6 +45,9 @@ type server struct {
 
 // New returns the handler of /web and /web/….
 func New(cfg Config, manage *hub.ManageService, log *slog.Logger) http.Handler {
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
+	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}}
 	for _, name := range []string{"home", "message"} {
 		s.pages[name] = template.Must(template.ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
@@ -95,7 +99,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err e
 }
 
 // authed passes the session's user to h. Without a valid session, a GET is
-// sent to the login, anything else answers 401.
+// sent to the login (HEAD too), anything else answers 401.
 func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user reading.UserID)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sessionCookie); err == nil {
@@ -109,7 +113,7 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 				return
 			}
 		}
-		if r.Method == http.MethodGet {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			http.Redirect(w, r, "/web/login", http.StatusSeeOther)
 			return
 		}

@@ -247,7 +247,18 @@ func TestLogin_Rejects(t *testing.T) {
 		{"wrong state", nil, func(h *harness) result {
 			authorize := wantRedirect(h.t, h.get("/web/login"), http.StatusFound, h.issuer.URL+"/authorize")
 			wantRedirect(h.t, h.get(authorize), http.StatusFound, h.ui.URL)
-			return h.get("/web/auth/callback?" + url.Values{"code": {h.issuer.code}, "state": {"forged"}}.Encode())
+			var code string
+			h.setIssuer(func(f *fakeIssuer) { code = f.code })
+			return h.get("/web/auth/callback?" + url.Values{"code": {code}, "state": {"forged"}}.Encode())
+		}},
+		{"empty saved state and empty state", nil, func(h *harness) result {
+			u, _ := url.Parse(h.ui.URL)
+			h.client.Jar.SetCookies(u, []*http.Cookie{{Name: loginCookie, Value: "..", Path: "/", Secure: true}})
+			r := h.get("/web/auth/callback?code=x&state=")
+			if !strings.Contains(h.logs.String(), "state missing or mismatched") {
+				h.t.Errorf("empty state not refused at the state check:\n%s", h.logs)
+			}
+			return r
 		}},
 		{"no login cookie", nil, func(h *harness) result {
 			authorize := wantRedirect(h.t, h.get("/web/login"), http.StatusFound, h.issuer.URL+"/authorize")
@@ -437,4 +448,19 @@ func TestWeb_NoSecretsLogged(t *testing.T) {
 	if strings.Contains(logs, clientSecret) {
 		t.Errorf("logs contain the client secret:\n%s", logs)
 	}
+}
+
+func TestLogin_UserInfoErrorBodyNotLogged(t *testing.T) {
+	h := newHarness(t)
+	h.setIssuer(func(f *fakeIssuer) { f.userinfoError = "remote-body-marker" })
+	wantStatus(t, h.callback(), http.StatusBadRequest)
+	logs := h.logs.String()
+	if strings.Contains(logs, "remote-body-marker") || !strings.Contains(logs, "500 Internal Server Error") {
+		t.Errorf("logs should keep the userinfo status, not its body:\n%s", logs)
+	}
+}
+
+func TestWeb_HeadWithoutSessionRedirects(t *testing.T) {
+	h := newHarness(t)
+	wantRedirect(t, h.do(http.MethodHead, "/web/"), http.StatusSeeOther, "/web/login")
 }

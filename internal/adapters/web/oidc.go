@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -19,7 +20,6 @@ import (
 const (
 	sessionCookie = "__Host-reader-hub-session"
 	loginCookie   = "__Host-reader-hub-login" // state.nonce.verifier
-	sessionMaxAge = 30 * 24 * 3600            // hub's session lifetime
 	loginMaxAge   = 600
 )
 
@@ -85,7 +85,7 @@ func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(loginCookie); err == nil {
 		saved = strings.Split(c.Value, ".")
 	}
-	if len(saved) != 3 || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(saved[0])) != 1 {
+	if len(saved) != 3 || slices.Contains(saved, "") || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(saved[0])) != 1 {
 		s.log.Warn("login failed", "err", "state missing or mismatched")
 		s.message(w, http.StatusBadRequest, "Connexion échouée", "Session de connexion invalide ou expirée.", true)
 		return
@@ -120,7 +120,7 @@ func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "create session", err)
 		return
 	}
-	setCookie(w, sessionCookie, token, sessionMaxAge)
+	setCookie(w, sessionCookie, token, int(hub.SessionLifetime.Seconds()))
 	s.log.Info("login", "user", user)
 	http.Redirect(w, r, "/web/", http.StatusSeeOther)
 }
@@ -150,7 +150,7 @@ func (s *server) authenticate(ctx context.Context, p *oidc.Provider, code, nonce
 	}
 	info, err := p.UserInfo(ctx, oauth2.StaticTokenSource(tok))
 	if err != nil {
-		return "", fmt.Errorf("userinfo: %w", err)
+		return "", fmt.Errorf("userinfo: %s", withoutBody(err))
 	}
 	if info.Subject != idToken.Subject {
 		return "", errors.New("userinfo sub differs from the id token's")
@@ -180,4 +180,14 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	setCookie(w, sessionCookie, "", -1)
 	s.message(w, http.StatusOK, "Déconnecté", "", true)
+}
+
+// withoutBody drops the response body go-oidc appends to a non-200 userinfo
+// answer ("401 Unauthorized: <body>"), keeping the status.
+func withoutBody(err error) string {
+	msg := err.Error()
+	if status, _, found := strings.Cut(msg, ": "); found && msg[0] >= '0' && msg[0] <= '9' {
+		return status
+	}
+	return msg
 }
