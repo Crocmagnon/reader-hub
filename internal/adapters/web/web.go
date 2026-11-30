@@ -32,6 +32,8 @@ var (
 	literataWOFF2 []byte
 	//go:embed static/htmx.min.js
 	htmxJS []byte
+	//go:embed static/favicon.svg
+	faviconSVG []byte
 )
 
 // Static files are served with a long cache: their URLs carry a hash of
@@ -41,6 +43,7 @@ var (
 	css      = bytes.ReplaceAll(styleCSS, []byte("/web/static/literata.woff2"), []byte(fontURL))
 	styleURL = "/web/static/style.css?v=" + version(css)
 	htmxURL  = "/web/static/htmx.min.js?v=" + version(htmxJS)
+	iconURL  = "/web/static/favicon.svg?v=" + version(faviconSVG)
 )
 
 const staticCache = "public, max-age=31536000, immutable"
@@ -80,7 +83,7 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		panic(err) // cmd imports time/tzdata
 	}
 	s := &server{cfg: cfg, manage: manage, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "percent": percent, "join": join, "statusText": statusText}
+	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "percent": percent, "join": join, "statusText": statusText}
 	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "library_preview", "group_form", "group_delete", "group_preview"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -126,6 +129,11 @@ func New(cfg Config, manage *hub.ManageService, log *slog.Logger) (http.Handler,
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(htmxJS)
+	})
+	mux.HandleFunc("GET /web/static/favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", staticCache)
+		_, _ = w.Write(faviconSVG)
 	})
 	protected := new(http.CrossOriginProtection).Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
