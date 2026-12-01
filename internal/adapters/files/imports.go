@@ -95,15 +95,14 @@ func (s *Imports) Save(user reading.UserID, p importing.Pending) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	// CreateTemp makes 0600 files.
 	if err := os.Rename(tmp.Name(), filepath.Join(dir, pendingFile)); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return importing.ErrNotFound
