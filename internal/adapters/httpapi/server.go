@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -17,18 +18,22 @@ import (
 const maxBody = 1 << 20
 
 type server struct {
-	devices hub.Devices
-	sync    *hub.SyncService
-	log     *slog.Logger
+	devices  hub.Devices
+	sync     *hub.SyncService
+	firmware *firmware.Service // nil: no firmware updates, the endpoints answer 404
+	log      *slog.Logger
 }
 
-// New returns the API handler. devices resolves the Bearer device tokens.
-func New(devices hub.Devices, sync *hub.SyncService, log *slog.Logger) http.Handler {
-	s := &server{devices: devices, sync: sync, log: log}
+// New returns the API handler. devices resolves the Bearer device tokens; fw
+// nil turns the firmware endpoints off.
+func New(devices hub.Devices, sync *hub.SyncService, fw *firmware.Service, log *slog.Logger) http.Handler {
+	s := &server{devices: devices, sync: sync, firmware: fw, log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	mux.HandleFunc("POST /api/v1/sync", s.auth(s.handleSync))
 	mux.HandleFunc("GET /api/v1/files/{version}", s.auth(s.handleFile))
+	mux.HandleFunc("GET /api/v1/firmware/latest", s.auth(s.handleFirmwareLatest))
+	mux.HandleFunc("GET /api/v1/firmware/{sha256}", s.auth(s.handleFirmwareFile))
 	return mux
 }
 
@@ -115,4 +120,72 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request, user reading
 	w.Header().Set("ETag", `"`+v+`"`) // the version is the content's hash
 	w.Header().Set("Content-Type", "application/epub+zip")
 	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+type firmwareOffer struct {
+	Version string `json:"version"`
+	Board   string `json:"board"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+}
+
+func (s *server) handleFirmwareLatest(w http.ResponseWriter, r *http.Request, _ reading.UserID, device reading.DeviceID) {
+	board := r.URL.Query().Get("board")
+	s.log.Info("firmware check", "device", device, "user_agent", r.UserAgent(), "board", board)
+	if s.firmware == nil {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := firmware.ParseBoard(board)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	o, err := s.firmware.Latest(r.Context(), b)
+	if err != nil {
+		s.firmwareError(w, r, "firmware check", err)
+		return
+	}
+	body, err := json.Marshal(firmwareOffer{Version: string(o.Version), Board: string(o.Board), Size: o.Size, SHA256: string(o.SHA256)})
+	if err != nil {
+		s.fail(w, r, "encode firmware offer", err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(body)
+}
+
+func (s *server) handleFirmwareFile(w http.ResponseWriter, r *http.Request, _ reading.UserID, device reading.DeviceID) {
+	v := r.PathValue("sha256")
+	s.log.Info("firmware download", "device", device, "user_agent", r.UserAgent(), "sha256", v, "range", r.Header.Get("Range"))
+	if s.firmware == nil {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := s.firmware.Open(r.Context(), reading.FileVersion(v))
+	if err != nil {
+		s.firmwareError(w, r, "open firmware", err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	w.Header().Set("ETag", `"`+v+`"`) // content-addressed
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// firmwareError answers 404 when there is no firmware to give (checked first:
+// a release that GitHub reports missing is both), 502 when GitHub failed, 500
+// otherwise.
+func (s *server) firmwareError(w http.ResponseWriter, r *http.Request, what string, err error) {
+	switch {
+	case errors.Is(err, firmware.ErrNoFirmware):
+		s.log.Info(what, "err", err)
+		http.NotFound(w, r)
+	case errors.Is(err, firmware.ErrUpstream):
+		s.log.Warn(what, "err", err)
+		http.Error(w, "firmware upstream unavailable", http.StatusBadGateway)
+	default:
+		s.fail(w, r, what, err)
+	}
 }

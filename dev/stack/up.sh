@@ -179,6 +179,19 @@ if ((books != 2)); then
 	false
 fi
 
+# --- A fake GitHub, with FIRMWARE_RELEASE_DIR only: that directory's .bin and SHA256SUMS as the
+# fork's latest release, a static tree served from run/github/.
+firmware_json=
+if [[ -n ${FIRMWARE_RELEASE_DIR:-} ]]; then
+	github_port=$(free_port)
+	GITHUB_URL=http://127.0.0.1:$github_port
+	stack github-release "$FIRMWARE_RELEASE_DIR" "$GITHUB_URL" "$run/github"
+	start github python3 -m http.server --bind 127.0.0.1 --directory "$run/github" "$github_port"
+	record GITHUB_URL "$GITHUB_URL"
+	stack wait-url "$GITHUB_URL/"
+	firmware_json="\"firmware\": {\"repo\": \"Crocmagnon/reader-xteink\", \"api_url\": \"$GITHUB_URL\"},"
+fi
+
 # --- reader-hub, built from this working tree.
 (cd "$repo" && go build -o "$run/reader-hub" ./cmd/reader-hub)
 hub_port=$(free_port)
@@ -189,6 +202,7 @@ cat >"$run/config.json" <<EOF
 {
   "listen": "127.0.0.1:$hub_port",
   "state_dir": "$run/hub-state",
+  $firmware_json
   "users": [{
     "id": "dev",
     "readeck": {"url": "$READECK_URL", "token_file": "$run/readeck-token"},

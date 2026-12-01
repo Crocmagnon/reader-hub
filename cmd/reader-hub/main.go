@@ -18,11 +18,13 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/adapters/bookorbit"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/config"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
+	"github.com/Crocmagnon/reader-hub/internal/adapters/github"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/httpapi"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/miniflux"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/readeck"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/sqlite"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/web"
+	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -139,14 +141,26 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 	pollTx := func(ctx context.Context, fn func(hub.PollerStore) error) error {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
+	var fw *firmware.Service
+	if c := cfg.Firmware; c != nil {
+		fw = firmware.NewService(github.New(c.APIURL, c.Repo, githubClient()), files.New(c.CacheDir), time.Now, log)
+	}
 	return &app{
 		store:            store,
-		handler:          httpapi.New(store, hub.NewSyncService(syncTx, fs, saver), log),
+		handler:          httpapi.New(store, hub.NewSyncService(syncTx, fs, saver), fw, log),
 		poller:           hub.NewPoller(pollTx, fs),
 		manage:           hub.NewManageService(manageTx, sources, logins),
 		users:            cfg.Users,
 		ignoredLibraries: ignored,
 	}, nil
+}
+
+// githubClient bounds the wait for GitHub's answers; the release query and the
+// download bound their whole duration themselves.
+func githubClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = 30 * time.Second
+	return &http.Client{Transport: t}
 }
 
 func (a *app) Close() error { return a.store.Close() }

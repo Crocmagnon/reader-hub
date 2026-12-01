@@ -74,7 +74,7 @@ func setup(t *testing.T) fixture {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
 	sv := &saver{}
-	h := httpapi.New(store, hub.NewSyncService(tx, fs, sv), slog.New(slog.DiscardHandler))
+	h := httpapi.New(store, hub.NewSyncService(tx, fs, sv), nil, slog.New(slog.DiscardHandler))
 	return fixture{h: h, saver: sv, store: store, doc: doc, file: v, body: body}
 }
 
