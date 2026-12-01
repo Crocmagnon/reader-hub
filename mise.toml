@@ -6,7 +6,7 @@ idiomatic_version_file_enable_tools = ["go"]
 GOTOOLCHAIN = "local"
 
 [tools]
-prek = "0.5.12"
+prek = "0.6.0"
 golangci-lint = "2.15.0"
 
 [tasks.build]
