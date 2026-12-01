@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
 )
 
@@ -50,21 +52,25 @@ func (c *Client) Name() string { return "bookorbit" }
 
 // send sends a request and returns a 2xx response; the caller closes its body.
 func (c *Client) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(b)
+	if body == nil {
+		return c.sendRaw(ctx, method, path, nil, "")
 	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return c.sendRaw(ctx, method, path, bytes.NewReader(b), "application/json")
+}
+
+// sendRaw is send with an already encoded body of the given content type.
+func (c *Client) sendRaw(ctx context.Context, method, path string, rd io.Reader, contentType string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if rd != nil {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
@@ -291,4 +297,43 @@ func (c *Client) IDs(context.Context) ([]string, error) {
 		return nil, errors.New("bookorbit: catalogue not listed")
 	}
 	return slices.Sorted(maps.Keys(c.cards)), nil
+}
+
+// Libraries lists the libraries the API key can see.
+func (c *Client) Libraries(ctx context.Context) ([]importing.Library, error) {
+	var raw []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/libraries", nil, &raw); err != nil {
+		return nil, err
+	}
+	libs := make([]importing.Library, len(raw))
+	for i, l := range raw {
+		libs[i] = importing.Library{ID: importing.LibraryID(l.ID), Name: l.Name}
+	}
+	return libs, nil
+}
+
+// Upload streams r into the library as a book file called name.
+func (c *Client) Upload(ctx context.Context, lib importing.LibraryID, name string, r io.Reader) error {
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	go func() {
+		part, err := mw.CreateFormFile("file", name)
+		if err == nil {
+			_, err = io.Copy(part, r)
+		}
+		if err == nil {
+			err = mw.Close()
+		}
+		_ = pw.CloseWithError(err) // nil closes normally
+	}()
+	resp, err := c.sendRaw(ctx, http.MethodPost, fmt.Sprintf("/libraries/%d/upload", lib), pr, mw.FormDataContentType())
+	_ = pr.CloseWithError(err) // unblocks the writer when the request ended early
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	return nil
 }

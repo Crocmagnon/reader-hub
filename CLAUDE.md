@@ -46,4 +46,6 @@ clients' integration tests): `dev/stack/README.md`.
 `docs/superpowers/plans/2026-11-30-status-checkboxes-random.md` (status checkboxes and random sort) and
 `docs/superpowers/plans/2026-11-30-links-qr-readeck.md` (link menu: QR code and save to Readeck) and
 `docs/superpowers/specs/2026-11-30-display-order-design.md` (display order spec) and
-`docs/superpowers/plans/2026-11-30-display-order.md` (plan of the display order).
+`docs/superpowers/plans/2026-11-30-display-order.md` (plan of the display order) and
+`docs/superpowers/specs/2026-12-01-adobe-import-design.md` (Adobe import spec) and
+`docs/superpowers/plans/2026-12-01-adobe-import.md` (plan of the Adobe import).

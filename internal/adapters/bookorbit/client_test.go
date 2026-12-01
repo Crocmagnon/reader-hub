@@ -1,10 +1,13 @@
 package bookorbit
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
 )
 
@@ -42,6 +46,7 @@ type fakeBO struct {
 	fail       map[string]int // "METHOD path" → status code
 	result     string         // the PUT's result status; "" is saved
 	ignorePage bool           // serve page 0 whatever the page asked
+	uploaded   string         // "field filename content" of the last upload
 }
 
 func newFake(t *testing.T, books ...map[string]any) (*fakeBO, *Client) {
@@ -67,6 +72,18 @@ func (f *fakeBO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case route == "GET /api/v1/libraries":
+		_, _ = io.WriteString(w, `[{"id":1,"name":"Livres","icon":"x","bookCount":3},{"id":2,"name":"BD","extra":{"a":1}}]`)
+	case route == "POST /api/v1/libraries/2/upload":
+		_, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		p, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).NextPart()
+		if err != nil {
+			f.t.Errorf("multipart: %v", err)
+			return
+		}
+		data, _ := io.ReadAll(p)
+		f.uploaded = p.FormName() + " " + p.FileName() + " " + string(data)
+		w.WriteHeader(http.StatusCreated)
 	case route == "POST /api/v1/books/query":
 		f.query(w, body)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/books/files/"):
@@ -427,5 +444,33 @@ func TestClient_EchoStable(t *testing.T) {
 	list(t, c)
 	if it, err := c.Item(t.Context(), "7"); err != nil || it.Raw != "p=33.3" {
 		t.Errorf("raw %q, %v", it.Raw, err)
+	}
+}
+
+func TestClient_Libraries(t *testing.T) {
+	_, c := newFake(t)
+	got, err := c.Libraries(t.Context())
+	want := []importing.Library{{ID: 1, Name: "Livres"}, {ID: 2, Name: "BD"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("got %v, %v; want %v", got, err, want)
+	}
+}
+
+func TestClient_Upload(t *testing.T) {
+	f, c := newFake(t)
+	if err := c.Upload(t.Context(), 2, "Dune.epub", strings.NewReader("epub bytes")); err != nil {
+		t.Fatal(err)
+	}
+	if want := "file Dune.epub epub bytes"; f.uploaded != want {
+		t.Errorf("uploaded %q, want %q", f.uploaded, want)
+	}
+}
+
+func TestClient_UploadForbidden(t *testing.T) {
+	f, c := newFake(t)
+	f.fail["POST /api/v1/libraries/2/upload"] = http.StatusForbidden
+	err := c.Upload(t.Context(), 2, "Dune.epub", strings.NewReader("x"))
+	if err == nil || !strings.Contains(err.Error(), "403") {
+		t.Errorf("err = %v, want one with 403", err)
 	}
 }

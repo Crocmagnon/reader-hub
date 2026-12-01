@@ -26,12 +26,19 @@ type Config struct {
 	Users    []User
 	Web      *Web      // nil: no web UI configured
 	Firmware *Firmware // nil: no firmware updates offered
+	Adobe    *Adobe    // nil: no Adobe import
 }
 
 // Firmware is the firmware updates' section: the GitHub repository ("owner/name")
 // whose releases are offered, where their images are cached, and the API's URL.
 type Firmware struct {
 	Repo, CacheDir, APIURL string
+}
+
+// Adobe is the Adobe activation used to import protected books. Each file resolves
+// like token_file and is never read by Load.
+type Adobe struct {
+	DeviceFile, ActivationFile, DeviceKeyFile string
 }
 
 // Web is the web UI's section. URL and DeviceURL are https origins, Issuer an
@@ -101,6 +108,11 @@ type file struct {
 		CacheDir string `json:"cache_dir"`
 		APIURL   string `json:"api_url"`
 	} `json:"firmware"`
+	Adobe *struct {
+		DeviceFile     string `json:"device_file"`
+		ActivationFile string `json:"activation_file"`
+		DeviceKeyFile  string `json:"device_key_file"`
+	} `json:"adobe"`
 	Users []struct {
 		ID       string  `json:"id"`
 		Login    string  `json:"login"`
@@ -172,6 +184,13 @@ func Load(path string) (Config, error) {
 			return Config{}, fmt.Errorf("firmware.api_url %q is not an absolute http(s) URL", c.APIURL)
 		}
 		cfg.Firmware = &c
+	}
+	if a := f.Adobe; a != nil {
+		if a.DeviceFile == "" || a.ActivationFile == "" || a.DeviceKeyFile == "" {
+			return Config{}, errors.New("adobe: device_file, activation_file and device_key_file are required")
+		}
+		cfg.Adobe = &Adobe{DeviceFile: credentialFile(a.DeviceFile), ActivationFile: credentialFile(a.ActivationFile),
+			DeviceKeyFile: credentialFile(a.DeviceKeyFile)}
 	}
 	users := map[string]bool{}
 	logins := map[string]string{}

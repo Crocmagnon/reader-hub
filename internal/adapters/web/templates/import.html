@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>Importer un livre</h1>
+<p>Un livre protégé par Adobe (.acsm, .epub ou .pdf) est déverrouillé puis envoyé à BookOrbit.</p>
+{{with .LibErr}}<p class="error" role="alert">BookOrbit est injoignable : {{.}}</p>{{end}}
+<form method="post" action="/web/import" enctype="multipart/form-data">
+<div class="field">
+<label for="file">Fichier</label>
+<input type="file" id="file" name="file" accept=".acsm,.epub,.pdf" required{{if .LibErr}} disabled{{end}}>
+</div>
+<div class="field">
+<label for="library">Bibliothèque</label>
+<select id="library" name="library" required{{if .LibErr}} disabled{{end}}>{{range .Libraries}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+</div>
+<div class="form-bar"><button type="submit"{{if .LibErr}} disabled{{end}}>Importer</button> <a class="button" href="/web/">Annuler</a></div>
+</form>
+<section class="card">
+<div class="card-head"><h2>Imports en attente</h2></div>
+{{with .Pending}}<ul class="items">
+{{range .}}<li class="line"><span class="name">{{.Name}}</span>
+<form class="count" method="post" action="/web/import/{{.ID}}/retry"><button type="submit">Réessayer</button> <a class="danger-link" href="/web/import/{{.ID}}/delete" aria-label="Supprimer « {{.Name}} »">Supprimer</a></form>
+<span class="brief">le {{date .Created "—"}}</span>
+{{with .Err}}<code class="error-message">{{.}}</code>{{end}}</li>
+{{end}}</ul>{{else}}<p class="empty">Aucun import en attente.</p>{{end}}
+</section>
+{{end}}

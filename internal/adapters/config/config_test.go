@@ -216,3 +216,23 @@ func TestConfig_FirmwareRepoRequired(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig_Adobe(t *testing.T) {
+	t.Setenv("CREDENTIALS_DIRECTORY", "/creds")
+	cfg, err := Load(write(t, `{"state_dir":"/s","adobe":{"device_file":"adobe-device",
+		"activation_file":"/abs/activation","device_key_file":"adobe-devicesalt"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Adobe{DeviceFile: "/creds/adobe-device", ActivationFile: "/abs/activation", DeviceKeyFile: "/creds/adobe-devicesalt"}
+	if cfg.Adobe == nil || *cfg.Adobe != want {
+		t.Errorf("adobe = %+v, want %+v", cfg.Adobe, want)
+	}
+	if cfg, err = Load(write(t, `{"state_dir":"/s"}`)); err != nil || cfg.Adobe != nil {
+		t.Errorf("absent: %+v, %v", cfg.Adobe, err)
+	}
+	_, err = Load(write(t, `{"state_dir":"/s","adobe":{"device_file":"d","activation_file":"a"}}`))
+	if err == nil || err.Error() != "adobe: device_file, activation_file and device_key_file are required" {
+		t.Errorf("partial: %v", err)
+	}
+}

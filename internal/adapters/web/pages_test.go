@@ -82,6 +82,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 		"/web/", "/web/config", "/web/devices/new", "/web/devices/d1/revoke",
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
 		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete", "/web/order",
+		"/web/import", "/web/import/i1/delete",
 	} {
 		wantRedirect(t, h.get(path), http.StatusSeeOther, "/web/login")
 		wantRedirect(t, h.do(http.MethodHead, path), http.StatusSeeOther, "/web/login")
@@ -91,6 +92,7 @@ func TestWeb_RoutesWithoutSession(t *testing.T) {
 		"/web/libraries/new", "/web/libraries/l1", "/web/libraries/l1/delete",
 		"/web/groups/new", "/web/groups/g1", "/web/groups/g1/delete",
 		"/web/libraries/l1/move", "/web/groups/g1/move",
+		"/web/import", "/web/import/i1/retry", "/web/import/i1/delete",
 	} {
 		r := h.post(path, libForm("x"))
 		wantStatus(t, r, http.StatusUnauthorized)
