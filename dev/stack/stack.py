@@ -35,8 +35,7 @@ Usable as a library (import stack) or as a CLI:
     stack.py wait-url <url>                          wait until something answers at the URL
 
 Except `readeck token`, `miniflux key`, `bookorbit seed`, `github-release`, `feed` and `epub`, the
-commands read
-URLs and tokens from run/env.
+commands read URLs and tokens from run/env.
 Standard library only.
 """
 
@@ -323,6 +322,8 @@ def github_release(release_dir, github_url, out, repo="Crocmagnon/reader-xteink"
     if not bins:
         raise SystemExit(f"github-release: no reader-xteink-*.bin in {release_dir}")
     m = re.fullmatch(r"reader-xteink-(.+)-[a-z0-9_]+\.bin", os.path.basename(bins[0]))
+    if not m:
+        raise SystemExit(f"github-release: {os.path.basename(bins[0])} does not match reader-xteink-<tag>-<device>.bin")
     os.makedirs(os.path.join(out, "assets"), exist_ok=True)
     assets = []
     for path in [*bins, os.path.join(release_dir, "SHA256SUMS")]:
