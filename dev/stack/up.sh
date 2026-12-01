@@ -21,7 +21,8 @@ run=$here/run
 env=$run/env
 stack() { python3 "$here/stack.py" "$@"; }
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
-secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(24))'; }
+# A letter first: a secret starting with - was once read as an option (BookOrbit's node: bad option).
+secret() { python3 -c 'import secrets; print("s" + secrets.token_urlsafe(24))'; }
 record() { echo "$1=$2" >>"$env"; }
 # Runs a command in the background, logging to run/<name>.log, and records its PID.
 start() {
