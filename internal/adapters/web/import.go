@@ -53,7 +53,7 @@ func (s *server) handleImportPage(w http.ResponseWriter, r *http.Request, user r
 		Libraries []importing.Library
 		LibErr    string
 		Pending   []importing.Pending
-	}{page{User: user, Title: "Importer un livre"}, libs, libErr, pending})
+	}{page{User: user, Title: "Importer un livre", Import: true}, libs, libErr, pending})
 }
 
 func (s *server) handleImport(w http.ResponseWriter, r *http.Request, user reading.UserID) {
@@ -120,7 +120,7 @@ func (s *server) handleDeleteImport(w http.ResponseWriter, r *http.Request, user
 		s.render(w, http.StatusOK, "import_delete", struct {
 			page
 			Name string
-		}{page{User: user, Title: "Supprimer un import"}, p.Name})
+		}{page{User: user, Title: "Supprimer un import", Import: true}, p.Name})
 		return
 	}
 	switch err := s.imp.Discard(user, p.ID); {
@@ -153,7 +153,7 @@ func (s *server) importResult(w http.ResponseWriter, r *http.Request, user readi
 	switch {
 	case err == nil:
 		s.log.Info("book imported", "user", user, "name", name, "library", lib)
-		s.render(w, http.StatusOK, "message", page{User: user, Title: "Livre importé", Text: "« " + name + " » ajouté à « " + lib + " »."})
+		s.render(w, http.StatusOK, "message", page{User: user, Import: true, Title: "Livre importé", Text: "« " + name + " » ajouté à « " + lib + " »."})
 	case errors.Is(err, importing.ErrUnsupported):
 		s.importMessage(w, user, http.StatusUnprocessableEntity, "Format non pris en charge : un fichier .acsm, .epub ou .pdf est attendu.")
 	case errors.Is(err, importing.ErrNotFound):
@@ -178,5 +178,5 @@ func (s *server) importResult(w http.ResponseWriter, r *http.Request, user readi
 }
 
 func (s *server) importMessage(w http.ResponseWriter, user reading.UserID, status int, text string) {
-	s.render(w, status, "message", page{User: user, Title: "Import échoué", Text: text})
+	s.render(w, status, "message", page{User: user, Import: true, Title: "Import échoué", Text: text})
 }
