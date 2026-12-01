@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
@@ -76,6 +77,29 @@ func TestDownloadFollowsRedirect(t *testing.T) {
 	got, err := io.ReadAll(rc)
 	if err != nil || !bytes.Equal(got, body) {
 		t.Fatalf("Download = %q, %v; want %q", got, err, body)
+	}
+}
+
+func TestDownloadNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+
+	_, err := New(srv.URL, "o/r", srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
+	if !errors.Is(err, firmware.ErrNoFirmware) {
+		t.Fatalf("err = %v, want ErrNoFirmware", err)
+	}
+}
+
+func TestDownloadTooLargeContentLength(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(maxAssetSize+1))
+		w.WriteHeader(http.StatusOK) // no body: only the early refusal can produce the error
+	}))
+	defer srv.Close()
+
+	_, err := New(srv.URL, "o/r", srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
+	if !errors.Is(err, firmware.ErrUpstream) {
+		t.Fatalf("err = %v, want ErrUpstream", err)
 	}
 }
 
