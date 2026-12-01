@@ -107,9 +107,12 @@ func TestImport_BookOrbitUnreachable(t *testing.T) {
 
 func TestImport_Success(t *testing.T) {
 	h, shelf, _ := importHarness(t)
-	wantBody(t, h.get("/web/"), `href="/web/import"`, "Importer un livre")
+	// In the top navigation, current on the import page and not on the collections page.
+	home := h.get("/web/")
+	wantBody(t, home, `<a href="/web/import">Importer un livre</a>`, `<a href="/web/" aria-current="page">Collections</a>`)
 	page := h.get("/web/import")
 	wantStatus(t, page, http.StatusOK)
+	wantBody(t, page, `<a href="/web/import" aria-current="page">Importer un livre</a>`, `<a href="/web/">Collections</a>`)
 	wantBody(t, page, `<option value="1">Livres</option>`, `enctype="multipart/form-data"`)
 
 	r := h.upload("Dune.epub", strings.NewReader("book"))

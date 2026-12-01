@@ -88,7 +88,7 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, log *slo
 		panic(err) // cmd imports time/tzdata
 	}
 	s := &server{cfg: cfg, manage: manage, imp: imp, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL }, "percent": percent, "join": join, "statusText": statusText}
+	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL }, "percent": percent, "join": join, "statusText": statusText, "canImport": s.canImport}
 	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "group_form", "group_delete", "order", "config", "import", "import_delete"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
 	}
@@ -166,7 +166,8 @@ type page struct {
 	User        reading.UserID // the session's user; empty on pages shown without one
 	Title, Text string
 	LoginLink   bool
-	Config      bool // a configuration page, for the navigation; otherwise a collections page
+	Config      bool // a configuration page, for the navigation
+	Import      bool // an import page, for the navigation; neither: a collections page
 }
 
 func (s *server) render(w http.ResponseWriter, status int, name string, data any) {
@@ -268,8 +269,7 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading
 		page
 		Libraries []hub.LibraryInfo // without a group
 		Groups    []groupView
-		Import    bool
-	}{page{User: user}, lone, views, s.canImport(user)})
+	}{page{User: user}, lone, views})
 }
 
 func (s *server) handleConfig(w http.ResponseWriter, r *http.Request, user reading.UserID) {
