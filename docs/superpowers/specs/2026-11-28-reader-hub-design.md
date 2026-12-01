@@ -54,8 +54,9 @@ services. The design must not block that.
   the rest. crosspoint-sync is retired when the devices move to reader-hub, and its statistics stop
   until reader-hub has its own (Gabriel's decision).
 - No library editing from the devices.
-- No adding or editing books, articles or feeds through reader-hub: that stays in BookOrbit,
-  Readeck and Miniflux.
+- No adding or editing books, articles or feeds through reader-hub, except importing
+  Adobe-protected books into BookOrbit (`2026-12-01-adobe-import-design.md`): the rest stays in
+  BookOrbit, Readeck and Miniflux.
 - No "finished at 98 %" threshold: the clients send "finished" explicitly.
 
 ## Anti-goals
@@ -566,6 +567,17 @@ Gabriel's decision: everything existing is imported once, when moving to reader-
 - A NixOS module in nixos-config: service, state directory, configuration (users, source
   connections, libraries), agenix secrets for upstream credentials, healthchecks, restic backup of
   the state directory.
+- Optional `adobe` section, for importing Adobe-protected books (`2026-12-01-adobe-import-design.md`):
+
+  ```json
+  "adobe": {"device_file": "adobe-device", "activation_file": "adobe-activation", "device_key_file": "adobe-devicesalt"}
+  ```
+
+  The three files (libgourou's `device.xml`, `activation.xml` and `devicesalt`) are required
+  together and resolve like `token_file`. `serve` copies them once into `<state_dir>/adobe/` and the
+  tools use that working copy from then on (libgourou writes to `activation.xml`); when the
+  configured files differ from it, the copy wins and a warning is logged. To switch activation,
+  delete `<state_dir>/adobe/`. The service needs `acsmdownloader` and `adept_remove` on its `PATH`.
 - The device API must be reachable outside the tailnet, like the current KOSync and OPDS endpoints:
   public, token-authenticated, exposed through Caddy.
 

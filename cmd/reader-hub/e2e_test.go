@@ -166,7 +166,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	if o.web {
-		ui, err := a.webHandler(*cfg.Web, issuer.Client())
+		ui, err := a.webHandler(*cfg.Web, issuer.Client(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

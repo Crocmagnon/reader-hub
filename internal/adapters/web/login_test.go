@@ -24,6 +24,7 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/adapters/sqlite"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/web"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
@@ -61,7 +62,10 @@ type harness struct {
 	store  *sqlite.Store
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T) *harness { t.Helper(); return newHarnessWith(t, nil) }
+
+// newHarnessWith passes imp to the UI; with imp, alice also has a BookOrbit.
+func newHarnessWith(t *testing.T, imp *importing.Service) *harness {
 	t.Helper()
 	f := newFakeIssuer(t)
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "hub.db"))
@@ -77,8 +81,12 @@ func newHarness(t *testing.T) *harness {
 	tx := func(ctx context.Context, fn func(hub.ManageStore) error) error {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
+	aliceSources := []string{"src"}
+	if imp != nil {
+		aliceSources = append(aliceSources, "bookorbit")
+	}
 	manage := hub.NewManageService(tx,
-		map[reading.UserID][]string{"alice": {"src"}, "bob": {"src"}},
+		map[reading.UserID][]string{"alice": aliceSources, "bob": {"src"}},
 		map[string]reading.UserID{"alice": "alice"})
 
 	logs := &lockedBuffer{}
@@ -87,7 +95,7 @@ func newHarness(t *testing.T) *harness {
 	handler, err := web.New(web.Config{
 		URL: uiURL, DeviceURL: deviceURL, Issuer: f.URL,
 		ClientID: clientID, ClientSecret: clientSecret, HTTPClient: f.Client(),
-	}, manage, slog.New(slog.NewTextHandler(logs, nil)))
+	}, manage, imp, slog.New(slog.NewTextHandler(logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +529,7 @@ func TestWeb_HeadWithoutSessionRedirects(t *testing.T) {
 }
 
 func TestNew_RequiresHTTPClient(t *testing.T) {
-	if _, err := web.New(web.Config{}, nil, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := web.New(web.Config{}, nil, nil, slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("New without HTTPClient succeeded")
 	}
 }

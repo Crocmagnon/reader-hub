@@ -20,12 +20,14 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/github"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/httpapi"
+	"github.com/Crocmagnon/reader-hub/internal/adapters/libgourou"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/miniflux"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/readeck"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/sqlite"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/web"
 	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
+	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
@@ -180,7 +182,7 @@ func (a *app) rootHandler(web http.Handler) http.Handler {
 
 // webHandler builds the web UI from its configuration section; hc talks to the
 // OIDC issuer.
-func (a *app) webHandler(w config.Web, hc *http.Client) (http.Handler, error) {
+func (a *app) webHandler(w config.Web, hc *http.Client, imp *importing.Service) (http.Handler, error) {
 	secret, err := os.ReadFile(w.ClientSecretFile)
 	if err != nil {
 		return nil, fmt.Errorf("web: %w", err)
@@ -192,7 +194,71 @@ func (a *app) webHandler(w config.Web, hc *http.Client) (http.Handler, error) {
 	return web.New(web.Config{
 		URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
 		HTTPClient: hc,
-	}, a.manage, log)
+	}, a.manage, imp, log)
+}
+
+// importer builds the Adobe import from cfg, or returns nil without an adobe section.
+// The tools use a working copy of the activation in <state_dir>/adobe/, made from
+// the configured files when missing: libgourou writes to activation.xml. To switch
+// to another activation, delete <state_dir>/adobe/.
+func importer(cfg config.Config) (*importing.Service, error) {
+	if cfg.Adobe == nil {
+		return nil, nil
+	}
+	dir := filepath.Join(cfg.StateDir, "adobe")
+	warn, err := libgourou.Prepare(dir, cfg.Adobe.DeviceFile, cfg.Adobe.ActivationFile, cfg.Adobe.DeviceKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("adobe: %w", err)
+	}
+	if warn {
+		log.Warn("the Adobe working copy differs from the configured files and wins; delete it to use them", "dir", dir)
+	}
+	shelf := bookorbitShelf{users: map[reading.UserID]config.Conn{}, hc: &http.Client{Timeout: 5 * time.Minute}}
+	for _, u := range cfg.Users {
+		if u.BookOrbit != nil {
+			shelf.users[u.ID] = *u.BookOrbit
+		}
+	}
+	return importing.NewService(libgourou.Tools{Dir: dir}, shelf, files.NewImports(filepath.Join(cfg.StateDir, "imports"))), nil
+}
+
+// bookorbitShelf uploads books to each user's BookOrbit; it implements importing.Shelf.
+type bookorbitShelf struct {
+	users map[reading.UserID]config.Conn
+	hc    *http.Client // long timeout: uploads of large books
+}
+
+func (s bookorbitShelf) client(user reading.UserID) (*bookorbit.Client, error) {
+	b, ok := s.users[user]
+	if !ok {
+		return nil, hub.ErrNotConfigured
+	}
+	token, err := readToken(b.TokenFile)
+	if err != nil {
+		return nil, err
+	}
+	return bookorbit.New(b.URL, token, s.hc), nil
+}
+
+func (s bookorbitShelf) Libraries(ctx context.Context, user reading.UserID) ([]importing.Library, error) {
+	c, err := s.client(user)
+	if err != nil {
+		return nil, err
+	}
+	return c.Libraries(ctx)
+}
+
+func (s bookorbitShelf) Upload(ctx context.Context, user reading.UserID, lib importing.LibraryID, name, path string) error {
+	c, err := s.client(user)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return c.Upload(ctx, lib, name, f)
 }
 
 // warnIgnoredLibraries is logged by serve only.
@@ -274,7 +340,11 @@ func serve(cfg config.Config, _ []string) error {
 	a.warnIgnoredLibraries()
 	var webHandler http.Handler
 	if cfg.Web != nil {
-		if webHandler, err = a.webHandler(*cfg.Web, &http.Client{Timeout: 10 * time.Second}); err != nil {
+		imp, err := importer(cfg)
+		if err != nil {
+			return err
+		}
+		if webHandler, err = a.webHandler(*cfg.Web, &http.Client{Timeout: 10 * time.Second}, imp); err != nil {
 			return err
 		}
 	}
