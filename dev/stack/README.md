@@ -72,6 +72,8 @@ dev/stack/stack.py bookorbit status <id> read   # or unread, reading…
 dev/stack/stack.py bookorbit progress <id> 40   # percentage of the primary file
 dev/stack/stack.py bookorbit scan          # rescans the libraries (as the owner: keys cannot)
 dev/stack/stack.py hub count
+dev/stack/stack.py hub group articles Articles readeck flux   # a group, as the web UI would make it
+dev/stack/stack.py hub ungroup articles
 dev/stack/stack.py epub out.epub "Title" "Author" en dev/stack/articles/orchard.html
 ```
 
