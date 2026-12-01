@@ -23,6 +23,9 @@ Usable as a library (import stack) or as a CLI:
     stack.py bookorbit progress <id> <0-100>         on the book's primary file
     stack.py bookorbit scan                          rescan every library
     stack.py hub count                               number of documents a device sees
+    stack.py hub group <id> <name> <library>…        put the libraries in a plain group (made or
+                                                     renamed); the web UI needs OIDC, absent here
+    stack.py hub ungroup <id>                        remove the group, its libraries ungrouped
     stack.py feed <template> <articles-dir> <articles-url>   print the articles' RSS feed
     stack.py epub <out> <title> <author> <lang> <chapter.html>…
                                                      an EPUB, one chapter per article's <article>
@@ -41,6 +44,7 @@ import json
 import mimetypes
 import os
 import re
+import sqlite3
 import sys
 import time
 import urllib.error
@@ -313,6 +317,27 @@ def hub_sync(env=None):
                    {"updates": [], "held": {}})[2]
 
 
+def hub_db():
+    """reader-hub's database (the stack has no web UI: it needs an OIDC issuer)."""
+    return sqlite3.connect(os.path.join(HERE, "run", "hub-state", "reader-hub.db"), timeout=5)
+
+
+def hub_group(gid, name, libraries, user="dev"):
+    """As the web UI's group form: a plain group (no repeat) holding the libraries, last in order."""
+    with hub_db() as db:
+        db.execute("""INSERT INTO library_groups (user_id, id, position, name, repeat_by, template)
+            VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM library_groups WHERE user_id = ?), ?, '', '{}')
+            ON CONFLICT (user_id, id) DO UPDATE SET name = excluded.name""", (user, gid, user, name))
+        db.execute(f"UPDATE libraries SET group_id = ? WHERE user_id = ? AND id IN ({','.join('?' * len(libraries))})",
+                   (gid, user, *libraries))
+
+
+def hub_ungroup(gid, user="dev"):
+    with hub_db() as db:
+        db.execute("UPDATE libraries SET group_id = '' WHERE user_id = ? AND group_id = ?", (user, gid))
+        db.execute("DELETE FROM library_groups WHERE user_id = ? AND id = ?", (user, gid))
+
+
 def main(args):
     match args:
         case ["readeck", "token", url, user, password]:
@@ -355,6 +380,10 @@ def main(args):
             print(feed(template, articles_dir, articles_url))
         case ["hub", "count"]:
             print(hub_sync()["count"])
+        case ["hub", "group", gid, name, *libraries] if libraries:
+            hub_group(gid, name, libraries)
+        case ["hub", "ungroup", gid]:
+            hub_ungroup(gid)
         case ["wait-url", url]:
             wait(lambda: answers(url), 30, what=url)
         case _:
