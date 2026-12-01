@@ -23,7 +23,10 @@ const (
 	tagPrefix    = "xteink-"
 	sumsName     = "SHA256SUMS"
 	releaseReuse = 10 * time.Minute
-	maxSumsSize  = 64 << 10
+	// downloadTimeout bounds an image download, which runs detached from the
+	// caller under the service lock: a stalled upstream must not hold it forever.
+	downloadTimeout = 5 * time.Minute
+	maxSumsSize     = 64 << 10
 )
 
 var (
@@ -39,6 +42,7 @@ type Board string
 
 var boardRE = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+// ParseBoard validates a board name: 1 to 32 of [a-z0-9_].
 func ParseBoard(s string) (Board, error) {
 	if !boardRE.MatchString(s) {
 		return "", fmt.Errorf("board %q: invalid", s)
@@ -110,20 +114,28 @@ type Service struct {
 	now      func() time.Time
 	log      *slog.Logger
 
-	// ponytail: one lock across the download, so concurrent checks download once;
-	// per-board locks if several boards check at once.
+	downloadTimeout time.Duration
+
+	// ponytail: one lock across Latest and its download, so concurrent checks
+	// download once; per-board locks if several boards check at once.
 	mu      sync.Mutex
 	release *Release // seen last, at fetched
 	fetched time.Time
 	offers  map[offerKey]Offer
-	offered map[reading.FileVersion]bool
+
+	// offeredMu is separate so Open never waits behind a download.
+	offeredMu sync.Mutex
+	offered   map[reading.FileVersion]bool
 }
 
+// NewService returns a service that reads releases from r and keeps verified
+// images in b; now is the clock for the release reuse.
 func NewService(r Releases, b Blobs, now func() time.Time, log *slog.Logger) *Service {
 	return &Service{
 		releases: r, blobs: b, now: now, log: log,
-		offers:  map[offerKey]Offer{},
-		offered: map[reading.FileVersion]bool{},
+		downloadTimeout: downloadTimeout,
+		offers:          map[offerKey]Offer{},
+		offered:         map[reading.FileVersion]bool{},
 	}
 }
 
@@ -156,7 +168,9 @@ func (s *Service) Latest(ctx context.Context, b Board) (Offer, error) {
 		return Offer{}, err
 	}
 	s.offers[key] = o
+	s.offeredMu.Lock()
 	s.offered[o.SHA256] = true
+	s.offeredMu.Unlock()
 	return o, nil
 }
 
@@ -184,23 +198,37 @@ func (s *Service) verify(ctx context.Context, rel Release, b Board) (Offer, erro
 	if !ok {
 		return Offer{}, fmt.Errorf("%w: %s of %s has no %s", ErrNoFirmware, sumsName, rel.Tag, name)
 	}
-	offer := Offer{Version: v, Board: b, Size: asset.Size, SHA256: want}
+	offer := Offer{Version: v, Board: b, SHA256: want}
 
 	if f, err := s.blobs.Open(want); err == nil {
-		_ = f.Close()
+		defer func() { _ = f.Close() }()
+		size, err := f.Seek(0, io.SeekEnd)
+		if err != nil {
+			return Offer{}, fmt.Errorf("size of cached %s: %w", name, err)
+		}
+		offer.Size = size
 		return offer, nil
 	}
 
-	// A device that gives up must not cut the server's download.
-	body, err := s.releases.Download(context.WithoutCancel(ctx), asset)
+	// A device that gives up must not cut the server's download, but a stalled
+	// upstream must not hold the lock forever: detached, with its own timeout.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.downloadTimeout)
+	defer cancel()
+	body, err := s.releases.Download(dctx, asset)
 	if err != nil {
 		return Offer{}, fmt.Errorf("%w: download %s: %w", ErrUpstream, name, err)
 	}
 	defer func() { _ = body.Close() }()
-	got, n, err := s.blobs.Put(body)
-	if err != nil {
-		return Offer{}, fmt.Errorf("%w: store %s: %w", ErrUpstream, name, err)
+	src := &upstreamReader{r: body}
+	got, n, err := s.blobs.Put(src)
+	if src.err != nil {
+		return Offer{}, fmt.Errorf("%w: download %s: %w", ErrUpstream, name, src.err)
 	}
+	if err != nil {
+		return Offer{}, fmt.Errorf("store %s: %w", name, err)
+	}
+	// ponytail: a mismatch is not memoised, so every check downloads again;
+	// fine with manual checks, remember failed (tag, board) if checks get automatic.
 	if got != want {
 		s.log.Error("firmware hash mismatch", "asset", name, "want", want, "got", got)
 		if err := s.blobs.Remove(got); err != nil {
@@ -210,6 +238,21 @@ func (s *Service) verify(ctx context.Context, rel Release, b Board) (Offer, erro
 	}
 	offer.Size = n
 	return offer, nil
+}
+
+// upstreamReader records a read error, to tell an upstream failure from a
+// local one when Put fails.
+type upstreamReader struct {
+	r   io.Reader
+	err error
+}
+
+func (u *upstreamReader) Read(p []byte) (int, error) {
+	n, err := u.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		u.err = err
+	}
+	return n, err
 }
 
 func findAsset(rel Release, name string) (Asset, bool) {
@@ -239,7 +282,7 @@ func parseSums(r io.Reader) (map[string]reading.FileVersion, error) {
 	sums := map[string]reading.FileVersion{}
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
-		line := sc.Text()
+		line := sc.Text() // ScanLines drops a trailing \r
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -258,11 +301,15 @@ func parseSums(r io.Reader) (map[string]reading.FileVersion, error) {
 
 // Open returns the firmware of hash v, if this service has offered it.
 func (s *Service) Open(_ context.Context, v reading.FileVersion) (io.ReadSeekCloser, error) {
-	s.mu.Lock()
+	s.offeredMu.Lock()
 	ok := s.offered[v]
-	s.mu.Unlock()
+	s.offeredMu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("firmware %s: %w", v, ErrNoFirmware)
 	}
-	return s.blobs.Open(v)
+	f, err := s.blobs.Open(v)
+	if err != nil {
+		return nil, fmt.Errorf("firmware %s: %w: %w", v, ErrNoFirmware, err)
+	}
+	return f, nil
 }

@@ -2,6 +2,7 @@ package firmware
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -37,6 +38,7 @@ type fakeReleases struct {
 	down      bool
 	latest    int
 	downloads map[string]int
+	assetSize int64 // if set, the size the release reports for every asset
 	// onDownload, if set, runs when the firmware image download starts.
 	onDownload func(ctx context.Context) io.Reader
 }
@@ -61,7 +63,7 @@ func (f *fakeReleases) Latest(context.Context) (Release, error) {
 	}
 	r := Release{Tag: f.tag}
 	for name, b := range f.files {
-		r.Assets = append(r.Assets, Asset{Name: name, Size: int64(len(b)), URL: "https://example/" + name})
+		r.Assets = append(r.Assets, Asset{Name: name, Size: cmp.Or(f.assetSize, int64(len(b))), URL: "https://example/" + name})
 	}
 	return r, nil
 }
@@ -85,8 +87,9 @@ type nopSeekCloser struct{ *bytes.Reader }
 func (nopSeekCloser) Close() error { return nil }
 
 type fakeBlobs struct {
-	mu    sync.Mutex
-	files map[reading.FileVersion][]byte
+	mu     sync.Mutex
+	files  map[reading.FileVersion][]byte
+	putErr error
 }
 
 func newBlobs() *fakeBlobs { return &fakeBlobs{files: map[reading.FileVersion][]byte{}} }
@@ -95,6 +98,9 @@ func (b *fakeBlobs) Put(r io.Reader) (reading.FileVersion, int64, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return "", 0, err
+	}
+	if b.putErr != nil {
+		return "", 0, b.putErr
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -194,6 +200,7 @@ func TestLatestReusesCachedBlobAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newReleases()
+	r.assetSize = 999 // the size comes from the blob, not the release
 	s, _ := newService(r, b)
 	o, err := s.Latest(t.Context(), x4pro)
 	if err != nil {
@@ -236,6 +243,62 @@ func TestLatestDownloadSurvivesCancel(t *testing.T) {
 	}
 	if _, ok := b.files[sha(image)]; !ok {
 		t.Fatal("blob not stored")
+	}
+}
+
+// blockingReader blocks until its context is done, like a stalled upstream.
+type blockingReader struct{ ctx context.Context }
+
+func (b blockingReader) Read([]byte) (int, error) {
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+
+func TestLatestDownloadTimesOut(t *testing.T) {
+	r, b := newReleases(), newBlobs()
+	s, _ := newService(r, b)
+	s.downloadTimeout = 10 * time.Millisecond
+	openDone := make(chan error, 1)
+	r.onDownload = func(dctx context.Context) io.Reader {
+		go func() { // Open must not wait behind the download
+			_, err := s.Open(t.Context(), sha(image))
+			openDone <- err
+		}()
+		select {
+		case err := <-openDone:
+			if !errors.Is(err, ErrNoFirmware) {
+				t.Errorf("Open err = %v, want ErrNoFirmware", err)
+			}
+		case <-time.After(time.Second):
+			t.Error("Open waited behind the download")
+		}
+		return blockingReader{dctx}
+	}
+	if _, err := s.Latest(t.Context(), x4pro); !errors.Is(err, ErrUpstream) {
+		t.Fatalf("err = %v, want ErrUpstream", err)
+	}
+}
+
+func TestLatestStoreFailureIsLocal(t *testing.T) {
+	b := newBlobs()
+	b.putErr = errors.New("disk full")
+	s, _ := newService(newReleases(), b)
+	_, err := s.Latest(t.Context(), x4pro)
+	if err == nil || errors.Is(err, ErrUpstream) || errors.Is(err, ErrNoFirmware) {
+		t.Fatalf("err = %v, want a plain error", err)
+	}
+}
+
+func TestOpenOfferedBlobMissing(t *testing.T) {
+	b := newBlobs()
+	s, _ := newService(newReleases(), b)
+	o, err := s.Latest(t.Context(), x4pro)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.Remove(o.SHA256)
+	if _, err := s.Open(t.Context(), o.SHA256); !errors.Is(err, ErrNoFirmware) {
+		t.Fatalf("err = %v, want ErrNoFirmware", err)
 	}
 }
 
@@ -343,7 +406,7 @@ func TestOpenUnknownHash(t *testing.T) {
 
 func TestParseSums(t *testing.T) {
 	a, b := sha([]byte("a")), sha([]byte("b"))
-	got, err := parseSums(strings.NewReader(fmt.Sprintf("%s  a.bin\n\n%s *b.bin\n", a, strings.ToUpper(string(b)))))
+	got, err := parseSums(strings.NewReader(fmt.Sprintf("%s  a.bin\r\n\r\n%s *b.bin\r\n", a, strings.ToUpper(string(b)))))
 	if err != nil {
 		t.Fatal(err)
 	}
