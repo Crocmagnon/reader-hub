@@ -100,8 +100,8 @@ page.
 
 ## The page
 
-`GET /web/import` (route name is the builder's call), linked from the home page next to the other
-actions. Behind `s.authed` like the other pages, with the same CSRF protection as the other forms.
+`GET /web/import` (route name is the builder's call), linked from the top navigation
+(« Importer un livre », between Collections and Configuration). Behind `s.authed` like the other pages, with the same CSRF protection as the other forms.
 
 ```
 Importer un livre
