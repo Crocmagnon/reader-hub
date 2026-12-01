@@ -37,6 +37,7 @@ Standard library only.
 """
 
 import base64
+import contextlib
 import glob
 import html
 import http.cookiejar
@@ -324,16 +325,19 @@ def hub_db():
 
 def hub_group(gid, name, libraries, user="dev"):
     """As the web UI's group form: a plain group (no repeat) holding the libraries, last in order."""
-    with hub_db() as db:
+    with contextlib.closing(hub_db()) as db, db:
         db.execute("""INSERT INTO library_groups (user_id, id, position, name, repeat_by, template)
             VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM library_groups WHERE user_id = ?), ?, '', '{}')
             ON CONFLICT (user_id, id) DO UPDATE SET name = excluded.name""", (user, gid, user, name))
-        db.execute(f"UPDATE libraries SET group_id = ? WHERE user_id = ? AND id IN ({','.join('?' * len(libraries))})",
-                   (gid, user, *libraries))
+        updated = db.execute(
+            f"UPDATE libraries SET group_id = ? WHERE user_id = ? AND id IN ({','.join('?' * len(libraries))})",
+            (gid, user, *libraries)).rowcount
+        if updated != len(set(libraries)):
+            raise SystemExit(f"hub group: {len(set(libraries)) - updated} unknown library id(s) in {libraries}")
 
 
 def hub_ungroup(gid, user="dev"):
-    with hub_db() as db:
+    with contextlib.closing(hub_db()) as db, db:
         db.execute("UPDATE libraries SET group_id = '' WHERE user_id = ? AND group_id = ?", (user, gid))
         db.execute("DELETE FROM library_groups WHERE user_id = ? AND id = ?", (user, gid))
 
