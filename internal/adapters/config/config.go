@@ -15,13 +15,23 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
-const defaultListen = "127.0.0.1:8020"
+const (
+	defaultListen    = "127.0.0.1:8020"
+	defaultGitHubAPI = "https://api.github.com"
+)
 
 type Config struct {
 	Listen   string
 	StateDir string
 	Users    []User
-	Web      *Web // nil: no web UI configured
+	Web      *Web      // nil: no web UI configured
+	Firmware *Firmware // nil: no firmware updates offered
+}
+
+// Firmware is the firmware updates' section: the GitHub repository ("owner/name")
+// whose releases are offered, where their images are cached, and the API's URL.
+type Firmware struct {
+	Repo, CacheDir, APIURL string
 }
 
 // Web is the web UI's section. URL and DeviceURL are https origins, Issuer an
@@ -86,6 +96,11 @@ type file struct {
 			ClientSecretFile string `json:"client_secret_file"`
 		} `json:"oidc"`
 	} `json:"web"`
+	Firmware *struct {
+		Repo     string `json:"repo"`
+		CacheDir string `json:"cache_dir"`
+		APIURL   string `json:"api_url"`
+	} `json:"firmware"`
 	Users []struct {
 		ID       string  `json:"id"`
 		Login    string  `json:"login"`
@@ -141,6 +156,22 @@ func Load(path string) (Config, error) {
 			return Config{}, err
 		}
 		cfg.Web = &web
+	}
+	if fw := f.Firmware; fw != nil {
+		if owner, name, ok := strings.Cut(fw.Repo, "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+			return Config{}, fmt.Errorf("firmware.repo %q is not owner/name", fw.Repo)
+		}
+		c := Firmware{Repo: fw.Repo, CacheDir: fw.CacheDir, APIURL: fw.APIURL}
+		if c.CacheDir == "" {
+			c.CacheDir = filepath.Join(f.StateDir, "firmware")
+		}
+		if c.APIURL == "" {
+			c.APIURL = defaultGitHubAPI
+		}
+		if u, err := url.Parse(c.APIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("firmware.api_url %q is not an absolute http(s) URL", c.APIURL)
+		}
+		cfg.Firmware = &c
 	}
 	users := map[string]bool{}
 	logins := map[string]string{}

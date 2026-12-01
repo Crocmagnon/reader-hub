@@ -26,12 +26,16 @@ Usable as a library (import stack) or as a CLI:
     stack.py hub group <id> <name> <library>…        put the libraries in a plain group (made or
                                                      renamed); the web UI needs OIDC, absent here
     stack.py hub ungroup <id>                        remove the group, its libraries ungrouped
+    stack.py github-release <release-dir> <github-url> <out-dir>
+                                                     a fake GitHub tree in out-dir: the release dir's
+                                                     .bin and SHA256SUMS as the fork's latest release
     stack.py feed <template> <articles-dir> <articles-url>   print the articles' RSS feed
     stack.py epub <out> <title> <author> <lang> <chapter.html>…
                                                      an EPUB, one chapter per article's <article>
     stack.py wait-url <url>                          wait until something answers at the URL
 
-Except `readeck token`, `miniflux key`, `bookorbit seed`, `feed` and `epub`, the commands read
+Except `readeck token`, `miniflux key`, `bookorbit seed`, `github-release`, `feed` and `epub`, the
+commands read
 URLs and tokens from run/env.
 Standard library only.
 """
@@ -45,6 +49,7 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -311,6 +316,26 @@ def feed(template, articles_dir, articles_url):
         return f.read().replace("@ARTICLES_URL@", articles_url).replace("@ITEMS@", "\n".join(items))
 
 
+def github_release(release_dir, github_url, out, repo="Crocmagnon/reader-xteink"):
+    """A static tree shaped like GitHub's API: repos/<repo>/releases/latest (JSON, the tag from the
+    .bin's name) and the assets under assets/, which browser_download_url point at."""
+    bins = sorted(glob.glob(os.path.join(release_dir, "reader-xteink-*.bin")))
+    if not bins:
+        raise SystemExit(f"github-release: no reader-xteink-*.bin in {release_dir}")
+    m = re.fullmatch(r"reader-xteink-(.+)-[a-z0-9_]+\.bin", os.path.basename(bins[0]))
+    os.makedirs(os.path.join(out, "assets"), exist_ok=True)
+    assets = []
+    for path in [*bins, os.path.join(release_dir, "SHA256SUMS")]:
+        name = os.path.basename(path)
+        shutil.copyfile(path, os.path.join(out, "assets", name))
+        assets.append({"name": name, "size": os.path.getsize(path),
+                       "browser_download_url": f"{github_url}/assets/{name}"})
+    latest = os.path.join(out, "repos", repo, "releases", "latest")
+    os.makedirs(os.path.dirname(latest), exist_ok=True)
+    with open(latest, "w") as f:
+        json.dump({"tag_name": "xteink-" + m.group(1), "assets": assets}, f)
+
+
 def hub_sync(env=None):
     """An empty sync as the stack's device: the manifest it gets."""
     env = env or read_env()
@@ -380,6 +405,8 @@ def main(args):
             bookorbit_from_env(env).scan(env["BOOKORBIT_USER"], env["BOOKORBIT_PASSWORD"])
         case ["epub", out, title, author, lang, *chapters] if chapters:
             epub(out, title, author, lang, chapters)
+        case ["github-release", release_dir, github_url, out]:
+            github_release(release_dir, github_url, out)
         case ["feed", template, articles_dir, articles_url]:
             print(feed(template, articles_dir, articles_url))
         case ["hub", "count"]:

@@ -179,3 +179,40 @@ func TestConfig_BookOrbit(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig_FirmwareDefaults(t *testing.T) {
+	cfg, err := Load(write(t, `{"state_dir":"/var/lib/reader-hub","firmware":{"repo":"Crocmagnon/reader-xteink"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Firmware{Repo: "Crocmagnon/reader-xteink", CacheDir: "/var/lib/reader-hub/firmware", APIURL: "https://api.github.com"}
+	if cfg.Firmware == nil || *cfg.Firmware != want {
+		t.Fatalf("firmware = %+v, want %+v", cfg.Firmware, want)
+	}
+
+	cfg, err = Load(write(t, `{"state_dir":"/s","firmware":{"repo":"o/r","cache_dir":"/var/cache/fw","api_url":"http://127.0.0.1:9/"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = Firmware{Repo: "o/r", CacheDir: "/var/cache/fw", APIURL: "http://127.0.0.1:9/"}
+	if cfg.Firmware == nil || *cfg.Firmware != want {
+		t.Fatalf("firmware = %+v, want %+v", cfg.Firmware, want)
+	}
+
+	if cfg, err := Load(write(t, `{"state_dir":"/s"}`)); err != nil || cfg.Firmware != nil {
+		t.Fatalf("no firmware block: %+v, %v; want nil", cfg.Firmware, err)
+	}
+}
+
+func TestConfig_FirmwareRepoRequired(t *testing.T) {
+	for name, content := range map[string]string{
+		"no repo":       `{"state_dir":"/s","firmware":{}}`,
+		"repo no owner": `{"state_dir":"/s","firmware":{"repo":"reader-xteink"}}`,
+		"repo too deep": `{"state_dir":"/s","firmware":{"repo":"a/b/c"}}`,
+		"api_url":       `{"state_dir":"/s","firmware":{"repo":"o/r","api_url":"api.github.com"}}`,
+	} {
+		if _, err := Load(write(t, content)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

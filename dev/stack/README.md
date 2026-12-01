@@ -40,6 +40,17 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   by title), `serve`, and a loop running `reader-hub poll` every 2 seconds in place of the systemd
   timer. A first `poll` imports the articles before `up.sh` returns; a device `dev` (client
   `kobo`) is registered.
+- A fake GitHub, only with `FIRMWARE_RELEASE_DIR=<dir>` set: the directory's
+  `reader-xteink-<version>-<board>.bin` and `SHA256SUMS` (`sha256sum` output) become the fork's
+  latest release (tag `xteink-<version>`), a static tree written by `stack.py github-release` under
+  `run/github/` and served by `python3 -m http.server`. reader-hub gets a `firmware` block with
+  that `api_url`, so `GET /api/v1/firmware/latest?board=<board>` offers the `.bin`:
+
+  ```sh
+  d=$(mktemp -d); head -c 300000 /dev/urandom >"$d/reader-xteink-2099.1.1-x4pro.bin"
+  (cd "$d" && sha256sum reader-xteink-*.bin >SHA256SUMS)
+  FIRMWARE_RELEASE_DIR=$d dev/stack/up.sh
+  ```
 
 Every port is picked free at startup. `up.sh` refuses to start while `run/` exists; logs are
 in `run/*.log` while the stack runs.
@@ -49,7 +60,8 @@ in `run/*.log` while the stack runs.
 Shell-sourceable `KEY=value` lines: `ARTICLES_URL`, `READECK_URL`, `READECK_USER`,
 `READECK_PASSWORD`, `READECK_TOKEN`, `MINIFLUX_URL`, `MINIFLUX_USER`, `MINIFLUX_PASSWORD`,
 `MINIFLUX_TOKEN`, `BOOKORBIT_URL`, `BOOKORBIT_USER`, `BOOKORBIT_PASSWORD`, `BOOKORBIT_TOKEN` (the
-API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's) and the `*_PID` of each process
+API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's), `GITHUB_URL` (with
+`FIRMWARE_RELEASE_DIR`) and the `*_PID` of each process
 (`POSTGRES_PID` and `BOOKORBIT_PID` are the attached `docker run`s). `up.sh` also prints the
 `[reader-hub]` section of a Kobo `Settings.toml`.
 

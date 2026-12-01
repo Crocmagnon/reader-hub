@@ -65,6 +65,8 @@ type envOpts struct {
 	// claire adds a second user, with her own login and Readeck, and no
 	// configured collection. Needs web.
 	claire bool
+	// firmwareAPI, if set, turns firmware updates on, from the GitHub API at that URL.
+	firmwareAPI string
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -131,6 +133,9 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 		}
 		claireJSON = fmt.Sprintf(`, {"id": "claire", "login": "claire", "readeck": {"url": %q, "token_file": %q}}`,
 			claireRd.srv.URL, claireTokenFile)
+	}
+	if o.firmwareAPI != "" {
+		webJSON += fmt.Sprintf(`"firmware": {"repo": "Crocmagnon/reader-xteink", "api_url": %q},`, o.firmwareAPI)
 	}
 	cfgFile := filepath.Join(dir, "config.json")
 	cfgJSON := fmt.Sprintf(`{
@@ -470,7 +475,13 @@ func (d *device) adopt(m wireManifest) {
 // download fetches a file the way a device does, returning the status and body.
 func (d *device) download(file string) (int, []byte) {
 	d.e.t.Helper()
-	req, _ := http.NewRequestWithContext(d.e.t.Context(), http.MethodGet, d.e.api.URL+"/api/v1/files/"+file, nil)
+	return d.get("/api/v1/files/" + file)
+}
+
+// get sends an authenticated GET and returns the answer's status and body.
+func (d *device) get(path string) (int, []byte) {
+	d.e.t.Helper()
+	req, _ := http.NewRequestWithContext(d.e.t.Context(), http.MethodGet, d.e.api.URL+path, nil)
 	req.Header.Set("Authorization", "Bearer "+d.token)
 	resp, err := d.e.dc.Do(req)
 	if err != nil {
