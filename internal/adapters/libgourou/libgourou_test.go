@@ -140,3 +140,25 @@ func TestPrepare(t *testing.T) {
 		t.Fatalf("copy overwritten: %q", b)
 	}
 }
+
+func TestFulfill_FailureOnStdout(t *testing.T) {
+	tools := Tools{Dir: "/w", Downloader: fake(t, "echo 'Message : E_ADEPT_X'; exit 1")}
+	_, err := tools.Fulfill(context.Background(), "b.acsm", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "E_ADEPT_X") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPrepare_PartialFailureRemovesDir(t *testing.T) {
+	src := t.TempDir()
+	d, k := filepath.Join(src, "d"), filepath.Join(src, "k")
+	write(t, d, []byte("d"), 0o644)
+	write(t, k, []byte("k"), 0o644)
+	dir := filepath.Join(t.TempDir(), "work")
+	if _, err := Prepare(dir, d, filepath.Join(src, "missing"), k); err == nil {
+		t.Fatal("expected error")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("dir still there: %v", err)
+	}
+}

@@ -50,11 +50,11 @@ func (t Tools) run(ctx context.Context, bin, def string, args ...string) error {
 		"-a", filepath.Join(t.Dir, activationFile),
 		"-k", filepath.Join(t.Dir, keyFile),
 	}
-	var stderr bytes.Buffer
+	var output bytes.Buffer
 	cmd := exec.CommandContext(ctx, bin, append(creds, args...)...)
-	cmd.Stderr = &stderr
+	cmd.Stdout, cmd.Stderr = &output, &output // libgourou prints exceptions to stdout too
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(output.String())
 		if len(msg) > maxStderr {
 			msg = msg[len(msg)-maxStderr:]
 		}
@@ -154,6 +154,7 @@ func Prepare(dir, device, activation, key string) (warn bool, err error) {
 	}
 	for name, src := range files {
 		if err := copyFile(src, filepath.Join(dir, name)); err != nil {
+			_ = os.RemoveAll(dir)
 			return false, err
 		}
 	}
