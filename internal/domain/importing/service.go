@@ -38,7 +38,10 @@ type StepError struct {
 	Step Step
 	// Kept is true when a pending import remains for the user to retry or discard.
 	Kept bool
-	Err  error
+	// Dir is set when the downloaded book is kept in this server-side directory,
+	// which is internal: log it, do not show it to the user.
+	Dir string
+	Err error
 }
 
 func (e *StepError) Error() string { return fmt.Sprintf("%s: %v", e.Step, e.Err) }
@@ -85,7 +88,7 @@ func (s *Service) Import(ctx context.Context, user reading.UserID, name string, 
 	}
 	// kept is for failures once a fulfilled book exists: never burn an .acsm fulfillment.
 	kept := func(step Step, err error) error {
-		return &StepError{Step: step, Err: fmt.Errorf("%w (protected file kept in %s)", err, dir)}
+		return &StepError{Step: step, Dir: dir, Err: err}
 	}
 
 	file := filepath.Base(name)
@@ -99,7 +102,7 @@ func (s *Service) Import(ctx context.Context, user reading.UserID, name string, 
 		}
 		// Nothing is deleted here: the fulfillment succeeded, so the book may be recoverable.
 		if rel, err := filepath.Rel(dir, book); err != nil || !filepath.IsLocal(rel) || filepath.Base(rel) != rel {
-			return "", &StepError{Step: StepFulfill, Err: fmt.Errorf("fulfilled book %q is not directly inside the import directory %s", book, dir)}
+			return "", &StepError{Step: StepFulfill, Dir: dir, Err: fmt.Errorf("fulfilled book %q is not directly inside the import directory", book)}
 		}
 		file = filepath.Base(book)
 	}
@@ -125,6 +128,12 @@ func (s *Service) Retry(ctx context.Context, user reading.UserID, id PendingID) 
 		return "", err
 	}
 	return p.File, s.finish(ctx, user, p, dir)
+}
+
+// Get returns the user's pending import id, or ErrNotFound.
+func (s *Service) Get(user reading.UserID, id PendingID) (Pending, error) {
+	p, _, err := s.store.Get(user, id)
+	return p, err
 }
 
 // Pending lists the user's pending imports, newest first.

@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
-	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -91,10 +90,19 @@ func TestImport_NotAvailable(t *testing.T) {
 	if home := h.get("/web/"); strings.Contains(home.body, "Importer un livre") {
 		t.Error("home links to the import page")
 	}
+}
 
-	h, shelf, _ := importHarness(t)
-	shelf.libsErr = hub.ErrNotConfigured
-	wantStatus(t, h.get("/web/import"), http.StatusNotFound)
+func TestImport_BookOrbitUnreachable(t *testing.T) {
+	h, shelf, imp := importHarness(t)
+	shelf.err = errors.New("HTTP 502")
+	h.upload("Dune.epub", strings.NewReader("book"))
+	if pend, _ := imp.Pending("alice"); len(pend) != 1 {
+		t.Fatalf("pending = %v", pend)
+	}
+	shelf.libsErr = errors.New("connection refused")
+	page := h.get("/web/import")
+	wantStatus(t, page, http.StatusOK)
+	wantBody(t, page, "BookOrbit est injoignable : connection refused", "Dune.epub", `type="submit" disabled`)
 }
 
 func TestImport_Success(t *testing.T) {

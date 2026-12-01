@@ -273,8 +273,8 @@ func TestImport_FirstSaveFailsKeepsFulfilledBook(t *testing.T) {
 		t.Fatalf("err = %v dirs = %v", err, store.dirs)
 	}
 	for _, dir := range store.dirs {
-		if !strings.Contains(err.Error(), dir) {
-			t.Errorf("error %q does not name %s", err, dir)
+		if se := new(StepError); !errors.As(err, &se) || se.Dir != dir {
+			t.Errorf("error %v does not carry dir %s", err, dir)
 		}
 		if _, statErr := os.Stat(filepath.Join(dir, "Title.epub")); statErr != nil {
 			t.Errorf("fulfilled book gone: %v", statErr)
@@ -303,7 +303,7 @@ func TestImport_BookOutsideDirKept(t *testing.T) {
 	svc := NewService(drm, &fakeShelf{}, store)
 	_, err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
 	var se *StepError
-	if !errors.As(err, &se) || se.Step != StepFulfill || se.Kept {
+	if !errors.As(err, &se) || se.Step != StepFulfill || se.Kept || se.Dir == "" {
 		t.Fatalf("err = %v", err)
 	}
 	if len(store.dirs) != 1 {

@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -39,10 +38,6 @@ func (s *server) importing(h func(http.ResponseWriter, *http.Request, reading.Us
 
 func (s *server) handleImportPage(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	libs, err := s.imp.Libraries(r.Context(), user)
-	if errors.Is(err, hub.ErrNotConfigured) {
-		s.notFound(w, user)
-		return
-	}
 	var libErr string
 	if err != nil {
 		s.log.Warn("bookorbit libraries", "user", user, "err", err)
@@ -80,10 +75,7 @@ func (s *server) handleImport(w http.ResponseWriter, r *http.Request, user readi
 	defer func() { _ = file.Close() }()
 	id, _ := strconv.ParseInt(r.FormValue("library"), 10, 64)
 	libs, err := s.imp.Libraries(r.Context(), user)
-	if errors.Is(err, hub.ErrNotConfigured) {
-		s.notFound(w, user)
-		return
-	} else if err != nil {
+	if err != nil {
 		s.importMessage(w, user, http.StatusBadGateway, "BookOrbit est injoignable : "+err.Error())
 		return
 	}
@@ -144,16 +136,15 @@ func (s *server) handleDeleteImport(w http.ResponseWriter, r *http.Request, user
 
 // pendingImport finds the user's pending import named by the path, or answers.
 func (s *server) pendingImport(w http.ResponseWriter, r *http.Request, user reading.UserID) (importing.Pending, bool) {
-	pending, err := s.imp.Pending(user)
-	if err != nil {
-		s.fail(w, r, "pending imports", err)
-		return importing.Pending{}, false
+	p, err := s.imp.Get(user, importing.PendingID(r.PathValue("id")))
+	switch {
+	case err == nil:
+		return p, true
+	case errors.Is(err, importing.ErrNotFound):
+		s.notFound(w, user)
+	default:
+		s.fail(w, r, "pending import", err)
 	}
-	id := importing.PendingID(r.PathValue("id"))
-	if i := slices.IndexFunc(pending, func(p importing.Pending) bool { return p.ID == id }); i >= 0 {
-		return pending[i], true
-	}
-	s.notFound(w, user)
 	return importing.Pending{}, false
 }
 
@@ -168,7 +159,11 @@ func (s *server) importResult(w http.ResponseWriter, r *http.Request, user readi
 	case errors.Is(err, importing.ErrNotFound):
 		s.notFound(w, user)
 	case errors.As(err, &se):
-		s.log.Warn("import failed", "user", user, "name", name, "err", err)
+		s.log.Warn("import failed", "user", user, "name", name, "err", err, "dir", se.Dir)
+		if se.Dir != "" {
+			s.importMessage(w, user, http.StatusInternalServerError, "« "+name+" » a été téléchargé mais n'a pas pu être enregistré : le livre est conservé côté serveur, contacte l'administrateur.")
+			return
+		}
 		text := stepNames[se.Step] + " : échec. " + se.Err.Error()
 		if se.Kept {
 			text += " Le fichier protégé est conservé : tu peux réessayer depuis la page d'import."
