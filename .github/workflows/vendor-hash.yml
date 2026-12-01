@@ -1,0 +1,55 @@
+name: vendor-hash
+
+# Renovate (hosted) bumps go.mod/go.sum but cannot run nix, so the flake's vendorHash goes stale and
+# the `nix` job of test.yml fails. On Renovate's Go PRs, recompute the hash, push it to the PR
+# branch, then re-run test.yml on that commit: a push made with GITHUB_TOKEN triggers no workflow,
+# a workflow_dispatch does.
+on:
+  pull_request:
+    paths: [go.mod, go.sum]
+
+concurrency:
+  group: vendor-hash-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  vendor-hash:
+    if: startsWith(github.head_ref, 'renovate/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: cachix/install-nix-action@v32
+      - name: Recompute vendorHash
+        id: hash
+        run: |
+          if nix build --no-link; then
+            echo "vendorHash already up to date"
+            exit 0
+          fi
+          fake=sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          sed -i -E "s|vendorHash = \"[^\"]*\";|vendorHash = \"$fake\";|" flake.nix
+          got=$(nix build --no-link 2>&1 | sed -nE 's/^ *got: *(sha256-[A-Za-z0-9+/=]+)$/\1/p' | head -1)
+          if [ -z "$got" ]; then
+            echo "::error::nix build failed for another reason than vendorHash"
+            git checkout flake.nix
+            nix build --no-link
+            exit 1
+          fi
+          sed -i "s|$fake|$got|" flake.nix
+          nix build --no-link
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Push and re-run test.yml
+        if: steps.hash.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "fix(deps): update the flake's vendorHash"
+          git push origin "HEAD:${{ github.head_ref }}"
+          gh workflow run test.yml --ref "${{ github.head_ref }}"
