@@ -162,3 +162,13 @@ func TestPrepare_PartialFailureRemovesDir(t *testing.T) {
 		t.Fatalf("dir still there: %v", err)
 	}
 }
+
+func TestFulfill_FailureWithoutProgress(t *testing.T) {
+	script := `i=0; while [ $i -le 100 ]; do printf 'Download %d%%' $i; [ $((i % 10)) -eq 0 ] && printf '\r'; i=$((i+1)); done
+echo 'Exception code : 0x1234 E_REAL_ERROR'; exit 1`
+	tools := Tools{Dir: "/w", Downloader: fake(t, script)}
+	_, err := tools.Fulfill(t.Context(), "/x.acsm", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "E_REAL_ERROR") || strings.Contains(err.Error(), "Download") {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +19,9 @@ import (
 )
 
 var _ importing.DRM = Tools{}
+
+// progress is acsmdownloader's download counter, which would fill the error's tail.
+var progress = regexp.MustCompile(`Download \d+%\r?`)
 
 const (
 	deviceFile     = "device.xml"
@@ -54,7 +58,7 @@ func (t Tools) run(ctx context.Context, bin, def string, args ...string) error {
 	cmd := exec.CommandContext(ctx, bin, append(creds, args...)...)
 	cmd.Stdout, cmd.Stderr = &output, &output // libgourou prints exceptions to stdout too
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(output.String())
+		msg := strings.TrimSpace(progress.ReplaceAllString(output.String(), ""))
 		if len(msg) > maxStderr {
 			msg = msg[len(msg)-maxStderr:]
 		}
