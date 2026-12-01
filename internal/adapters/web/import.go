@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
@@ -94,8 +93,11 @@ func (s *server) handleImport(w http.ResponseWriter, r *http.Request, user readi
 		return
 	}
 	// Not cancelled with the request: an interrupted fulfillment may burn the loan.
-	err = s.imp.Import(context.WithoutCancel(r.Context()), user, header.Filename, libs[i].ID, file)
-	s.importResult(w, r, user, header.Filename, libs[i].Name, err)
+	book, err := s.imp.Import(context.WithoutCancel(r.Context()), user, header.Filename, libs[i].ID, file)
+	if book == "" {
+		book = header.Filename
+	}
+	s.importResult(w, r, user, book, libs[i].Name, err)
 }
 
 func (s *server) handleRetryImport(w http.ResponseWriter, r *http.Request, user reading.UserID) {
@@ -109,8 +111,11 @@ func (s *server) handleRetryImport(w http.ResponseWriter, r *http.Request, user 
 			libName = libs[i].Name
 		}
 	}
-	err := s.imp.Retry(context.WithoutCancel(r.Context()), user, p.ID)
-	s.importResult(w, r, user, p.Name, libName, err)
+	book, err := s.imp.Retry(context.WithoutCancel(r.Context()), user, p.ID)
+	if book == "" {
+		book = p.File
+	}
+	s.importResult(w, r, user, book, libName, err)
 }
 
 // handleDeleteImport shows the confirmation on GET and discards on POST.
@@ -169,12 +174,11 @@ func (s *server) importResult(w http.ResponseWriter, r *http.Request, user readi
 			text += " Le fichier protégé est conservé : tu peux réessayer depuis la page d'import."
 		}
 		s.importMessage(w, user, http.StatusBadGateway, text)
-	case strings.Contains(err.Error(), "uploaded"): // the service's "book uploaded, do not retry"
+	case errors.Is(err, importing.ErrUploaded):
 		s.log.Error("import cleanup failed", "user", user, "name", name, "err", err)
 		s.importMessage(w, user, http.StatusInternalServerError, "« "+name+" » a été envoyé à BookOrbit, mais l'import en attente n'a pas pu être retiré : supprime-le sans le réessayer.")
 	default:
-		s.log.Error("import failed", "user", user, "name", name, "err", err, "path", r.URL.Path)
-		s.importMessage(w, user, http.StatusInternalServerError, err.Error())
+		s.fail(w, r, "import", err)
 	}
 }
 

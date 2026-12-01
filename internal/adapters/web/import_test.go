@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,17 +18,19 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
-// noDRM finds no DRM in any file.
+// noDRM fulfills any ACSM as Dune.epub and finds no DRM in any file.
 type noDRM struct{}
 
-func (noDRM) Fulfill(context.Context, string, string) (string, error) {
-	return "", errors.New("unexpected fulfill")
+func (noDRM) Fulfill(_ context.Context, _, outDir string) (string, error) {
+	book := filepath.Join(outDir, "Dune.epub")
+	return book, os.WriteFile(book, []byte("book"), 0o600)
 }
 func (noDRM) Strip(context.Context, string, string) (bool, error) { return false, nil }
 
 type fakeShelf struct {
 	libsErr, err error
 	uploads      []string
+	hook         func(path string)
 }
 
 func (s *fakeShelf) Libraries(context.Context, reading.UserID) ([]importing.Library, error) {
@@ -35,6 +38,9 @@ func (s *fakeShelf) Libraries(context.Context, reading.UserID) ([]importing.Libr
 }
 
 func (s *fakeShelf) Upload(_ context.Context, _ reading.UserID, _ importing.LibraryID, name, path string) error {
+	if s.hook != nil {
+		s.hook(path)
+	}
 	if s.err != nil {
 		return s.err
 	}
@@ -159,7 +165,7 @@ func TestImport_Delete(t *testing.T) {
 func TestImport_RetryOtherUsersID(t *testing.T) {
 	h, shelf, imp := importHarness(t)
 	shelf.err = errors.New("down")
-	_ = imp.Import(t.Context(), "bob", "Dune.epub", 1, bytes.NewReader([]byte("book")))
+	_, _ = imp.Import(t.Context(), "bob", "Dune.epub", 1, bytes.NewReader([]byte("book")))
 	pend, _ := imp.Pending("bob")
 	if len(pend) != 1 {
 		t.Fatalf("bob's pending = %v", pend)
@@ -171,5 +177,33 @@ func TestImport_RetryOtherUsersID(t *testing.T) {
 	wantStatus(t, h.post("/web/import/"+id+"/delete", nil), http.StatusNotFound)
 	if pend, _ := imp.Pending("bob"); len(pend) != 1 || len(shelf.uploads) != 0 {
 		t.Errorf("bob's pending = %v, uploads = %v", pend, shelf.uploads)
+	}
+}
+
+func TestImport_UploadedButNotCleaned(t *testing.T) {
+	h, shelf, _ := importHarness(t)
+	// A read-only user directory: the import directory cannot be removed after the upload.
+	shelf.hook = func(path string) {
+		userDir := filepath.Dir(filepath.Dir(path))
+		if err := os.Chmod(userDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(userDir, 0o700) })
+	}
+	r := h.upload("Dune.epub", strings.NewReader("book"))
+	wantStatus(t, r, http.StatusInternalServerError)
+	wantBody(t, r, "« Dune.epub » a été envoyé à BookOrbit", "sans le réessayer")
+	if strings.Contains(r.body, "tu peux réessayer") || len(shelf.uploads) != 1 {
+		t.Errorf("uploads = %v\n%s", shelf.uploads, r.body)
+	}
+}
+
+func TestImport_ACSMNamesTheBook(t *testing.T) {
+	h, shelf, _ := importHarness(t)
+	r := h.upload("URLLink.acsm", strings.NewReader("acsm"))
+	wantStatus(t, r, http.StatusOK)
+	wantBody(t, r, "« Dune.epub » ajouté à « Livres ».")
+	if len(shelf.uploads) != 1 || shelf.uploads[0] != "Dune.epub" {
+		t.Errorf("uploads = %v", shelf.uploads)
 	}
 }

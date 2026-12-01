@@ -150,8 +150,9 @@ func (s *fakeShelf) Upload(_ context.Context, _ reading.UserID, _ LibraryID, nam
 func TestImport_ACSM(t *testing.T) {
 	store, drm, shelf := newFakeStore(t), &fakeDRM{strip: true}, &fakeShelf{}
 	svc := NewService(drm, shelf, store)
-	if err := svc.Import(t.Context(), "u", "../x/book.acsm", 1, strings.NewReader("acsm")); err != nil {
-		t.Fatal(err)
+	name, err := svc.Import(t.Context(), "u", "../x/book.acsm", 1, strings.NewReader("acsm"))
+	if err != nil || name != "Title.epub" {
+		t.Fatalf("Import = %q, %v", name, err)
 	}
 	if got := strings.Join(drm.calls, ","); got != "fulfill,strip" {
 		t.Errorf("calls = %s", got)
@@ -167,8 +168,8 @@ func TestImport_ACSM(t *testing.T) {
 func TestImport_EPUBUnprotected(t *testing.T) {
 	store, drm, shelf := newFakeStore(t), &fakeDRM{}, &fakeShelf{}
 	svc := NewService(drm, shelf, store)
-	if err := svc.Import(t.Context(), "u", "a.EPUB", 1, strings.NewReader("raw")); err != nil {
-		t.Fatal(err)
+	if name, err := svc.Import(t.Context(), "u", "a.EPUB", 1, strings.NewReader("raw")); err != nil || name != "a.EPUB" {
+		t.Fatalf("Import = %q, %v", name, err)
 	}
 	if drm.fulfills != 0 || len(shelf.uploads) != 1 || shelf.uploads[0] != (upload{"a.EPUB", "raw"}) {
 		t.Errorf("fulfills=%d uploads=%v", drm.fulfills, shelf.uploads)
@@ -178,7 +179,7 @@ func TestImport_EPUBUnprotected(t *testing.T) {
 func TestImport_Unsupported(t *testing.T) {
 	store := newFakeStore(t)
 	svc := NewService(&fakeDRM{}, &fakeShelf{}, store)
-	if err := svc.Import(t.Context(), "u", "x.mobi", 1, strings.NewReader("")); !errors.Is(err, ErrUnsupported) {
+	if _, err := svc.Import(t.Context(), "u", "x.mobi", 1, strings.NewReader("")); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err = %v", err)
 	}
 	if store.creates != 0 {
@@ -189,7 +190,7 @@ func TestImport_Unsupported(t *testing.T) {
 func TestImport_FulfillFails(t *testing.T) {
 	store, drm := newFakeStore(t), &fakeDRM{fulfillErr: errors.New("boom")}
 	svc := NewService(drm, &fakeShelf{}, store)
-	err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
+	_, err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
 	var se *StepError
 	if !errors.As(err, &se) || se.Step != StepFulfill || se.Kept {
 		t.Fatalf("err = %v", err)
@@ -205,7 +206,7 @@ func TestImport_UploadFailsThenRetry(t *testing.T) {
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 
-	err := svc.Import(t.Context(), "u", "a.acsm", 7, strings.NewReader("x"))
+	_, err := svc.Import(t.Context(), "u", "a.acsm", 7, strings.NewReader("x"))
 	var se *StepError
 	if !errors.As(err, &se) || se.Step != StepUpload || !se.Kept {
 		t.Fatalf("err = %v", err)
@@ -216,13 +217,13 @@ func TestImport_UploadFailsThenRetry(t *testing.T) {
 	}
 
 	shelf.err = nil
-	if err := svc.Retry(t.Context(), "u", pend[0].ID); err != nil {
-		t.Fatal(err)
+	if name, err := svc.Retry(t.Context(), "u", pend[0].ID); err != nil || name != "Title.epub" {
+		t.Fatalf("Retry = %q, %v", name, err)
 	}
 	if drm.fulfills != 1 || len(shelf.uploads) != 1 || len(store.saved) != 0 {
 		t.Errorf("fulfills=%d uploads=%v saved=%v", drm.fulfills, shelf.uploads, store.saved)
 	}
-	if err := svc.Retry(t.Context(), "u", pend[0].ID); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Retry(t.Context(), "u", pend[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second retry = %v", err)
 	}
 }
@@ -247,9 +248,9 @@ func TestImport_Serialized(t *testing.T) {
 	}
 
 	errs := make(chan error, 2)
-	go func() { errs <- svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x")) }()
+	go func() { _, err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x")); errs <- err }()
 	<-inUpload
-	go func() { errs <- svc.Import(t.Context(), "u", "b.acsm", 1, strings.NewReader("x")) }()
+	go func() { _, err := svc.Import(t.Context(), "u", "b.acsm", 1, strings.NewReader("x")); errs <- err }()
 	select {
 	case <-reachedFulfill:
 		t.Fatal("second import started while first was uploading")
@@ -267,7 +268,7 @@ func TestImport_FirstSaveFailsKeepsFulfilledBook(t *testing.T) {
 	store, drm := newFakeStore(t), &fakeDRM{}
 	store.failSave = map[int]bool{1: true}
 	svc := NewService(drm, &fakeShelf{}, store)
-	err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
+	_, err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
 	if err == nil || len(store.dirs) != 1 {
 		t.Fatalf("err = %v dirs = %v", err, store.dirs)
 	}
@@ -285,7 +286,7 @@ func TestImport_ErrorSaveFailsStillKept(t *testing.T) {
 	store, shelf := newFakeStore(t), &fakeShelf{err: errors.New("down")}
 	store.failSave = map[int]bool{2: true}
 	svc := NewService(&fakeDRM{}, shelf, store)
-	err := svc.Import(t.Context(), "u", "a.epub", 1, strings.NewReader("x"))
+	_, err := svc.Import(t.Context(), "u", "a.epub", 1, strings.NewReader("x"))
 	var se *StepError
 	if !errors.As(err, &se) || se.Step != StepUpload || !se.Kept {
 		t.Fatalf("err = %v", err)
@@ -300,7 +301,7 @@ func TestImport_BookOutsideDirKept(t *testing.T) {
 	other := t.TempDir()
 	drm := &fakeDRM{book: func(string) string { return filepath.Join(other, "Title.epub") }}
 	svc := NewService(drm, &fakeShelf{}, store)
-	err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
+	_, err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
 	var se *StepError
 	if !errors.As(err, &se) || se.Step != StepFulfill || se.Kept {
 		t.Fatalf("err = %v", err)
@@ -313,7 +314,7 @@ func TestImport_BookOutsideDirKept(t *testing.T) {
 func TestImport_StripFails(t *testing.T) {
 	store, shelf := newFakeStore(t), &fakeShelf{}
 	svc := NewService(&fakeDRM{stripErr: errors.New("bad key")}, shelf, store)
-	err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
+	_, err := svc.Import(t.Context(), "u", "a.acsm", 1, strings.NewReader("x"))
 	var se *StepError
 	if !errors.As(err, &se) || se.Step != StepStrip || !se.Kept {
 		t.Fatalf("err = %v", err)
@@ -328,8 +329,8 @@ func TestImport_DeleteFailsAfterUpload(t *testing.T) {
 	store, shelf := newFakeStore(t), &fakeShelf{}
 	store.deleteErr = errors.New("busy")
 	svc := NewService(&fakeDRM{}, shelf, store)
-	err := svc.Import(t.Context(), "u", "a.epub", 1, strings.NewReader("x"))
-	if err == nil || !strings.Contains(err.Error(), "uploaded") || len(shelf.uploads) != 1 {
+	_, err := svc.Import(t.Context(), "u", "a.epub", 1, strings.NewReader("x"))
+	if !errors.Is(err, ErrUploaded) || len(shelf.uploads) != 1 {
 		t.Fatalf("err = %v uploads = %v", err, shelf.uploads)
 	}
 }
@@ -337,13 +338,13 @@ func TestImport_DeleteFailsAfterUpload(t *testing.T) {
 func TestDiscard_WaitsForRetry(t *testing.T) {
 	store, shelf := newFakeStore(t), &fakeShelf{err: errors.New("down")}
 	svc := NewService(&fakeDRM{}, shelf, store)
-	_ = svc.Import(t.Context(), "u", "a.epub", 1, strings.NewReader("x"))
+	_, _ = svc.Import(t.Context(), "u", "a.epub", 1, strings.NewReader("x"))
 	pend, _ := svc.Pending("u")
 	shelf.err = nil
 	inUpload, release := make(chan struct{}), make(chan struct{})
 	shelf.hook = func() { close(inUpload); <-release }
 	retried := make(chan error, 1)
-	go func() { retried <- svc.Retry(t.Context(), "u", pend[0].ID) }()
+	go func() { _, err := svc.Retry(t.Context(), "u", pend[0].ID); retried <- err }()
 	<-inUpload
 	discarded := make(chan error, 1)
 	go func() { discarded <- svc.Discard("u", pend[0].ID) }()

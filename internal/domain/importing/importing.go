@@ -25,6 +25,9 @@ var (
 	ErrUnsupported = errors.New("unsupported file type")
 	// ErrNotFound is returned when a pending import does not exist, or not for this user.
 	ErrNotFound = errors.New("not found")
+	// ErrUploaded is returned when the book reached the shelf but its pending import
+	// could not be removed: retrying would upload it twice.
+	ErrUploaded = errors.New("book uploaded, do not retry")
 )
 
 // KindOf classifies a file by its extension.

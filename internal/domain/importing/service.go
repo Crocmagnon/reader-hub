@@ -63,19 +63,21 @@ func (s *Service) Libraries(ctx context.Context, user reading.UserID) ([]Library
 	return s.shelf.Libraries(ctx, user)
 }
 
-// Import turns src, named name, into a DRM-free book in lib. On failure after the
-// protected file exists, a pending import is kept.
-func (s *Service) Import(ctx context.Context, user reading.UserID, name string, lib LibraryID, src io.Reader) error {
+// Import turns src, named name, into a DRM-free book in lib and returns the book's
+// file name (for an ACSM, the fulfilled one). On failure after the protected file
+// exists, a pending import is kept. The name is empty when the error comes before
+// the book's file is known.
+func (s *Service) Import(ctx context.Context, user reading.UserID, name string, lib LibraryID, src io.Reader) (string, error) {
 	kind, err := KindOf(name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	id, dir, err := s.store.Create(user)
 	if err != nil {
-		return err
+		return "", err
 	}
 	fail := func(err error) error {
 		_ = s.store.Delete(user, id)
@@ -88,16 +90,16 @@ func (s *Service) Import(ctx context.Context, user reading.UserID, name string, 
 
 	file := filepath.Base(name)
 	if err := writeFile(filepath.Join(dir, file), src); err != nil {
-		return fail(err)
+		return "", fail(err)
 	}
 	if kind == ACSM {
 		book, err := s.drm.Fulfill(ctx, filepath.Join(dir, file), dir)
 		if err != nil {
-			return fail(&StepError{Step: StepFulfill, Err: err})
+			return "", fail(&StepError{Step: StepFulfill, Err: err})
 		}
 		// Nothing is deleted here: the fulfillment succeeded, so the book may be recoverable.
 		if rel, err := filepath.Rel(dir, book); err != nil || !filepath.IsLocal(rel) || filepath.Base(rel) != rel {
-			return &StepError{Step: StepFulfill, Err: fmt.Errorf("fulfilled book %q is not directly inside the import directory %s", book, dir)}
+			return "", &StepError{Step: StepFulfill, Err: fmt.Errorf("fulfilled book %q is not directly inside the import directory %s", book, dir)}
 		}
 		file = filepath.Base(book)
 	}
@@ -105,23 +107,24 @@ func (s *Service) Import(ctx context.Context, user reading.UserID, name string, 
 	p := Pending{ID: id, Name: name, Library: lib, File: file, Created: s.now()}
 	if err := s.store.Save(user, p); err != nil {
 		if kind == ACSM {
-			return kept(StepFulfill, fmt.Errorf("saving the pending import: %w", err))
+			return file, kept(StepFulfill, fmt.Errorf("saving the pending import: %w", err))
 		}
-		return fail(err)
+		return "", fail(err)
 	}
-	return s.finish(ctx, user, p, dir)
+	return file, s.finish(ctx, user, p, dir)
 }
 
-// Retry reruns strip and upload on a kept protected file. It never fulfills again.
-func (s *Service) Retry(ctx context.Context, user reading.UserID, id PendingID) error {
+// Retry reruns strip and upload on a kept protected file and returns the book's file
+// name, like Import. It never fulfills again.
+func (s *Service) Retry(ctx context.Context, user reading.UserID, id PendingID) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	p, dir, err := s.store.Get(user, id)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return s.finish(ctx, user, p, dir)
+	return p.File, s.finish(ctx, user, p, dir)
 }
 
 // Pending lists the user's pending imports, newest first.
@@ -152,7 +155,7 @@ func (s *Service) finish(ctx context.Context, user reading.UserID, p Pending, di
 	}
 	if err == nil {
 		if err := s.store.Delete(user, p.ID); err != nil {
-			return fmt.Errorf("book uploaded, do not retry; removing the pending import failed: %w", err)
+			return fmt.Errorf("%w; removing the pending import failed: %w", ErrUploaded, err)
 		}
 		return nil
 	}
