@@ -51,7 +51,7 @@ type Service struct {
 	store Store
 	now   func() time.Time
 
-	mu sync.Mutex // serializes Import and Retry: the DRM tools share one Adobe activation
+	mu sync.Mutex // serializes Import, Retry and Discard: the DRM tools share one Adobe activation
 }
 
 func NewService(drm DRM, shelf Shelf, store Store) *Service {
@@ -81,6 +81,10 @@ func (s *Service) Import(ctx context.Context, user reading.UserID, name string, 
 		_ = s.store.Delete(user, id)
 		return err
 	}
+	// kept is for failures once a fulfilled book exists: never burn an .acsm fulfillment.
+	kept := func(step Step, err error) error {
+		return &StepError{Step: step, Err: fmt.Errorf("%w (protected file kept in %s)", err, dir)}
+	}
 
 	file := filepath.Base(name)
 	if err := writeFile(filepath.Join(dir, file), src); err != nil {
@@ -91,14 +95,18 @@ func (s *Service) Import(ctx context.Context, user reading.UserID, name string, 
 		if err != nil {
 			return fail(&StepError{Step: StepFulfill, Err: err})
 		}
-		if filepath.Dir(book) != filepath.Clean(dir) {
-			return fail(&StepError{Step: StepFulfill, Err: fmt.Errorf("fulfilled book %q is outside the import directory", book)})
+		// Nothing is deleted here: the fulfillment succeeded, so the book may be recoverable.
+		if rel, err := filepath.Rel(dir, book); err != nil || !filepath.IsLocal(rel) || filepath.Base(rel) != rel {
+			return &StepError{Step: StepFulfill, Err: fmt.Errorf("fulfilled book %q is not directly inside the import directory %s", book, dir)}
 		}
 		file = filepath.Base(book)
 	}
 
 	p := Pending{ID: id, Name: name, Library: lib, File: file, Created: s.now()}
 	if err := s.store.Save(user, p); err != nil {
+		if kind == ACSM {
+			return kept(StepFulfill, fmt.Errorf("saving the pending import: %w", err))
+		}
 		return fail(err)
 	}
 	return s.finish(ctx, user, p, dir)
@@ -120,7 +128,11 @@ func (s *Service) Retry(ctx context.Context, user reading.UserID, id PendingID) 
 func (s *Service) Pending(user reading.UserID) ([]Pending, error) { return s.store.List(user) }
 
 // Discard deletes a pending import.
-func (s *Service) Discard(user reading.UserID, id PendingID) error { return s.store.Delete(user, id) }
+func (s *Service) Discard(user reading.UserID, id PendingID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.store.Delete(user, id)
+}
 
 // finish strips and uploads the protected file of p, then deletes it; on failure it
 // records the error in the kept pending import.
@@ -139,12 +151,15 @@ func (s *Service) finish(ctx context.Context, user reading.UserID, p Pending, di
 		err = s.shelf.Upload(ctx, user, p.Library, p.File, upload)
 	}
 	if err == nil {
-		return s.store.Delete(user, p.ID)
+		if err := s.store.Delete(user, p.ID); err != nil {
+			return fmt.Errorf("book uploaded, do not retry; removing the pending import failed: %w", err)
+		}
+		return nil
 	}
 
 	p.Err = err.Error()
 	if saveErr := s.store.Save(user, p); saveErr != nil {
-		return fmt.Errorf("%w (saving the pending import: %v)", &StepError{Step: step, Err: err}, saveErr)
+		return fmt.Errorf("%w (saving the pending import: %v)", &StepError{Step: step, Kept: true, Err: err}, saveErr)
 	}
 	return &StepError{Step: step, Kept: true, Err: err}
 }
