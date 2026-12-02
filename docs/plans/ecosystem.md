@@ -165,9 +165,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    déploiement qui touche ce code.
 6. **Ménage facultatif** : `/var/lib/bookorbit/migration-import` (~700 Ko), anciennes sauvegardes
    `reader-hub.db.*` sur srv-1, entrée `nixpkgs-bookorbit` à la sortie de 26.11.
-7. **À trancher par Gabriel** : crosspoint-sync (KOSync) est toujours déclaré dans nixos-config
-   (`hosts/srv-1/services/kosync.nix`) alors que l'import vers BookOrbit est clos : le garder ou le
-   retirer.
+7. **Retrait de crosspoint-sync** (KOSync, `hosts/srv-1/services/kosync.nix`) : décidé par Gabriel le
+   2/12, l'import vers BookOrbit étant clos. PR nixos-config préparée par une autre session, pas
+   encore déployée.
 8. **Prochaine tranche du client X4** :
    - position serveur non mappable déclarée appliquée (voir points parqués) : ne pas la marquer
      appliquée si elle est refusée ;
