@@ -106,6 +106,9 @@ Valables pour la suite du travail sur l'écosystème :
 - Sauvegarde restic manuelle autorisée même si elle arrête Paperless. **Interdit** de toucher à
   Paperless (service, données, config).
 - Specs : 1 à 3 tours de relecture indépendante.
+- reader-xteink, tant que la X4 Pro n'est pas arrivée : une PR firmware se fusionne après revue
+  indépendante et essais automatiques concluants au simulateur ou à l'émulateur (3/12). reader-kobo :
+  essai sur la vraie liseuse avant fusion.
 - reader-xteink : les fusions d'upstream passent sur `main` en avance rapide (procédure dans
   `AGENTS.md`), puisque le dépôt n'autorise que le squash.
 - Noter chaque décision prise à sa place à la fin de « À lire » dans [`arbitrages.md`](arbitrages.md).
@@ -151,16 +154,18 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    grosse bibliothèque ; `PsramFirst` est global, lwIP peut allouer en PSRAM pendant ces fenêtres),
    consommation de la synchro à la mise en veille (problème upstream #2857).
    Aussi sur l'appareil : test du retour arrière OTA avec une image cassée, durée des tentatives Wi-Fi
-   loin de chez soi (bornées à 60 s), heure « Synchronisé à » affichée en UTC au simulateur.
+   loin de chez soi (bornées à 60 s), heure « Synchronisé à » affichée en UTC au simulateur,
+   position serveur non mappable laissée en attente (#32).
 2. **Kobo Libra Colour** : reader-kobo y tourne, menée par une autre session. reader-kobo #38 à #43
    fusionnées le 2/12 (dont l'étude de faisabilité #38 et la garde de veille des Kobo MediaTek, pas
    de mise en veille pendant la charge, #39) ; le niveau Wi-Fi (#40) est confirmé sur l'appareil ;
    l'essai couleur est fait et `dithered-kinds` est revenu aux valeurs d'origine (`reader-kobo/docs/plans/2026-12-02-libra-colour-feasibility.md`).
    Jeton de liseuse : `~/.config/reader-hub/libra-colour.token`. Reste : vérifier le Wi-Fi au réveil
    de veille ; proposer la garde de veille MediaTek en amont dans quelques semaines.
-3. **reader-kobo** : chantier Wi-Fi/batterie du 1–2/12 (spec `2026-12-01-sync-wifi-battery-design.md`,
-   PR #30 à #35) mené par une autre session. Gestes de luminosité : handoff fusionné (PR #36), le
-   chantier de conception démarre le 2/12 dans une session dédiée.
+3. **reader-kobo** : **clos**. Chantier Wi-Fi/batterie du 1–2/12 (spec
+   `2026-12-01-sync-wifi-battery-design.md`, PR #30 à #35) fusionné. Gestes de luminosité : **livrés** (reader-kobo #44 à
+   #46, `2f25ac2`, 3/12), validés par Gabriel sur la Libra Colour ; non essayés sur la H₂O, à sa
+   demande (même code, même écran, même type de lumière).
 4. **À vérifier en prod ou sur appareil** (vu seulement sur la stack locale) : reader-hub ne reprend
    pas un désarchivage Readeck ni un « en cours » BookOrbit.
 5. **Plus tard** (Gabriel) : reports de la spec (couvertures, descriptions, report d'état après une
@@ -175,12 +180,14 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    nixos-config #85 fusionnée (`841f766`) et déployée le 2/12, données supprimées sur srv-1 ; restic
    garde l'ancien contenu environ un mois.
 8. **Prochaine tranche du client X4** (chantier d'harmonisation de la synchro sur le modèle de
-   reader-kobo, qui démarre le 2/12 dans une session dédiée) :
-   - position serveur non mappable déclarée appliquée (voir points parqués) : ne pas la marquer
-     appliquée si elle est refusée ;
-   - Wi-Fi et synchro : reprendre le fonctionnement défini pour reader-kobo
-     (`reader-kobo/docs/superpowers/specs/2026-12-01-sync-wifi-battery-design.md`, PR #30 à #35)
-     plutôt que d'en réinventer un (demande de Gabriel, 2/12).
+   reader-kobo, mené dans une session dédiée) :
+   - position serveur non mappable déclarée appliquée : **corrigé** (reader-xteink #32, `9f394b8`,
+     3/12), vérifié au simulateur contre la stack locale (`readerhub-position`,
+     `readerhub-position-in`), pas encore sur l'appareil ; postérieur à la release
+     `xteink-2026.12.1`, donc absent de l'image OTA actuelle ;
+   - Wi-Fi et synchro comme sur reader-kobo : spec et plan fusionnés (reader-xteink #35, #36,
+     `docs/superpowers/{specs,plans}/2026-12-02-sync-wifi*.md`), exécution en 4 phases en cours
+     (phase 1 : reader-xteink #37). Fusion du firmware : voir « Permissions accordées par Gabriel ».
 9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
 
 ## Points parqués
@@ -203,8 +210,6 @@ Défauts connus, aucun bloquant.
 - Correctif moteur « bloc sans largeur » proposé à thataboy : thataboy/plato#1.
 
 **reader-xteink**
-- Une position serveur qui ne se mappe pas sur le livre est quand même déclarée appliquée : refermer
-  au début renvoie « début » au serveur (prochaine tranche : ne pas marquer appliqué si refusé).
 - Changement de version d'un fichier : corrigé mais testé sur hôte seulement.
 - OTA : fenêtre de redémarrage entre la première image et le passage suivant de `loop()` (faux retour
   arrière rare, corrigé en refaisant la mise à jour) ; erreurs 4xx affichées « injoignable » ; premier
@@ -239,7 +244,7 @@ calcule et les liseuses affichent (un seul endroit à faire évoluer) ; BookOrbi
 sur la X4 (0,35 s seulement au prix de +96 Ko et d'une config wolfSSL modifiée) ; OTA sans signature
 tant que le coût de sigstore n'en vaut pas la peine.
 
-**Fils ouverts.** Suites 1 à 4 et 8. Arbitrages : tout est relu et validé par Gabriel au 2/12
+**Fils ouverts.** Suites 1, 2, 4 et 8. Arbitrages : tout est relu et validé par Gabriel au 2/12
 (`arbitrages.md`, « À lire » vide). Les PR de ce rangement sont fusionnées : reader-hub #94 (ce
 fichier), reader-xteink #31 et reader-kobo #37 (une ligne qui pointe ici).
 

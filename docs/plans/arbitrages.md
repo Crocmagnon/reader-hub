@@ -42,4 +42,9 @@ rappelées au passage). Les défauts encore ouverts sont suivis dans [`ecosystem
 
 ## À lire
 
-Rien pour l'instant.
+- **Fusion du firmware X4 avant l'arrivée de l'appareil** (consigne de Gabriel, 3/12) : une PR
+  firmware reader-xteink se fusionne après revue indépendante et essais automatiques concluants au
+  simulateur ou à l'émulateur, tant que la X4 Pro n'est pas arrivée. Pourquoi : ne pas bloquer le
+  chantier Wi-Fi/synchro sur un appareil absent. Coût si c'est faux : un défaut propre au matériel
+  (heap réel, Wi-Fi, tactile) n'apparaît qu'à l'arrivée de la X4 Pro, avec plusieurs PR à reprendre.
+  reader-kobo garde l'essai sur la vraie liseuse avant fusion.
