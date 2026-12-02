@@ -168,7 +168,13 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
 7. **À trancher par Gabriel** : crosspoint-sync (KOSync) est toujours déclaré dans nixos-config
    (`hosts/srv-1/services/kosync.nix`) alors que l'import vers BookOrbit est clos : le garder ou le
    retirer.
-8. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
+8. **Prochaine tranche du client X4** :
+   - position serveur non mappable déclarée appliquée (voir points parqués) : ne pas la marquer
+     appliquée si elle est refusée ;
+   - Wi-Fi et synchro : reprendre le fonctionnement défini pour reader-kobo
+     (`reader-kobo/docs/superpowers/specs/2026-12-01-sync-wifi-battery-design.md`, PR #30 à #35)
+     plutôt que d'en réinventer un (demande de Gabriel, 2/12).
+9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
 
 ## Points parqués
 
