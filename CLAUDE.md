@@ -49,3 +49,7 @@ clients' integration tests): `dev/stack/README.md`.
 `docs/superpowers/plans/2026-11-30-display-order.md` (plan of the display order) and
 `docs/superpowers/specs/2026-12-01-adobe-import-design.md` (Adobe import spec) and
 `docs/superpowers/plans/2026-12-01-adobe-import.md` (plan of the Adobe import).
+
+Cross-repository tracking of the ecosystem (reader-hub, reader-kobo, reader-xteink, BookOrbit): what
+runs where, permissions, open threads and handoff in `docs/plans/ecosystem.md`; decisions taken on
+Gabriel's behalf in `docs/plans/arbitrages.md`.
