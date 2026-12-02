@@ -278,7 +278,7 @@ reader-hub runs on srv-1 next to unauthenticated local services; srv-1's Miniflu
 
 **Files** (in nixos-config, new branch, worktree via `git wt-add`):
 - Modify: `hosts/srv-1/services/reader-hub.nix`, `hosts/srv-1/age/agenix-rules.nix` (add `reader-hub-miniflux-gaugendre.age`), `flake.lock` (bump the `reader-hub` input after this branch is merged)
-- Create: `hosts/srv-1/age/reader-hub-miniflux-gaugendre.age`. The controller creates it from `~/miniflux.token`, Gabriel's Miniflux API key, which has full access (Miniflux has no read-only keys): `agenix -e` with the token piped in, never printed or logged.
+- Create: `hosts/srv-1/age/reader-hub-miniflux-gaugendre.age`. The controller creates it from `~/.config/miniflux/token`, Gabriel's Miniflux API key, which has full access (Miniflux has no read-only keys): `agenix -e` with the token piped in, never printed or logged.
 
 - [ ] **Step 1: Before deploying, on srv-1** (report the numbers to Gabriel):
   - `sudo sqlite3 /var/lib/private/reader-hub/reader-hub.db 'SELECT version FROM schema_version'` → `1`. Then stop `reader-hub-poll.timer`, wait for `reader-hub-poll.service` to be inactive, stop `reader-hub.service`, take a copy with `sudo sqlite3 /var/lib/private/reader-hub/reader-hub.db ".backup /var/lib/private/reader-hub/reader-hub.db.slice1"`, and start both again.

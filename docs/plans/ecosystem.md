@@ -1,0 +1,221 @@
+# Écosystème reader-hub : état et suivi
+
+Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 2 décembre 2026.
+Les décisions prises à la place de Gabriel sont dans [`arbitrages.md`](arbitrages.md). La conception
+de chaque morceau reste dans les specs et plans de chaque dépôt (`docs/superpowers/`), référencés
+ci-dessous sans être recopiés.
+
+## Dépôts
+
+| Dépôt | Rôle | Conception |
+|---|---|---|
+| `Crocmagnon/reader-hub` | serveur Go : sources → collections → liseuses, UI web | `docs/superpowers/specs/2026-11-28-reader-hub-design.md` et les specs/plans listés dans `CLAUDE.md` |
+| `Crocmagnon/reader-kobo` | client Kobo, fork de Plato (thataboy) | `docs/superpowers/specs/2026-11-29-reader-kobo-design.md`, `…/2026-12-01-sync-wifi-battery-design.md`, `docs/roadmap.md` |
+| `Crocmagnon/reader-xteink` | client Xteink X4 Pro, fork de CrossPoint Reader | `docs/reader-xteink/AGENTS.md` (règles du fork), `docs/superpowers/specs/2026-11-30-vision-and-dev-env-design.md`, `…/2026-12-01-reader-hub-client-design.md`, `…/2026-12-01-ota-via-reader-hub-design.md`, `docs/reader-xteink/benchmarks.md` |
+| `Crocmagnon/nixos-config` | déploiement srv-1 | `hosts/srv-1/services/reader-hub.nix` (dont la procédure de retour arrière), `bookorbit.nix` |
+
+Clones sous `~/Projects/github.com/Crocmagnon/`. Aucun worktree de travail ne reste ouvert.
+
+## Ce qui tourne
+
+### srv-1 (prod)
+
+- **reader-hub `e1a704e`** (nixos-config #84), schéma SQLite v7.
+  - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
+    certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
+    à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
+    vérifiée le 2/12 : certificat émis le 2/12 à 14:45, YR1 → Root YR → ISRG Root X1, tout en
+    sha256WithRSA.
+  - UI web, tailnet seulement : `https://reader-hub.srv-1.augendre.info`, connexion OIDC par Authelia.
+    Configuration (liseuses, sources), collections et groupes, ordre d'affichage (`/web/order`),
+    import de livres Adobe.
+  - Sources : Readeck, Miniflux (`https://reader.augendre.info`, `miniflux.public_url` pour les
+    images), BookOrbit (`127.0.0.1:8030`).
+  - Firmware X4 Pro : `/api/v1/firmware/latest` propose `xteink-2026.12.1` (pont vers les releases
+    GitHub de reader-xteink, cache en `CacheDirectory`, hors restic).
+  - Import Adobe : `.acsm` / EPUB-PDF Adobe → libgourou → BookOrbit. Activation ByteBooks dans agenix
+    et Bitwarden, copie de travail `/var/lib/private/reader-hub/adobe/`.
+  - Sauvegardes de la base avant chaque migration : `/var/lib/private/reader-hub/reader-hub.db.*`
+    (`slice1` … `slice-adobe`). `files/` pesait 713 Mo le 30/11.
+  - Un poll sans changement écrit ~144 Ko (3 commits d'une page × amplification btrfs) : analysé,
+    ≈1 % des écritures de srv-1, rien à faire sauf demande.
+- **BookOrbit 3.9.0** : `https://bookorbit.srv-1.augendre.info` (tailnet, OIDC Authelia validé par
+  Gabriel). Entrée flake dédiée `nixpkgs-bookorbit` (`TODO(26.11)` pour la retirer), PostgreSQL 17
+  local avec pgvector (la base OVH n'a pas pgvector), dump PostgreSQL avant restic. Bibliothèque
+  « Livres » (81 livres importés de calibre-web, statuts compris ; titres Arsène Lupin nettoyés).
+  « Go Web Programming » n'existe qu'en PDF (jamais sur les liseuses) ; « The Clean Coder » a une
+  spine illisible (pourcentages selon la règle des articles).
+- **calibre-web** : retiré, données supprimées (restent dans les anciens snapshots restic).
+
+### Liseuses
+
+- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo dans `.adds/reader-kobo`,
+  NickelMenu `.adds/nm/reader-hub`, `Settings.toml` avec `[reader-hub]`, `libraries = []`,
+  `selected-library = 0`. Dernière installation connue de ce suivi : `02fc072` (`plato.prev` =
+  `6f00461`). Les PR reader-kobo #30 à #35 (Wi-Fi, batterie, horloge, 2/12) viennent d'une autre
+  session : leur installation n'est pas vérifiée ici. Compilation : `tools/kobo-build.sh` dans un
+  worktree détaché sur `origin/main` (chaîne dans `~/.cache/kobo-tc`), puis copier `dist/plato`,
+  garder `plato.prev`, démonter par `udisksctl unmount` sans power-off.
+- **Xteink X4 Pro** : pas encore reçue. Release `xteink-2026.12.1` publiée et vérifiée (prod la
+  propose, même sha256, Range OK, `emu-ota` OK sur la vraie image). Liseuse « x4pro » enregistrée en
+  prod (device `ea520bb920e18d1a`).
+- **Kobo Libra Colour** : reçue par Gabriel, pas encore sous reader-kobo (voir les suites).
+
+### Poste de Gabriel
+
+- Stack locale `dev/stack` arrêtée le 2/12 (accord de Gabriel). Le clone principal de reader-hub est
+  à `e1a704e`.
+- Jetons, hors dépôts (dossiers 0700, fichiers 0600) :
+  - `~/.config/reader-hub/x4pro.token` : jeton de prod de la X4 Pro, à mettre dans
+    `/.reader-hub/config.json` de la carte SD ;
+  - `~/.config/reader-hub/kobo-emu.token` : jeton de l'appareil `kobo-emu` (utilisateur `dev`) de la
+    stack locale. **Caduc** : `down.sh` a supprimé `dev/stack/run/`, base comprise ; recréer un
+    appareil (`stack.py`, `device-add`) au prochain `up.sh` ;
+  - `~/.config/miniflux/token` : clé d'API Miniflux de Gabriel, accès complet (source du secret agenix
+    `reader-hub-miniflux-gaugendre.age`).
+- **Disparus du home** (ménage de Gabriel) : `~/reader-hub-kobo.token` (jeton de la Libra H₂O, qui
+  l'a toujours dans son `Settings.toml`), `~/bookorbit-reader-hub.key`, `~/bookorbit-admin.txt`. Les
+  services n'en dépendent pas (agenix a les copies utiles, l'admin BookOrbit passe par OIDC). Si une
+  tâche en a besoin : nouveau jeton de liseuse depuis l'UI web, nouvelle clé d'API dans BookOrbit.
+
+## Permissions accordées par Gabriel
+
+Valables pour la suite du travail sur l'écosystème :
+
+- Fusionner ses propres PR dans reader-hub, reader-kobo et reader-xteink après relecture approuvée.
+  Pousser de force sur ses propres branches (`--force-with-lease`).
+- Déployer reader-hub et BookOrbit sur srv-1. nixos-config : toujours une PR, build local de srv-1,
+  puis `gh pr merge N --repo Crocmagnon/nixos-config --squash --admin` sans attendre la GitHub Action
+  (squash seulement), puis `mise run srv-1`. Fusionner avant 04:00 : l'auto-upgrade nocturne
+  applique `main`. Un sous-agent ne peut pas fusionner `--admin` (refus du classificateur) : c'est la
+  session principale qui fusionne.
+- `sudo` sans mot de passe sur srv-1, sans rien casser. Créer des jetons reader-hub et des clés d'API.
+- agenix : créer de nouveaux secrets ou écraser ceux de reader-hub ; **jamais** lire ceux des autres
+  services. Sans terminal : `RULES=./agenix-rules.nix nix run --inputs-from ../../.. agenix -- -i
+  ~/.config/agenix/identity.txt -e X.age < fichier`, puis vérifier la longueur (`-d … | wc -c`).
+- Sauvegarde restic manuelle autorisée même si elle arrête Paperless. **Interdit** de toucher à
+  Paperless (service, données, config).
+- Specs : 1 à 3 tours de relecture indépendante.
+- reader-xteink : les fusions d'upstream passent sur `main` en avance rapide (procédure dans
+  `AGENTS.md`), puisque le dépôt n'autorise que le squash.
+- Noter chaque décision prise à sa place dans [`arbitrages.md`](arbitrages.md), après le marqueur.
+- Un seul déploiement reader-hub en prod à la fois : avant de déployer, regarder les autres sessions
+  (`ListAgents`) et se coordonner.
+
+## Décisions encore valables
+
+- **UI web** : vrai client OIDC dans reader-hub (go-oidc + oauth2), tailnet seulement, pas
+  d'appairage par code (jeton copié dans la liseuse). Frontend embarqué (html/template, htmx), chaque
+  page marche sans JS.
+- **BookOrbit** remplace calibre-web, sans OPDS. reader-hub envoie « reading » avant une progression,
+  plafonne la progression à 97 % (BookOrbit marque « lu » à 98), prend l'EPUB comme fichier principal.
+  Import KOSync : fait et **clos** (18 livres à 100 %, Auberge, 4 livres > 5 % ; le reste jamais).
+- **Groupes** : le serveur calcule, la liseuse affiche (groupe = dossier, collections = sous-dossiers).
+  Collections générées calculées à l'usage, une par valeur, par étiquette, auteur ou série, filtre en
+  liste blanche ; une collection appartient à un seul groupe ; un groupe vide est masqué.
+- **Statuts** en cases à cocher (aucune = invalide, défaut Non lus + En cours) ; tri aléatoire tiré à
+  chaque synchro. **Ordre d'affichage** sur `/web/order`, suivi par les deux liseuses.
+- **Liens** (Kobo) : menu QR code + « Ajouter à Readeck », dédoublonnage côté liseuse seulement.
+- **reader-kobo** : rien à proposer de plus à thataboy ; lenteurs attribuées au cœur unique, rien à
+  faire côté logiciel.
+- **X4 Pro** : écran reader-hub à côté de la bibliothèque locale ; synchro manuelle, et auto à la mise
+  en veille si Wi-Fi connu et dernière synchro > 1 h ; nouvelle UI façon Bibliothèque CrossPoint.
+  OTA sans câble, déclenché à la main depuis Réglages, reader-hub sert de pont vers GitHub, versions
+  calendaires `2026.12.N`, SHA-256 + TLS sans signature (cosign abandonné : ~68 modules, +18 Mo ;
+  peut revenir). Certificat RSA côté serveur.
+- **Méthode** : SDD (implémenteur et relecteur par tâche, PR draft par tâche, correctifs de relecture
+  en commits séparés, relecture finale par tranche), titres de PR Conventional Commits sur
+  reader-xteink.
+
+## Suites ouvertes
+
+1. **Arrivée de la X4 Pro** (procédure dans `reader-xteink/docs/reader-xteink/AGENTS.md`) :
+   `mise run backup-flash` puis `mise run flash`, `config.json` avec l'URL publique et le jeton
+   `~/.config/reader-hub/x4pro.token`. Puis, dans l'ordre : HTTPS de prod (la chaîne RSA est vérifiée
+   côté serveur, reste l'appareil), vrai Wi-Fi, heap pendant une synchro TLS (marge mince sur une
+   grosse bibliothèque), consommation de la synchro à la mise en veille (problème upstream #2857).
+   Aussi sur l'appareil : test du retour arrière OTA avec une image cassée, durée des tentatives Wi-Fi
+   loin de chez soi (bornées à 60 s), heure « Synchronisé à » affichée en UTC au simulateur.
+2. **Kobo Libra Colour** : Gabriel veut y faire tourner reader-kobo ; une autre session étudie la
+   question (N428 contre N428B : un nom de code nouveau demanderait une ligne dans
+   `crates/core/src/device.rs`). Il faudra un jeton de liseuse neuf (UI web).
+3. **reader-kobo** : chantier Wi-Fi/batterie du 1–2/12 (spec `2026-12-01-sync-wifi-battery-design.md`,
+   PR #30 à #35) et conception des gestes de luminosité (PR #36, draft, handoff) menés par d'autres
+   sessions.
+4. **À vérifier en prod ou sur appareil** (vu seulement sur la stack locale) : reader-hub ne reprend
+   pas un désarchivage Readeck ni un « en cours » BookOrbit.
+5. **Plus tard** (Gabriel) : reports de la spec (couvertures, descriptions, report d'état après une
+   fusion BookOrbit, webhooks BookOrbit, filtres Miniflux) ; réglages par collection générée ;
+   identifiant de collection `new` à réserver ; recherche X4 sur la série et les étiquettes (non
+   stockées sur la liseuse) ; simplifications OTA de reader-hub (voir points parqués) au prochain
+   déploiement qui touche ce code.
+6. **Ménage facultatif** : `/var/lib/bookorbit/migration-import` (~700 Ko), anciennes sauvegardes
+   `reader-hub.db.*` sur srv-1, entrée `nixpkgs-bookorbit` à la sortie de 26.11.
+
+## Points parqués
+
+Défauts connus, aucun bloquant.
+
+**reader-kobo** (même cause : le domaine prédit ce que Plato applique)
+- Un instantané pris pendant l'envoi d'une synchro peut précéder l'application du plan : faux geste.
+- Un document dont la nouvelle version n'est pas téléchargée manque aux instantanés : la lecture sur
+  l'ancienne version n'est pas envoyée.
+- Une position serveur d'un format autre que 1 serait adoptée sans être appliquée (le serveur n'émet
+  que le format 1).
+- Fenêtre de course de quelques centaines de ms à l'ouverture d'un document pendant l'application
+  d'un plan.
+- e2e : la vérification « pas d'erreur » de `mark_new_from_menu` peut lire une synchro précédente,
+  `stop_emulator` avale `TimeoutError`, pause fixe à l'ouverture du menu ; scénario « téléchargement
+  raté » à ajouter.
+- Correctif moteur « bloc sans largeur » proposé à thataboy : thataboy/plato#1.
+
+**reader-xteink**
+- Une position serveur qui ne se mappe pas sur le livre est quand même déclarée appliquée : refermer
+  au début renvoie « début » au serveur (prochaine tranche : ne pas marquer appliqué si refusé).
+- Changement de version d'un fichier : corrigé mais testé sur hôte seulement.
+- OTA : fenêtre de redémarrage entre la première image et le passage suivant de `loop()` (faux retour
+  arrière rare, corrigé en refaisant la mise à jour) ; erreurs 4xx affichées « injoignable » ; premier
+  contrôle en échec (15 s) pendant que reader-hub télécharge l'image, la nouvelle tentative marche ;
+  « Taille: » sans espace avant les deux-points ; valeurs de retour mbedtls ; `HeapLow` dans
+  `SyncRunner.h`.
+- Client : `returnTo` reste posé si on quitte un livre par « Accueil » de l'écran de fin ; un appui
+  long sur Retour ouvre l'explorateur sur `/.reader-hub/` (comportement upstream) ; points d'accroche
+  fragiles dans les fichiers upstream ; petites duplications.
+- eink-qemu 0.9.3 corrompt son heap après une coupure du Wi-Fi (bug de l'émulateur) : les synchros
+  restent en dernier dans les scénarios.
+
+**reader-hub**
+- Simplifications OTA laissées pour éviter un redéploiement : carte `offered` (un 404 au
+  téléchargement après un redémarrage de `serve`, jusqu'au contrôle suivant de la liseuse), double
+  enveloppe d'erreur, champ `Asset.Size` mort, assistant ETag/ServeContent commun.
+- Numéro dans la série BookOrbit en texte : « 2.10 » et « 2.1 » donnent le même nombre.
+
+## Handoff
+
+**Objectif.** Un hub de lecture personnel : reader-hub agrège Readeck, Miniflux et BookOrbit en
+collections, et les synchronise (fichiers, positions, statuts) avec la Kobo et la X4 Pro. Le serveur,
+le client Kobo et le client X4 (firmware et OTA) sont faits et en prod ; il reste la validation sur la
+X4 Pro, la Libra Colour, et les « plus tard » de Gabriel.
+
+**Décisions et pourquoi.** Voir « Décisions encore valables ». Les plus structurantes : le serveur
+calcule et les liseuses affichent (un seul endroit à faire évoluer) ; BookOrbit plutôt que calibre-web
+(API, progression, OIDC) ; RSA côté serveur parce que l'ECDSA SHA-384 coûte 1,7 à 4,3 s de handshake
+sur la X4 (0,35 s seulement au prix de +96 Ko et d'une config wolfSSL modifiée) ; OTA sans signature
+tant que le coût de sigstore n'en vaut pas la peine.
+
+**Fils ouverts.** Suites 1 à 4. Gabriel doit lire la partie « À lire » de
+[`arbitrages.md`](arbitrages.md) puis déplacer le marqueur.
+
+**Ce qu'il ne faut pas refaire.**
+- Vérifier la chaîne RSA de prod : fait le 2/12.
+- Mesurer l'ECDSA sur la X4, évaluer cosign, importer la progression KOSync, nettoyer calibre-web
+  (données, secret `caddy-opds-env`, chemin restic ; aucun DNS `books.*`) : faits et tranchés.
+- Release `xteink-2026.12.1` et fusion d'upstream (#29) : faites.
+- Recréer des fichiers de suivi dans le home : ce fichier et `arbitrages.md` les remplacent ; les
+  registres SDD vivent dans `.superpowers/` (ignoré) du dépôt concerné, le temps d'un chantier.
+
+**Reprendre** (fish) :
+
+```fish
+cd ~/Projects/github.com/Crocmagnon/reader-hub; and claude "Lis docs/plans/ecosystem.md et docs/plans/arbitrages.md, puis reprends les suites ouvertes."
+```
