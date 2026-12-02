@@ -151,26 +151,30 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    consommation de la synchro à la mise en veille (problème upstream #2857).
    Aussi sur l'appareil : test du retour arrière OTA avec une image cassée, durée des tentatives Wi-Fi
    loin de chez soi (bornées à 60 s), heure « Synchronisé à » affichée en UTC au simulateur.
-2. **Kobo Libra Colour** : reader-kobo y tourne, menée par une autre session. Étude de faisabilité
-   (reader-kobo #38) et garde de veille des Kobo MediaTek, pas de mise en veille pendant la charge
-   (#39), fusionnées le 2/12 ; phase 1 validée sur l'appareil. Il faudra un jeton de liseuse neuf
-   (UI web) si elle n'en a pas encore.
+2. **Kobo Libra Colour** : reader-kobo y tourne, menée par une autre session. reader-kobo #38 à #43
+   fusionnées le 2/12 (dont l'étude de faisabilité #38 et la garde de veille des Kobo MediaTek, pas
+   de mise en veille pendant la charge, #39) ; le niveau Wi-Fi (#40) est confirmé sur l'appareil ;
+   l'essai couleur est fait et `dithered-kinds` est revenu aux valeurs d'origine (`reader-kobo/docs/plans/2026-12-02-libra-colour-feasibility.md`).
+   Jeton de liseuse : `~/.config/reader-hub/libra-colour.token`. Reste : vérifier le Wi-Fi au réveil
+   de veille ; proposer la garde de veille MediaTek en amont dans quelques semaines.
 3. **reader-kobo** : chantier Wi-Fi/batterie du 1–2/12 (spec `2026-12-01-sync-wifi-battery-design.md`,
-   PR #30 à #35) et conception des gestes de luminosité (PR #36, draft, handoff) menés par d'autres
-   sessions.
+   PR #30 à #35) mené par une autre session. Gestes de luminosité : handoff fusionné (PR #36), le
+   chantier de conception démarre le 2/12 dans une session dédiée.
 4. **À vérifier en prod ou sur appareil** (vu seulement sur la stack locale) : reader-hub ne reprend
    pas un désarchivage Readeck ni un « en cours » BookOrbit.
 5. **Plus tard** (Gabriel) : reports de la spec (couvertures, descriptions, report d'état après une
    fusion BookOrbit, webhooks BookOrbit, filtres Miniflux) ; réglages par collection générée ;
    identifiant de collection `new` à réserver ; recherche X4 sur la série et les étiquettes (non
    stockées sur la liseuse) ; simplifications OTA de reader-hub (voir points parqués) au prochain
-   déploiement qui touche ce code.
+   déploiement qui touche ce code ; mise à jour automatique de Plato (reader-kobo) depuis les
+   releases GitHub ou reader-hub, sur le modèle de l'OTA de reader-xteink.
 6. **Ménage facultatif** : `/var/lib/bookorbit/migration-import` (~700 Ko), anciennes sauvegardes
    `reader-hub.db.*` sur srv-1, entrée `nixpkgs-bookorbit` à la sortie de 26.11.
-7. **Retrait de crosspoint-sync** (KOSync, `hosts/srv-1/services/kosync.nix`) : décidé par Gabriel le
-   2/12, l'import vers BookOrbit étant clos. PR nixos-config préparée par une autre session, pas
-   encore déployée.
-8. **Prochaine tranche du client X4** :
+7. **Retrait de crosspoint-sync** (KOSync, `hosts/srv-1/services/kosync.nix`) : **clos**.
+   nixos-config #85 fusionnée (`841f766`) et déployée le 2/12, données supprimées sur srv-1 ; restic
+   garde l'ancien contenu environ un mois.
+8. **Prochaine tranche du client X4** (chantier d'harmonisation de la synchro sur le modèle de
+   reader-kobo, qui démarre le 2/12 dans une session dédiée) :
    - position serveur non mappable déclarée appliquée (voir points parqués) : ne pas la marquer
      appliquée si elle est refusée ;
    - Wi-Fi et synchro : reprendre le fonctionnement défini pour reader-kobo
@@ -234,7 +238,7 @@ calcule et les liseuses affichent (un seul endroit à faire évoluer) ; BookOrbi
 sur la X4 (0,35 s seulement au prix de +96 Ko et d'une config wolfSSL modifiée) ; OTA sans signature
 tant que le coût de sigstore n'en vaut pas la peine.
 
-**Fils ouverts.** Suites 1 à 4, 7 et 8. Arbitrages : tout est relu et validé par Gabriel au 2/12
+**Fils ouverts.** Suites 1 à 4 et 8. Arbitrages : tout est relu et validé par Gabriel au 2/12
 (`arbitrages.md`, « À lire » vide). PR draft qui
 accompagnent ce rangement : reader-hub #94 (ce fichier), reader-xteink #31 et reader-kobo #37 (une
 ligne qui pointe ici ; à fusionner après #94, sinon le lien donne un 404).
