@@ -66,7 +66,8 @@ par `ssh srv-1 bash -s < script`).
 - **Xteink X4 Pro** : pas encore reçue. Release `xteink-2026.12.1` publiée et vérifiée (prod la
   propose, même sha256, Range OK, `emu-ota` OK sur la vraie image). Liseuse « x4pro » enregistrée en
   prod (device `ea520bb920e18d1a`).
-- **Kobo Libra Colour** : reçue par Gabriel, pas encore sous reader-kobo (voir les suites).
+- **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
+  (voir les suites).
 
 ### Poste de Gabriel
 
@@ -150,9 +151,10 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    consommation de la synchro à la mise en veille (problème upstream #2857).
    Aussi sur l'appareil : test du retour arrière OTA avec une image cassée, durée des tentatives Wi-Fi
    loin de chez soi (bornées à 60 s), heure « Synchronisé à » affichée en UTC au simulateur.
-2. **Kobo Libra Colour** : Gabriel veut y faire tourner reader-kobo ; une autre session étudie la
-   question (N428 contre N428B : un nom de code nouveau demanderait une ligne dans
-   `crates/core/src/device.rs`). Il faudra un jeton de liseuse neuf (UI web).
+2. **Kobo Libra Colour** : reader-kobo y tourne, menée par une autre session. Étude de faisabilité
+   (reader-kobo #38) et garde de veille des Kobo MediaTek, pas de mise en veille pendant la charge
+   (#39), fusionnées le 2/12 ; phase 1 validée sur l'appareil. Il faudra un jeton de liseuse neuf
+   (UI web) si elle n'en a pas encore.
 3. **reader-kobo** : chantier Wi-Fi/batterie du 1–2/12 (spec `2026-12-01-sync-wifi-battery-design.md`,
    PR #30 à #35) et conception des gestes de luminosité (PR #36, draft, handoff) menés par d'autres
    sessions.
