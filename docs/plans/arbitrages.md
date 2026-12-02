@@ -1,13 +1,14 @@
 # Arbitrages pris à la place de Gabriel
 
 Décisions prises par Claude sans attendre Gabriel, pour sa relecture. Chaque ligne : la décision, la
-raison, et ce que ça coûte si elle est fausse. Les nouvelles vont à la fin de « À lire ». Une fois lues,
-Gabriel déplace le marqueur et l'entrée se résume dans « Déjà lu ». État transverse :
+raison, et ce que ça coûte si elle est fausse. Les nouvelles vont à la fin de « À lire ». Une fois lues
+par Gabriel, les entrées quittent « À lire » et se résument dans « Déjà lu ». État transverse :
 [`ecosystem.md`](ecosystem.md).
 
 ## Déjà lu (jusqu'au 30/11/2026)
 
-En bref, ce que Gabriel a relu et accepté :
+En bref, ce que Gabriel a relu et accepté (décisions de Claude, et quelques consignes de Gabriel
+rappelées au passage) :
 
 - **Client Kobo** : effet net des gestes comparé à chaque déclencheur (pas d'interception un par un),
   positions envoyées `approximate`, fichiers à plat dans `/mnt/onboard/.reader-hub/`, bibliothèques
@@ -58,18 +59,23 @@ En bref, ce que Gabriel a relu et accepté :
 - Ta méthode remplace les règles de process upstream dans le fork ; une contribution upstream suit
   leurs règles (ta décision).
 - Scénarios jugés sur les journaux et le texte affiché, pas sur les pixels ; réseau prouvé par le
-  navigateur OPDS sur un flux local ; toolchain = shell Nix upstream tel quel ; `mise run backup-flash`
-  ajouté par sécurité. Coût si faux : à reprendre pour une CI.
+  navigateur OPDS sur un flux local ; pas de CI dans cette tranche ; toolchain = shell Nix upstream tel
+  quel ; `mise run backup-flash` ajouté par sécurité. Coût si faux : à reprendre pour une CI.
 - Relecture finale : 8 mineurs corrigés, 10 laissés (nixpkgs#git non épinglé, bruit « dirty tree »,
   BMP tronqué, erreur sur un scénario mal formé, etc.). Pas de module commun aux trois scripts
-  d'enrobage : le vrai partage est trivial et la gestion des sous-processus diffère exprès.
+  d'enrobage : le vrai partage est trivial et la gestion des sous-processus diffère exprès. Coût si
+  faux : une petite duplication à factoriser.
 - Une perte de permission du moniteur série **après** son démarrage est retentée en silence : le cas
-  courant est couvert par la vérification avant chaque commande.
+  courant est couvert par la vérification avant chaque commande. Coût si faux : un moniteur muet
+  jusqu'à Ctrl-C, dans un cas rare.
 
 ### reader-xteink : client reader-hub (nuit du 30/11 au 1/12)
 
-- Synchro manuelle au premier plan, annulée proprement si on quitte l'écran ; synchro auto à la veille
-  (tes décisions) ; budget de 60 s à la veille.
+- Écran reader-hub à côté de la bibliothèque locale, synchro manuelle au premier plan et annulée
+  proprement si on quitte l'écran, synchro auto à la veille (tes décisions) ; budget de 60 s à la
+  veille (mon choix).
+- Groupes reader-hub affichés comme des dossiers sur la X4. Coût si faux : la navigation de l'écran à
+  revoir.
 - Certificat vérifié avec les racines ISRG (upstream ne vérifie rien) ; `http://` accepté pour la pile
   locale.
 - Livre en cours à la mise en veille protégé : ni suppression, ni remplacement, ni position.
