@@ -76,6 +76,7 @@ par `ssh srv-1 bash -s < script`).
 - Jetons, hors dépôts (dossiers 0700, fichiers 0600) :
   - `~/.config/reader-hub/x4pro.token` : jeton de prod de la X4 Pro, à mettre dans
     `/.reader-hub/config.json` de la carte SD ;
+  - `~/.config/reader-hub/libra-colour.token` : jeton de prod de la Kobo Libra Colour ;
   - `~/.config/reader-hub/kobo-emu.token` : jeton de l'appareil `kobo-emu` (utilisateur `dev`) de la
     stack locale. **Caduc** : `down.sh` a supprimé `dev/stack/run/`, base comprise ; recréer un
     appareil (`stack.py`, `device-add`) au prochain `up.sh` ;
@@ -239,9 +240,8 @@ sur la X4 (0,35 s seulement au prix de +96 Ko et d'une config wolfSSL modifiée)
 tant que le coût de sigstore n'en vaut pas la peine.
 
 **Fils ouverts.** Suites 1 à 4 et 8. Arbitrages : tout est relu et validé par Gabriel au 2/12
-(`arbitrages.md`, « À lire » vide). PR draft qui
-accompagnent ce rangement : reader-hub #94 (ce fichier), reader-xteink #31 et reader-kobo #37 (une
-ligne qui pointe ici ; à fusionner après #94, sinon le lien donne un 404).
+(`arbitrages.md`, « À lire » vide). Les PR de ce rangement sont fusionnées : reader-hub #94 (ce
+fichier), reader-xteink #31 et reader-kobo #37 (une ligne qui pointe ici).
 
 **Ce qu'il ne faut pas refaire.**
 - Vérifier la chaîne RSA de prod : fait le 2/12.
