@@ -232,8 +232,8 @@ calcule et les liseuses affichent (un seul endroit à faire évoluer) ; BookOrbi
 sur la X4 (0,35 s seulement au prix de +96 Ko et d'une config wolfSSL modifiée) ; OTA sans signature
 tant que le coût de sigstore n'en vaut pas la peine.
 
-**Fils ouverts.** Suites 1 à 4 et 7. Gabriel doit lire la partie « À lire » de
-[`arbitrages.md`](arbitrages.md), puis en résumer les entrées lues dans « Déjà lu ». PR draft qui
+**Fils ouverts.** Suites 1 à 4, 7 et 8. Arbitrages : tout est relu et validé par Gabriel au 2/12
+(`arbitrages.md`, « À lire » vide). PR draft qui
 accompagnent ce rangement : reader-hub #94 (ce fichier), reader-xteink #31 et reader-kobo #37 (une
 ligne qui pointe ici ; à fusionner après #94, sinon le lien donne un 404).
 
