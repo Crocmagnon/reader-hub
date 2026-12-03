@@ -1,6 +1,6 @@
 # Écosystème reader-hub : état et suivi
 
-Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 2 décembre 2026.
+Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 3 décembre 2026.
 Les décisions prises à la place de Gabriel sont dans [`arbitrages.md`](arbitrages.md). La conception
 de chaque morceau reste dans les specs et plans de chaque dépôt (`docs/superpowers/`), référencés
 ci-dessous sans être recopiés.
@@ -21,7 +21,7 @@ par `ssh srv-1 bash -s < script`).
 
 ### srv-1 (prod)
 
-- **reader-hub `e1a704e`** (nixos-config #84, fusionnée le 1/12 à 22:22 ; l'auto-upgrade nocturne
+- **reader-hub `85cefde`** (nixos-config #86, déployée et vérifiée le 3/12 ; l'auto-upgrade nocturne
   applique `main`), schéma SQLite v7.
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
@@ -30,7 +30,7 @@ par `ssh srv-1 bash -s < script`).
     sha256WithRSA.
   - UI web, tailnet seulement : `https://reader-hub.srv-1.augendre.info`, connexion OIDC par Authelia.
     Configuration (liseuses, sources), collections et groupes, ordre d'affichage (`/web/order`),
-    import de livres Adobe.
+    import de livres Adobe, poll manuel des sources depuis la page de configuration (reader-hub #99).
   - Sources : Readeck, Miniflux (`https://reader.augendre.info`, `miniflux.public_url` pour les
     images), BookOrbit (`127.0.0.1:8030`). Clé BookOrbit de reader-hub (agenix
     `reader-hub-bookorbit-gaugendre.age`) : propriétaire `gaugendre`, accès `write`, permissions
@@ -67,7 +67,9 @@ par `ssh srv-1 bash -s < script`).
   propose, même sha256, Range OK, `emu-ota` OK sur la vraie image). Liseuse « x4pro » enregistrée en
   prod (device `ea520bb920e18d1a`).
 - **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
-  (voir les suites).
+  (voir les suites). Installé le 3/12 : un binaire d'essai (sha256 `d3463164…`), construit sur
+  `f01ed15` + #52 + #53 ; son arbre est identique à `main` `212cf52`. Il a été validé par
+  Gabriel. Ancien binaire : `bd4cb0ac…`. `Settings.toml` a `ignore-document-css = true`.
 
 ### Poste de Gabriel
 
@@ -135,6 +137,12 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
   `changed_at`.
 - **reader-kobo** : rien à faire côté fork Plato ; lenteurs attribuées au cœur unique, rien à faire
   côté logiciel.
+- **Images des articles Miniflux** absentes sur la Kobo (3/12) : la cause était dans le moteur de
+  Plato, pas dans reader-hub. Avec `ignore-document-css`, les `<img>` nues que reader-hub met dans
+  un `<div>` sont inline. L'espace entre deux images était supprimé, la coupure de lignes échouait
+  et le paragraphe disparaissait sans message. Correctif dans reader-kobo #53 (`212cf52`), validé
+  sur la Libra Colour. Gabriel a choisi de ne pas contourner côté reader-hub (pas de `<p>` autour
+  des images, contrairement à Readeck).
 - **X4 Pro** : écran reader-hub à côté de la bibliothèque locale ; synchro manuelle, et auto à la mise
   en veille si un Wi-Fi connu est à portée et que la dernière synchro a plus d'1 h (ou s'il reste des
   téléchargements 10 min après la dernière) ; nouvelle UI façon Bibliothèque CrossPoint.
@@ -213,6 +221,11 @@ Défauts connus, aucun bloquant.
 - Positions : pages faites seulement d'images, test du bloc séparateur, offsets des tests unitaires,
   `set_current_dir`.
 - Correctif moteur « bloc sans largeur » proposé à thataboy : thataboy/plato#1.
+- Moteur EPUB : un paragraphe que la coupure de lignes ne sait pas couper est abandonné sans rien
+  écrire dans `info.log`. Un message aurait rendu le bug des images Miniflux visible tout de suite
+  (#53). Limites de #53 relevées en revue : un espace séparé d'une image par la marge d'un `<span>`
+  reste supprimé ; une image centrée suivie de `⏎<br/>` se décale d'un demi-espace, comme du texte.
+- Libra H₂O : n'a pas encore #52 ni #53.
 
 **reader-xteink**
 - Changement de version d'un fichier : corrigé mais testé sur hôte seulement.
@@ -235,6 +248,13 @@ Défauts connus, aucun bloquant.
   téléchargement après un redémarrage de `serve`, jusqu'au contrôle suivant de la liseuse), double
   enveloppe d'erreur, champ `Asset.Size` mort, assistant ETag/ServeContent commun.
 - Numéro dans la série BookOrbit en texte : « 2.10 » et « 2.1 » donnent le même nombre.
+- Miniflux : l'EPUB d'une entrée n'est construit qu'une fois, au premier poll (pas de `FileTag`).
+  Une image dont le téléchargement échoue à ce moment-là (journal `miniflux: image dropped` de
+  `reader-hub-poll`) manque pour toujours, même si le site revient.
+- Une erreur de lecture du jeton d'une source n'apparaît pas dans le statut de cette source (relevé
+  pendant le poll manuel, #99).
+- `dev/stack` : le faux OIDC et le proxy TLS montés pour la démo du poll manuel pourraient y être
+  intégrés, pour montrer l'UI web en local.
 
 ## Handoff
 
