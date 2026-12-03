@@ -1,6 +1,6 @@
 # Écosystème reader-hub : état et suivi
 
-Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 3 décembre 2026.
+Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 4 décembre 2026.
 Les décisions prises à la place de Gabriel sont dans [`arbitrages.md`](arbitrages.md). La conception
 de chaque morceau reste dans les specs et plans de chaque dépôt (`docs/superpowers/`), référencés
 ci-dessous sans être recopiés.
@@ -39,12 +39,12 @@ par `ssh srv-1 bash -s < script`).
   - Firmware des liseuses : `/api/v1/firmware/latest?board=` sert de pont vers les releases GitHub,
     avec une source par board (cache en `CacheDirectory`, hors restic) :
     - `x4pro` : reader-xteink, propose `xteink-2026.12.1` ;
-    - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Il n'y a pas encore de release,
-      donc la réponse est 404.
+    - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Propose `kobo-2026.12.2`
+      (vérifié le 4/12 vers 0 h 20 avec `libra-colour.token` : même sha256 que la release).
 
     Vérifié le 3/12 à 20 h 25 avec le jeton `x4pro.token`, en lecture seule : `x4pro` propose
     `2026.12.1` (sha256 `c49e8131…`, en cache d'avant le déploiement, donc servi sans 503),
-    l'image se télécharge (Range 206), et `kobo` répond 404.
+    l'image se télécharge (Range 206), et `kobo` répondait 404 (pas encore de release).
   - Import Adobe : `.acsm` / EPUB-PDF Adobe → libgourou → BookOrbit. Activation ByteBooks dans agenix
     et Bitwarden, copie de travail `/var/lib/private/reader-hub/adobe/`.
   - Sauvegardes de la base avant chaque migration : `/var/lib/private/reader-hub/reader-hub.db.*`
@@ -62,24 +62,19 @@ par `ssh srv-1 bash -s < script`).
 
 ### Liseuses
 
-- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo dans `.adds/reader-kobo`,
-  NickelMenu `.adds/nm/reader-hub`, `Settings.toml` avec `[reader-hub]`, `libraries = []`,
+- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo `2026.12.2` (4/12),
+  arrivé par la mise à jour automatique. `.adds/reader-kobo` (version précédente dans
+  `.adds/reader-kobo.prev`), lanceur `.adds/reader-kobo-launch.sh`, NickelMenu `.adds/nm/reader-hub`
+  (KOReader et ses lignes NickelMenu à côté), `Settings.toml` avec `[reader-hub]`, `libraries = []`,
   `selected-library = 0`. La bibliothèque « Reader hub » n'est jamais écrite dans `Settings.toml` :
-  retirer `[reader-hub]` rend le Plato de thataboy (retour arrière côté liseuse). Dernière installation connue de ce suivi : `02fc072` (`plato.prev` =
-  `6f00461`). Les PR reader-kobo #30 à #35 (gestionnaire Wi-Fi, synchro, horloge, note de roadmap ; 2/12) viennent d'une autre
-  session : leur installation n'est pas vérifiée ici. Compilation : `tools/kobo-build.sh` dans un
-  worktree détaché sur `origin/main` (chaîne dans `~/.cache/kobo-tc`), puis copier `dist/plato`,
-  garder `plato.prev`, démonter par `udisksctl unmount` sans power-off. #52 et #53 (3/12) n'y sont
-  pas installées.
+  retirer `[reader-hub]` rend le Plato de thataboy (retour arrière côté liseuse).
 - **Xteink X4 Pro** : pas encore reçue. Release `xteink-2026.12.1` publiée et vérifiée (prod la
   propose, même sha256, Range OK, `emu-ota` OK sur la vraie image). Liseuse « x4pro » enregistrée en
   prod (device `ea520bb920e18d1a`).
 - **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
   (voir les suites).
-  - Depuis le 3/12 au soir, elle tourne avec le paquet de CI `0.0.4` (OTA de reader-kobo,
-    phase 1, #55), installé entier par USB dans `.adds/reader-kobo/`.
-  - L'ancienne version, du même code que `main` `212cf52` (#52 et #53), est dans
-    `.adds/reader-kobo.prev/`. La sauvegarde hors liseuse a été supprimée le 3/12.
+  - reader-kobo `2026.12.2` (4/12), arrivé par la mise à jour automatique ; version précédente dans
+    `.adds/reader-kobo.prev`, lanceur `.adds/reader-kobo-launch.sh`.
   - Gabriel y a validé les écrans de veille, de partage USB et d'extinction (#52) et les images
     Miniflux (#53).
   - `Settings.toml` a `ignore-document-css = true` : la liseuse ignore la mise en page fournie par
@@ -198,10 +193,11 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    fusion BookOrbit, webhooks BookOrbit, filtres Miniflux) ; réglages par collection générée ;
    identifiant de collection `new` à réserver ; recherche X4 sur la série et les étiquettes (non
    stockées sur la liseuse).
-   Mise à jour automatique de reader-kobo par reader-hub, en cours : plan
-   `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo. Côté reader-hub, c'est fait et en
-   production le 3/12 : le pont a été nettoyé (#102) et sert plusieurs sources (#104), dont la
-   source `kobo`. Le reste du travail est côté reader-kobo (phases 3 à 5).
+   Mise à jour automatique de reader-kobo par reader-hub : **faite** le 4/12 (plan
+   `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo). Les deux Kobo sont passées de 2026.12.1 à
+   2026.12.2 par le Wi-Fi. Désormais, une installation se fait par un tag `kobo-AAAA.M.N` sur
+   `origin/main` de reader-kobo, puis « Mises à jour » dans le menu de la liseuse ; l'USB ne sert
+   plus qu'à une première installation (README de reader-kobo).
 6. **Ménage facultatif** : `/var/lib/bookorbit/migration-import` (~700 Ko), anciennes sauvegardes
    `reader-hub.db.*` sur srv-1, entrée `nixpkgs-bookorbit` à la sortie de 26.11.
 7. **Retrait de crosspoint-sync** (KOSync, `hosts/srv-1/services/kosync.nix`) : **clos**.
