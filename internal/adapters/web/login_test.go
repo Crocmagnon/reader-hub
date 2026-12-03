@@ -60,6 +60,11 @@ type harness struct {
 	client *http.Client
 	logs   *lockedBuffer
 	store  *sqlite.Store
+	polls  *hub.ManualPolls
+	// polled receives the user of each manual poll; the poll then returns
+	// what pollDone receives.
+	polled   chan reading.UserID
+	pollDone chan error
 }
 
 func newHarness(t *testing.T) *harness { t.Helper(); return newHarnessWith(t, nil) }
@@ -90,12 +95,17 @@ func newHarnessWith(t *testing.T, imp *importing.Service) *harness {
 		map[string]reading.UserID{"alice": "alice"})
 
 	logs := &lockedBuffer{}
+	polled, pollDone := make(chan reading.UserID, 10), make(chan error)
+	polls := hub.NewManualPolls(t.Context(), func(_ context.Context, user reading.UserID) error {
+		polled <- user
+		return <-pollDone
+	}, slog.New(slog.DiscardHandler))
 	ui := httptest.NewUnstartedServer(nil)
 	uiURL := "https://" + ui.Listener.Addr().String()
 	handler, err := web.New(web.Config{
 		URL: uiURL, DeviceURL: deviceURL, Issuer: f.URL,
 		ClientID: clientID, ClientSecret: clientSecret, HTTPClient: f.Client(),
-	}, manage, imp, slog.New(slog.NewTextHandler(logs, nil)))
+	}, manage, imp, polls, slog.New(slog.NewTextHandler(logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +119,8 @@ func newHarnessWith(t *testing.T, imp *importing.Service) *harness {
 		Jar:           jar,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &harness{t: t, issuer: f, ui: ui, client: client, logs: logs, store: store}
+	return &harness{t: t, issuer: f, ui: ui, client: client, logs: logs, store: store,
+		polls: polls, polled: polled, pollDone: pollDone}
 }
 
 type result struct {
@@ -529,7 +540,7 @@ func TestWeb_HeadWithoutSessionRedirects(t *testing.T) {
 }
 
 func TestNew_RequiresHTTPClient(t *testing.T) {
-	if _, err := web.New(web.Config{}, nil, nil, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := web.New(web.Config{}, nil, nil, nil, slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("New without HTTPClient succeeded")
 	}
 }

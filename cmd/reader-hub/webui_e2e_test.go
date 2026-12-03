@@ -15,6 +15,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -24,6 +25,9 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+
+	"github.com/Crocmagnon/reader-hub/internal/adapters/files"
+	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
 
 const (
@@ -438,4 +442,45 @@ func TestE2E_GroupFromTheWebReachesDevice(t *testing.T) {
 	if len(man.Groups) != 1 || man.Groups[0].ID != gid || man.Groups[0].Name != "Veille" {
 		t.Errorf("groups = %+v", man.Groups)
 	}
+}
+
+func TestE2E_PollFromTheWebImportsNow(t *testing.T) {
+	e := newWebEnv(t)
+	doc := e.addLabelled("b1", "tech")
+	b := e.browser()
+	if p := b.post("/web/poll", nil); p.status != http.StatusOK || p.path != "/web/config" {
+		t.Fatalf("landed on %s with %d, want the configuration page", p.path, p.status)
+	}
+	e.polls.Wait()
+	wantDoc(t, e.kobo.sync(), doc)
+	if p := b.get("/web/config"); !strings.Contains(p.body, "Interrogation terminée le ") {
+		t.Errorf("the page does not say the poll finished:\n%s", p.body)
+	}
+}
+
+func TestE2E_PollFromTheWebWaitsForTheRunningPoll(t *testing.T) {
+	e := newWebEnv(t)
+	doc := e.addLabelled("b1", "tech")
+	// Held as the timer's poll would hold it.
+	unlock, err := files.Lock(t.Context(), filepath.Join(e.stateDir, "poll.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := e.browser()
+	b.post("/web/poll", nil)
+	time.Sleep(500 * time.Millisecond)
+	if !e.polls.Last(e2eUser).Running {
+		t.Fatal("the poll from the web did not wait for the lock")
+	}
+	if _, found, err := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(doc)); err != nil || found {
+		t.Fatalf("the poll from the web ran while the lock was held (found %v, err %v)", found, err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	e.polls.Wait()
+	if r := e.polls.Last(e2eUser); r.Running || r.Err != "" {
+		t.Fatalf("after the lock is released: %+v", r)
+	}
+	wantDoc(t, e.kobo.sync(), doc)
 }

@@ -798,6 +798,30 @@ details.collection > summary .count {
   color: var(--danger);
 }
 
+/* The state of the poll asked from the sources card, under its head. */
+.poll-state {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.poll-state:empty {
+  display: none;
+}
+
+.poll-state > p {
+  margin: 0;
+}
+
+.poll-state > .error-message {
+  display: block;
+}
+
+button:disabled {
+  opacity: 0.5;
+  filter: none;
+  cursor: progress;
+}
+
 /* A source's last error, under its line. */
 .error-message {
   grid-column: 1 / -1;

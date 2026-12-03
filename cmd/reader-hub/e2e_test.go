@@ -41,8 +41,9 @@ type env struct {
 	stateDir string
 	api      *httptest.Server
 	kobo, x4 *device
-	issuer   *fakeIssuer  // web environments only
-	claireRd *fakeReadeck // claire's Readeck, with envOpts.claire
+	issuer   *fakeIssuer      // web environments only
+	polls    *hub.ManualPolls // web environments only
+	claireRd *fakeReadeck     // claire's Readeck, with envOpts.claire
 }
 
 func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t, true) }
@@ -165,8 +166,11 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
+	var polls *hub.ManualPolls
 	if o.web {
-		ui, err := a.webHandler(*cfg.Web, issuer.Client(), nil)
+		polls = hub.NewManualPolls(t.Context(), a.manualPoll(&http.Client{Timeout: 5 * time.Second}), log)
+		t.Cleanup(polls.Wait)
+		ui, err := a.webHandler(*cfg.Web, issuer.Client(), nil, polls)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +183,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	dc := api.Client()
 	dc.Timeout = 5 * time.Second
 	e := &env{t: t, app: a, hc: &http.Client{Timeout: 5 * time.Second}, dc: dc, rd: rd, mf: mf, bo: bo,
-		stateDir: stateDir, api: api, issuer: issuer, claireRd: claireRd}
+		stateDir: stateDir, api: api, issuer: issuer, polls: polls, claireRd: claireRd}
 	e.kobo = e.newDevice("Kobo", "kobo")
 	e.x4 = e.newDevice("X4", "crosspoint")
 	return e

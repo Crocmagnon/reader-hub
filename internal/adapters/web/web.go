@@ -70,6 +70,7 @@ type server struct {
 	cfg    Config
 	manage *hub.ManageService
 	imp    *importing.Service // nil: no Adobe import
+	polls  *hub.ManualPolls
 	log    *slog.Logger
 	pages  map[string]*template.Template
 	paris  *time.Location
@@ -79,7 +80,7 @@ type server struct {
 }
 
 // New returns the handler of /web and /web/…. imp is nil without Adobe import.
-func New(cfg Config, manage *hub.ManageService, imp *importing.Service, log *slog.Logger) (http.Handler, error) {
+func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *hub.ManualPolls, log *slog.Logger) (http.Handler, error) {
 	if cfg.HTTPClient == nil {
 		return nil, errors.New("web: Config.HTTPClient is required")
 	}
@@ -87,7 +88,7 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, log *slo
 	if err != nil {
 		panic(err) // cmd imports time/tzdata
 	}
-	s := &server{cfg: cfg, manage: manage, imp: imp, log: log, pages: map[string]*template.Template{}, paris: paris}
+	s := &server{cfg: cfg, manage: manage, imp: imp, polls: polls, log: log, pages: map[string]*template.Template{}, paris: paris}
 	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL }, "percent": percent, "join": join, "statusText": statusText, "canImport": s.canImport}
 	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "group_form", "group_delete", "order", "config", "import", "import_delete"} {
 		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
@@ -96,6 +97,8 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, log *slo
 	mux.Handle("GET /web", http.RedirectHandler("/web/", http.StatusSeeOther))
 	mux.HandleFunc("GET /web/{$}", s.authed(s.handleHome))
 	mux.HandleFunc("GET /web/config", s.authed(s.handleConfig))
+	mux.HandleFunc("POST /web/poll", s.authed(s.handlePoll))
+	mux.HandleFunc("GET /web/poll", s.authed(s.handlePollState))
 	mux.HandleFunc("GET /web/devices/new", s.authed(s.handleNewDevice))
 	mux.HandleFunc("POST /web/devices", s.authed(s.handleAddDevice))
 	mux.HandleFunc("GET /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
@@ -278,16 +281,16 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request, user readi
 		s.fail(w, r, "devices", err)
 		return
 	}
-	sources, err := s.manage.SourceStatuses(r.Context(), user)
+	sources, err := s.sources(r, user)
 	if err != nil {
 		s.fail(w, r, "sources", err)
 		return
 	}
 	s.render(w, http.StatusOK, "config", struct {
 		page
+		sourcesData
 		Devices []hub.DeviceInfo
-		Sources []hub.PollStatus
-	}{page{User: user, Title: "Configuration", Config: true}, devs, sources})
+	}{page{User: user, Title: "Configuration", Config: true}, sources, devs})
 }
 
 func join(s []string) string { return strings.Join(s, ", ") }

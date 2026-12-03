@@ -115,6 +115,7 @@ type app struct {
 	manage           *hub.ManageService
 	users            []config.User
 	ignoredLibraries []reading.UserID
+	pollLock         string // the file each poll holds locked, so polls never overlap
 }
 
 func newApp(ctx context.Context, cfg config.Config) (*app, error) {
@@ -154,6 +155,7 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 		manage:           hub.NewManageService(manageTx, sources, logins),
 		users:            cfg.Users,
 		ignoredLibraries: ignored,
+		pollLock:         filepath.Join(cfg.StateDir, "poll.lock"),
 	}, nil
 }
 
@@ -182,7 +184,7 @@ func (a *app) rootHandler(web http.Handler) http.Handler {
 
 // webHandler builds the web UI from its configuration section; hc talks to the
 // OIDC issuer.
-func (a *app) webHandler(w config.Web, hc *http.Client, imp *importing.Service) (http.Handler, error) {
+func (a *app) webHandler(w config.Web, hc *http.Client, imp *importing.Service, polls *hub.ManualPolls) (http.Handler, error) {
 	secret, err := os.ReadFile(w.ClientSecretFile)
 	if err != nil {
 		return nil, fmt.Errorf("web: %w", err)
@@ -194,7 +196,7 @@ func (a *app) webHandler(w config.Web, hc *http.Client, imp *importing.Service) 
 	return web.New(web.Config{
 		URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
 		HTTPClient: hc,
-	}, a.manage, imp, log)
+	}, a.manage, imp, polls, log)
 }
 
 // importer builds the Adobe import from cfg, or returns nil without an adobe section.
@@ -269,26 +271,57 @@ func (a *app) warnIgnoredLibraries() {
 }
 
 // pollOnce runs, for each user, one poll cycle per configured source through
-// hc: Readeck, Miniflux, then BookOrbit. One source failing does not skip the others.
+// hc. One user failing does not skip the others.
 func (a *app) pollOnce(ctx context.Context, hc *http.Client) error {
+	unlock, err := files.Lock(ctx, a.pollLock)
+	if err != nil {
+		return fmt.Errorf("poll lock: %w", err)
+	}
+	defer func() { _ = unlock() }()
 	var errs []error
 	for _, u := range a.users {
-		if r := u.Readeck; r != nil {
-			errs = append(errs, a.cycle(ctx, u.ID, r.TokenFile, func(token string) hub.Source {
-				return readeck.New(r.URL, token, hc)
-			}))
+		errs = append(errs, a.pollUser(ctx, hc, u))
+	}
+	return errors.Join(errs...)
+}
+
+// manualPoll returns the poll of one user's sources that the web UI starts.
+func (a *app) manualPoll(hc *http.Client) hub.PollFunc {
+	return func(ctx context.Context, user reading.UserID) error {
+		unlock, err := files.Lock(ctx, a.pollLock)
+		if err != nil {
+			return fmt.Errorf("poll lock: %w", err)
 		}
-		if m := u.Miniflux; m != nil {
-			errs = append(errs, a.cycle(ctx, u.ID, m.TokenFile, func(token string) hub.Source {
-				return miniflux.New(m.URL, m.PublicURL, token, hc)
-			}))
+		defer func() { _ = unlock() }()
+		for _, u := range a.users {
+			if u.ID == user {
+				return a.pollUser(ctx, hc, u)
+			}
 		}
-		if b := u.BookOrbit; b != nil {
-			// A Client keeps its listing unlocked: it is built here, for this one cycle.
-			errs = append(errs, a.cycle(ctx, u.ID, b.TokenFile, func(token string) hub.Source {
-				return bookorbit.New(b.URL, token, hc)
-			}))
-		}
+		return fmt.Errorf("user %s is not in the configuration", user)
+	}
+}
+
+// pollUser runs one poll cycle per source of u through hc: Readeck, Miniflux,
+// then BookOrbit. One source failing does not skip the others. The caller
+// holds the poll lock.
+func (a *app) pollUser(ctx context.Context, hc *http.Client, u config.User) error {
+	var errs []error
+	if r := u.Readeck; r != nil {
+		errs = append(errs, a.cycle(ctx, u.ID, r.TokenFile, func(token string) hub.Source {
+			return readeck.New(r.URL, token, hc)
+		}))
+	}
+	if m := u.Miniflux; m != nil {
+		errs = append(errs, a.cycle(ctx, u.ID, m.TokenFile, func(token string) hub.Source {
+			return miniflux.New(m.URL, m.PublicURL, token, hc)
+		}))
+	}
+	if b := u.BookOrbit; b != nil {
+		// A Client keeps its listing unlocked: it is built here, for this one cycle.
+		errs = append(errs, a.cycle(ctx, u.ID, b.TokenFile, func(token string) hub.Source {
+			return bookorbit.New(b.URL, token, hc)
+		}))
 	}
 	return errors.Join(errs...)
 }
@@ -344,7 +377,13 @@ func serve(cfg config.Config, _ []string) error {
 		if err != nil {
 			return err
 		}
-		if webHandler, err = a.webHandler(*cfg.Web, &http.Client{Timeout: 10 * time.Second}, imp); err != nil {
+		// Deferred calls run last first: polls are cancelled, then awaited,
+		// then the store closes.
+		pollCtx, cancelPolls := context.WithCancel(ctx)
+		polls := hub.NewManualPolls(pollCtx, a.manualPoll(&http.Client{Timeout: sourceTimeout}), log)
+		defer polls.Wait()
+		defer cancelPolls()
+		if webHandler, err = a.webHandler(*cfg.Web, &http.Client{Timeout: 10 * time.Second}, imp, polls); err != nil {
 			return err
 		}
 	}
