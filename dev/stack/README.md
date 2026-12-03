@@ -40,6 +40,13 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   by title), `serve`, and a loop running `reader-hub poll` every 2 seconds in place of the systemd
   timer. A first `poll` imports the articles before `up.sh` returns; a device `dev` (client
   `kobo`) is registered.
+- devauth (`devauth/`, built from this working tree), the web UI's front: TLS with a self-signed
+  certificate generated per run (`run/web-cert.pem`, for `localhost`, `127.0.0.1` and `::1`), a
+  reverse proxy to `serve`, and a fake OIDC issuer under `/oidc` that logs every visitor in as
+  `dev` without asking (it checks neither client credentials nor PKCE). reader-hub's `web` section
+  points at it, the user `dev` has the login `dev`, and `serve` runs with `SSL_CERT_FILE` on the
+  certificate to reach the issuer. The device API stays on `READER_HUB_URL` in plain HTTP; it is
+  also served through devauth.
 - A fake GitHub, only with `FIRMWARE_RELEASE_DIR=<dir>` set: the directory's
   `reader-xteink-<version>-<board>.bin` and `SHA256SUMS` (`sha256sum` output) become the fork's
   latest release (tag `xteink-<version>`), a static tree written by `stack.py github-release` under
@@ -52,7 +59,8 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   FIRMWARE_RELEASE_DIR=$d dev/stack/up.sh
   ```
 
-Every port is picked free at startup. `up.sh` refuses to start while `run/` exists; logs are
+Every port is picked free at startup, except devauth's with `WEB_PORT=<port>` (a stable URL to
+bookmark). `up.sh` refuses to start while `run/` exists; logs are
 in `run/*.log` while the stack runs.
 
 ## `run/env`
@@ -60,10 +68,25 @@ in `run/*.log` while the stack runs.
 Shell-sourceable `KEY=value` lines: `ARTICLES_URL`, `READECK_URL`, `READECK_USER`,
 `READECK_PASSWORD`, `READECK_TOKEN`, `MINIFLUX_URL`, `MINIFLUX_USER`, `MINIFLUX_PASSWORD`,
 `MINIFLUX_TOKEN`, `BOOKORBIT_URL`, `BOOKORBIT_USER`, `BOOKORBIT_PASSWORD`, `BOOKORBIT_TOKEN` (the
-API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's), `GITHUB_URL` (with
+API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's), `WEB_URL` (devauth's origin), `WEB_CERT`
+(its certificate), `GITHUB_URL` (with
 `FIRMWARE_RELEASE_DIR`) and the `*_PID` of each process
 (`POSTGRES_PID` and `BOOKORBIT_PID` are the attached `docker run`s). `up.sh` also prints the
 `[reader-hub]` section of a Kobo `Settings.toml`.
+
+## Web UI
+
+`up.sh` prints the web UI's URL, `$WEB_URL/web/`. In a browser, accept the self-signed certificate:
+the page then goes through the login on its own and lands logged in as `dev`, with no password.
+Each run makes a new certificate, so the browser warns again after every `up.sh`. The page shown
+after adding a device gives `WEB_URL` as the server's address (the configuration wants an https
+`device_url`): a device or an emulator uses `READER_HUB_URL` instead. From a script:
+
+```sh
+. dev/stack/run/env
+curl -s --cacert "$WEB_CERT" -c jar -b jar -L -o /dev/null "$WEB_URL/web/login"
+curl -s --cacert "$WEB_CERT" -c jar -b jar "$WEB_URL/web/config"
+```
 
 ## Driving the sources
 

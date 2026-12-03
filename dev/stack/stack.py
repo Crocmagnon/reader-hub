@@ -84,10 +84,18 @@ def wait(check, timeout=60, step=0.5, what="condition"):
         time.sleep(step)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # urllib then raises HTTPError on the 3xx
+
+
 def answers(url):
-    """Whether something listens at url; an HTTP error status counts as an answer."""
+    """Whether something listens at url; an HTTP error status or a redirect counts as an answer.
+
+    Not following redirects: with the web UI, reader-hub's / leads to devauth's self-signed https.
+    """
     try:
-        urllib.request.urlopen(url, timeout=5)
+        urllib.request.build_opener(_NoRedirect).open(url, timeout=5)
     except urllib.error.HTTPError:
         pass
     return True
