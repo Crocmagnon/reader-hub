@@ -14,8 +14,8 @@
 <section class="card" id="sources"{{if .Poll.Running}} hx-get="/web/poll" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
 <div class="card-head"><h2>Sources</h2>
 {{if .Sources}}<form method="post" action="/web/poll" hx-post="/web/poll" hx-target="#sources" hx-swap="outerHTML"><button type="submit" class="button small"{{if .Poll.Running}} disabled{{end}}>Interroger maintenant</button></form>{{end}}</div>
-<div class="poll-state" role="status">{{with .Poll}}{{if .Running}}<p>Interrogation en cours depuis {{date .Started ""}}…</p>
-{{else if .Err}}<p class="error" role="alert">Échec de l'interrogation du {{date .Finished ""}} :</p><code class="error-message">{{.Err}}</code>
+<div class="poll-state" role="status">{{with .Poll}}{{if .Running}}<p>Interrogation en cours depuis {{date .Started ""}}…</p><noscript><meta http-equiv="refresh" content="3"></noscript>
+{{else if .Err}}<p class="error">Échec de l'interrogation du {{date .Finished ""}} :</p><code class="error-message">{{.Err}}</code>
 {{else if not .Finished.IsZero}}<p>Interrogation terminée le {{date .Finished ""}}.</p>{{end}}{{end}}</div>
 {{with .Sources}}<ul class="items">
 {{range .}}<li class="line"><span class="name">{{.Source}}</span> <span class="count">{{if .Error}}<span class="pill pill-error">Erreur</span>{{else if .LastSuccess.IsZero}}<span class="pill">Jamais interrogée</span>{{else}}<span class="pill pill-ok">OK</span>{{end}}</span>

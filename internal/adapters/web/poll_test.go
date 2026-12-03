@@ -62,7 +62,19 @@ func TestWeb_PollFailureIsShown(t *testing.T) {
 	h.pollDone <- errors.New("user alice: readeck: <boom>")
 	h.polls.Wait()
 	r := h.get("/web/poll")
-	wantBody(t, r, "Échec de l", `role="alert"`, "user alice: readeck: &lt;boom&gt;")
+	wantBody(t, r, "Échec de l", `role="status"`, "user alice: readeck: &lt;boom&gt;")
+}
+
+func TestWeb_PollRefreshWithAnExpiredSessionStops(t *testing.T) {
+	h := newHarness(t)
+	req, err := http.NewRequest(http.MethodGet, h.ui.URL+"/web/poll", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("HX-Request", "true")
+	r := h.send(req)
+	wantStatus(t, r, http.StatusUnauthorized)
+	wantBody(t, r, "Session expirée")
 }
 
 func TestWeb_PollNeedsASession(t *testing.T) {

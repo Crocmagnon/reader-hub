@@ -228,7 +228,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err e
 }
 
 // authed passes the session's user to h. Without a valid session, a GET is
-// sent to the login (HEAD too), anything else answers 401.
+// sent to the login (HEAD too), anything else and any htmx request answer 401.
 func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user reading.UserID)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sessionCookie); err == nil {
@@ -242,11 +242,12 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 				return
 			}
 		}
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		htmx := r.Header.Get("HX-Request") == "true"
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !htmx {
 			http.Redirect(w, r, "/web/login", http.StatusSeeOther)
 			return
 		}
-		if r.Header.Get("HX-Request") == "true" { // swapped into a page: no second layout
+		if htmx { // swapped into a page: no second layout, and no redirect for the XHR to follow
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(w, `<p>Session expirée — <a href="/web/login">se reconnecter</a></p>`)

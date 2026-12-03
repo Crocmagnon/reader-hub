@@ -28,21 +28,22 @@ type ManualPolls struct {
 	log *slog.Logger
 	now func() time.Time
 
-	mu   sync.Mutex
-	runs map[reading.UserID]PollRun
-	wg   sync.WaitGroup
+	mu     sync.Mutex
+	runs   map[reading.UserID]PollRun
+	closed bool // set by Wait: no poll starts after it
+	wg     sync.WaitGroup
 }
 
 func NewManualPolls(ctx context.Context, run PollFunc, log *slog.Logger) *ManualPolls {
 	return &ManualPolls{ctx: ctx, run: run, log: log, now: time.Now, runs: map[reading.UserID]PollRun{}}
 }
 
-// Start starts a poll of user's sources unless one is already running for user;
-// it reports whether it started one.
+// Start starts a poll of user's sources unless one is already running for user
+// or the server is shutting down; it reports whether it started one.
 func (m *ManualPolls) Start(user reading.UserID) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.runs[user].Running {
+	if m.runs[user].Running || m.closed {
 		return false
 	}
 	started := m.now()
@@ -72,5 +73,10 @@ func (m *ManualPolls) Last(user reading.UserID) PollRun {
 	return m.runs[user]
 }
 
-// Wait waits for the running polls to return.
-func (m *ManualPolls) Wait() { m.wg.Wait() }
+// Wait waits for the running polls to return; Start starts none afterwards.
+func (m *ManualPolls) Wait() {
+	m.mu.Lock()
+	m.closed = true
+	m.mu.Unlock()
+	m.wg.Wait()
+}

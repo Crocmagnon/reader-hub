@@ -83,7 +83,9 @@ func TestManualPolls_OnePerUserAtATime(t *testing.T) {
 	<-poll.started
 	poll.release <- nil
 	poll.release <- nil
-	m.Wait()
+	for m.Last("a").Running || m.Last("b").Running {
+		time.Sleep(time.Millisecond)
+	}
 	if len(poll.started) != 0 {
 		t.Fatalf("%d extra polls ran", len(poll.started))
 	}
@@ -93,6 +95,9 @@ func TestManualPolls_OnePerUserAtATime(t *testing.T) {
 	<-poll.started
 	poll.release <- nil
 	m.Wait()
+	if m.Start("a") {
+		t.Fatal("Start started a poll after Wait")
+	}
 }
 
 func TestManualPolls_RecordsAndLogsTheError(t *testing.T) {

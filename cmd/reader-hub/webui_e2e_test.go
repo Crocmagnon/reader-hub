@@ -458,7 +458,10 @@ func TestE2E_PollFromTheWebImportsNow(t *testing.T) {
 	}
 }
 
-func TestE2E_PollFromTheWebWaitsForTheRunningPoll(t *testing.T) {
+// The lock itself is tested in package files; this checks the manual poll takes
+// the same one. Were it not to, the poll would still have to outlast the sleep
+// for the test to pass wrongly.
+func TestE2E_PollFromTheWebUsesThePollLock(t *testing.T) {
 	e := newWebEnv(t)
 	doc := e.addLabelled("b1", "tech")
 	// Held as the timer's poll would hold it.
@@ -469,9 +472,6 @@ func TestE2E_PollFromTheWebWaitsForTheRunningPoll(t *testing.T) {
 	b := e.browser()
 	b.post("/web/poll", nil)
 	time.Sleep(500 * time.Millisecond)
-	if !e.polls.Last(e2eUser).Running {
-		t.Fatal("the poll from the web did not wait for the lock")
-	}
 	if _, found, err := e.app.store.Document(t.Context(), e2eUser, reading.DocumentID(doc)); err != nil || found {
 		t.Fatalf("the poll from the web ran while the lock was held (found %v, err %v)", found, err)
 	}
