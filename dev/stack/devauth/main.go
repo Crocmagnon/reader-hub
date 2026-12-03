@@ -64,7 +64,7 @@ func main() {
 	log.Fatal(srv.ListenAndServeTLS("", ""))
 }
 
-// selfSigned returns a certificate for localhost and 127.0.0.1, its own issuer,
+// selfSigned returns a certificate for localhost, 127.0.0.1 and ::1, its own issuer,
 // so that it is both the server's certificate and the root clients trust.
 func selfSigned(key *rsa.PrivateKey) ([]byte, error) {
 	tmpl := &x509.Certificate{

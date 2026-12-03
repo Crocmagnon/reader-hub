@@ -78,7 +78,9 @@ API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's), `WEB_URL` (devaut
 
 `up.sh` prints the web UI's URL, `$WEB_URL/web/`. In a browser, accept the self-signed certificate:
 the page then goes through the login on its own and lands logged in as `dev`, with no password.
-Each run makes a new certificate, so the browser warns again after every `up.sh`. From a script:
+Each run makes a new certificate, so the browser warns again after every `up.sh`. The page shown
+after adding a device gives `WEB_URL` as the server's address (the configuration wants an https
+`device_url`): a device or an emulator uses `READER_HUB_URL` instead. From a script:
 
 ```sh
 . dev/stack/run/env
