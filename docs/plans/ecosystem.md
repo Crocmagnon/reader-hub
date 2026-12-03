@@ -21,8 +21,9 @@ par `ssh srv-1 bash -s < script`).
 
 ### srv-1 (prod)
 
-- **reader-hub `85cefde`** (nixos-config #86, fusionnée le 3/12 à 17:51, déployée et vérifiée ; l'auto-upgrade nocturne
-  applique `main`), schéma SQLite v7.
+- **reader-hub `f915739`** (nixos-config #87, fusionnée et déployée le 3/12 à 20 h 18 ; service et
+  poll vérifiés, réponse firmware à la X4 pas encore observée ; l'auto-upgrade nocturne applique
+  `main`), schéma SQLite v7.
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
     à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
@@ -254,8 +255,8 @@ Défauts connus, aucun bloquant.
   restent en dernier dans les scénarios.
 
 **reader-hub**
-- Pont firmware : la première vérification d'une nouvelle release répond 503 pendant que reader-hub
-  télécharge l'image. La X4 l'affiche comme une erreur (« réessaie »).
+- Pont firmware : tant que reader-hub télécharge l'image d'une nouvelle release, les vérifications
+  répondent 503. La X4 l'affiche comme une erreur (« réessaie »).
 - Pont firmware : le marqueur « en préparation » n'a qu'une case. Si une release A est en cours de
   téléchargement, puis une release B est publiée puis retirée, A peut être téléchargée deux fois.
   C'est rare et sans danger. Une map par tag le fermerait.
