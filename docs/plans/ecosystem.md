@@ -254,6 +254,9 @@ Défauts connus, aucun bloquant.
   corrigée par #104, et les simplifications OTA par #102. En production jusqu'au déploiement de la
   source `kobo`. Depuis #104, la première vérification d'une nouvelle release répond 503 pendant
   que reader-hub télécharge l'image. La X4 l'affiche comme une erreur (« réessaie »).
+- Le cache du pont firmware (`/var/cache/reader-hub/firmware`) n'est jamais purgé : environ 25 Mo
+  par release Kobo, et un `.tmp-*` reste si `serve` s'arrête pendant un téléchargement. Il est
+  retéléchargeable : le vider à la main si la place manque.
 - Numéro dans la série BookOrbit en texte : « 2.10 » et « 2.1 » donnent le même nombre.
 - Miniflux : l'EPUB d'une entrée n'est construit qu'une fois, au premier poll (reader-hub ne voit
   pas qu'une entrée Miniflux a changé). Une image dont le téléchargement échoue à ce moment-là

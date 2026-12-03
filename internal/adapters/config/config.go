@@ -180,7 +180,7 @@ func Load(path string) (Config, error) {
 		}
 		cfg.Web = &web
 	}
-	if f.Firmware != nil {
+	if len(f.Firmware) > 0 && string(f.Firmware) != "null" {
 		fw, err := parseFirmware(f.Firmware, f.StateDir)
 		if err != nil {
 			return Config{}, err
@@ -331,7 +331,9 @@ func parseFirmware(raw json.RawMessage, stateDir string) (Firmware, error) {
 				err = json.Unmarshal(v, &apiURL)
 			default:
 				var s source
-				err = decodeStrict(v, &s)
+				if err = decodeStrict(v, &s); err != nil {
+					err = fmt.Errorf("not cache_dir or api_url, so a board's source: %w", err)
+				}
 				sources[key] = s
 			}
 			if err != nil {

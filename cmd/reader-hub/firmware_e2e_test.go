@@ -49,7 +49,7 @@ func TestE2E_Firmware(t *testing.T) {
 
 	// The first check starts the download and is told to come back.
 	status, raw := e.x4.get("/api/v1/firmware/latest?board=x4pro")
-	for range 100 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if status != http.StatusServiceUnavailable {
 			break
 		}

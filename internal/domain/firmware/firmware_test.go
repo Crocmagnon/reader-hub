@@ -39,6 +39,14 @@ type fakeReleases struct {
 	downloads map[string]int
 	// onDownload, if set, runs when the firmware image download starts.
 	onDownload func(ctx context.Context) io.Reader
+	// onDownloadOf, if set, gives the content of the named assets.
+	onDownloadOf map[string]func(ctx context.Context) io.Reader
+}
+
+func (f *fakeReleases) downloadCount(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.downloads[name]
 }
 
 func newReleases() *fakeReleases {
@@ -77,6 +85,9 @@ func (f *fakeReleases) Download(ctx context.Context, a Asset) (io.ReadCloser, er
 	if a.Name == binName && f.onDownload != nil {
 		return io.NopCloser(f.onDownload(ctx)), nil
 	}
+	if fn, ok := f.onDownloadOf[a.Name]; ok {
+		return io.NopCloser(fn(ctx)), nil
+	}
 	return io.NopCloser(bytes.NewReader(b)), nil
 }
 
@@ -88,6 +99,7 @@ type fakeBlobs struct {
 	mu     sync.Mutex
 	files  map[reading.FileVersion][]byte
 	putErr error
+	stored int // files stored by Put, removed since or not
 }
 
 func newBlobs() *fakeBlobs { return &fakeBlobs{files: map[reading.FileVersion][]byte{}} }
@@ -104,6 +116,7 @@ func (b *fakeBlobs) Put(r io.Reader) (reading.FileVersion, int64, error) {
 	defer b.mu.Unlock()
 	v := sha(data)
 	b.files[v] = data
+	b.stored++
 	return v, int64(len(data)), nil
 }
 
@@ -393,8 +406,8 @@ func TestLatestHashMismatch(t *testing.T) {
 	if _, err := latest(t.Context(), s); !errors.Is(err, ErrNoFirmware) {
 		t.Fatalf("err = %v, want ErrNoFirmware", err)
 	}
-	if len(b.files) != 0 {
-		t.Fatalf("blobs kept %d files, want 0", len(b.files))
+	if b.stored != 0 {
+		t.Fatalf("blobs stored %d files, want 0: Open would serve them", b.stored)
 	}
 	if _, err := NewBridge(b, s).Open(t.Context(), sha(image)); !errors.Is(err, ErrNoFirmware) {
 		t.Fatalf("Open err = %v, want ErrNoFirmware", err)
@@ -458,6 +471,66 @@ func TestLatestUpstreamErrorWrappedOnce(t *testing.T) {
 	if got := strings.Count(err.Error(), ErrUpstream.Error()); got != 1 {
 		t.Fatalf("err = %q, want %q once", err, ErrUpstream)
 	}
+}
+
+func TestLatestNewReleaseDuringDownloadDownloadsOnce(t *testing.T) {
+	r, b := newReleases(), newBlobs()
+	s, c := newService(t, r, b)
+	releaseA := make(chan struct{})
+	r.onDownload = func(context.Context) io.Reader { return gatedReader{releaseA, bytes.NewReader(image)} }
+	if _, err := s.Latest(t.Context()); !errors.Is(err, ErrPreparing) {
+		t.Fatalf("release A: err = %v, want ErrPreparing", err)
+	}
+	for r.downloadCount(binName) == 0 { // A's download started before B is published
+		time.Sleep(time.Millisecond)
+	}
+
+	const tagB, binB = "xteink-2026.12.2", "reader-xteink-2026.12.2-x4pro.bin"
+	imageB := []byte("firmware image B")
+	releaseB := make(chan struct{})
+	r.mu.Lock()
+	r.tag = tagB
+	r.files = map[string][]byte{binB: imageB, "SHA256SUMS": fmt.Appendf(nil, "%s  %s\n", sha(imageB), binB)}
+	r.mu.Unlock()
+	r.onDownload = nil
+	r.onDownloadOf = map[string]func(context.Context) io.Reader{binB: func(context.Context) io.Reader {
+		return gatedReader{releaseB, bytes.NewReader(imageB)}
+	}}
+	c.add(releaseReuse)
+	if _, err := s.Latest(t.Context()); !errors.Is(err, ErrPreparing) {
+		t.Fatalf("release B: err = %v, want ErrPreparing", err)
+	}
+	close(releaseA)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		_, doneA := s.offers[tag]
+		s.mu.Unlock()
+		if doneA {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("release A never offered")
+		}
+	}
+	if _, err := s.Latest(t.Context()); !errors.Is(err, ErrPreparing) {
+		t.Fatalf("release B, after A finished: err = %v, want ErrPreparing", err)
+	}
+	close(releaseB)
+	s.downloads.Wait()
+	if n := r.downloadCount(binB); n != 1 {
+		t.Fatalf("release B downloaded %d times, want 1", n)
+	}
+}
+
+// gatedReader reads r once gate is closed, like a slow upstream.
+type gatedReader struct {
+	gate <-chan struct{}
+	r    io.Reader
+}
+
+func (g gatedReader) Read(p []byte) (int, error) {
+	<-g.gate
+	return g.r.Read(p)
 }
 
 func TestLatestConcurrentDownloadsOnce(t *testing.T) {

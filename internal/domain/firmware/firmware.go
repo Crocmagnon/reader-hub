@@ -6,9 +6,11 @@ package firmware
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"log/slog"
 	"regexp"
@@ -115,11 +117,11 @@ type Releases interface {
 	Download(ctx context.Context, a Asset) (io.ReadCloser, error)
 }
 
-// Blobs stores files by their sha256 (files.Store satisfies it as is).
+// Blobs stores files by their sha256 (files.Store satisfies it as is). Put
+// fails, storing nothing, when reading r fails.
 type Blobs interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
-	Remove(v reading.FileVersion) error
 }
 
 // Bridge routes a device's check to its board's service, and serves any
@@ -147,9 +149,9 @@ func (br *Bridge) Latest(ctx context.Context, b Board) (Offer, error) {
 	return s.Latest(ctx)
 }
 
-// Open returns the package of hash v. Only the services fill the cache, with
-// packages whose hash matched their release's SHA256SUMS, so any of them is
-// served, offered since the last restart or not.
+// Open returns the package of hash v. Only the services fill the cache, and
+// only with packages whose hash matched their release's SHA256SUMS, so any of
+// them is served, offered since the last restart or not.
 func (br *Bridge) Open(_ context.Context, v reading.FileVersion) (io.ReadSeekCloser, error) {
 	f, err := br.blobs.Open(v)
 	if err != nil {
@@ -278,7 +280,9 @@ func (s *Service) prepare(ctx context.Context, tag string, a Asset, o Offer) {
 	n, err := s.download(ctx, a, o.SHA256)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.preparing = ""
+	if s.preparing == tag { // a newer release's download may have taken over
+		s.preparing = ""
+	}
 	if err != nil {
 		s.log.Warn("firmware download failed", "asset", a.Name, "duration", time.Since(start), "err", err)
 		s.failed[tag] = failure{err: err, at: s.now()}
@@ -299,21 +303,41 @@ func (s *Service) download(ctx context.Context, a Asset, want reading.FileVersio
 	}
 	defer func() { _ = body.Close() }()
 	src := &upstreamReader{r: body}
-	got, n, err := s.blobs.Put(src)
-	if src.err != nil {
+	_, n, err := s.blobs.Put(&verifyingReader{r: src, h: sha256.New(), want: want})
+	var mismatch *hashMismatch
+	switch {
+	case src.err != nil:
 		return 0, fmt.Errorf("download %s: %w", a.Name, upstream(src.err))
-	}
-	if err != nil {
+	case errors.As(err, &mismatch):
+		s.log.Error("firmware hash mismatch", "asset", a.Name, "want", want, "got", mismatch.got)
+		return 0, fmt.Errorf("%w: %s hash mismatch", ErrNoFirmware, a.Name)
+	case err != nil:
 		return 0, fmt.Errorf("store %s: %w", a.Name, err)
 	}
-	if got != want {
-		s.log.Error("firmware hash mismatch", "asset", a.Name, "want", want, "got", got)
-		if err := s.blobs.Remove(got); err != nil {
-			s.log.Error("remove mismatched firmware", "asset", a.Name, "err", err)
-		}
-		return 0, fmt.Errorf("%w: %s hash mismatch", ErrNoFirmware, a.Name)
-	}
 	return n, nil
+}
+
+// verifyingReader fails at the end of r when its sha256 is not want, so that
+// Put never stores an unverified package, which Bridge.Open would serve.
+type verifyingReader struct {
+	r    io.Reader
+	h    hash.Hash
+	want reading.FileVersion
+}
+
+type hashMismatch struct{ got string }
+
+func (e *hashMismatch) Error() string { return "sha256 " + e.got + " does not match SHA256SUMS" }
+
+func (v *verifyingReader) Read(p []byte) (int, error) {
+	n, err := v.r.Read(p)
+	v.h.Write(p[:n])
+	if errors.Is(err, io.EOF) {
+		if got := hex.EncodeToString(v.h.Sum(nil)); got != string(v.want) {
+			return n, &hashMismatch{got: got}
+		}
+	}
+	return n, err
 }
 
 // upstream marks a release source error as ErrUpstream, unless the source

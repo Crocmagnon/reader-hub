@@ -209,8 +209,10 @@ func TestConfig_FirmwareLegacy(t *testing.T) {
 	if fw := cfg.Firmware; fw == nil || fw.CacheDir != "/var/cache/fw" || fw.APIURL != "http://127.0.0.1:9/" || fw.Sources[0].Repo != "o/r" {
 		t.Fatalf("firmware = %+v", cfg.Firmware)
 	}
-	if cfg, err := Load(write(t, `{"state_dir":"/s"}`)); err != nil || cfg.Firmware != nil {
-		t.Fatalf("no firmware block: %+v, %v; want nil", cfg.Firmware, err)
+	for _, content := range []string{`{"state_dir":"/s"}`, `{"state_dir":"/s","firmware":null}`} {
+		if cfg, err := Load(write(t, content)); err != nil || cfg.Firmware != nil {
+			t.Fatalf("%s: %+v, %v; want no firmware", content, cfg.Firmware, err)
+		}
 	}
 }
 

@@ -73,7 +73,7 @@ func setupFirmware(t *testing.T, r releases) fixture {
 // latestOK checks for x4pro's firmware until reader-hub has prepared it.
 func latestOK(t *testing.T, f fixture) *httptest.ResponseRecorder {
 	t.Helper()
-	for range 100 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		w := f.do("GET", "/api/v1/firmware/latest?board=x4pro", token, "")
 		if w.Code != http.StatusServiceUnavailable {
 			if w.Code != http.StatusOK {
