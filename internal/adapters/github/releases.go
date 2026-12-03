@@ -51,7 +51,6 @@ func (r *Releases) Latest(ctx context.Context) (firmware.Release, error) {
 		TagName string `json:"tag_name"`
 		Assets  []struct {
 			Name string `json:"name"`
-			Size int64  `json:"size"`
 			URL  string `json:"browser_download_url"`
 		} `json:"assets"`
 	}
@@ -60,7 +59,7 @@ func (r *Releases) Latest(ctx context.Context) (firmware.Release, error) {
 	}
 	out := firmware.Release{Tag: rel.TagName}
 	for _, a := range rel.Assets {
-		out.Assets = append(out.Assets, firmware.Asset{Name: a.Name, Size: a.Size, URL: a.URL})
+		out.Assets = append(out.Assets, firmware.Asset{Name: a.Name, URL: a.URL})
 	}
 	return out, nil
 }

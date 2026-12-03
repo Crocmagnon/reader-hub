@@ -116,9 +116,15 @@ func (s *server) handleFile(w http.ResponseWriter, r *http.Request, user reading
 		s.fail(w, r, "open file", err)
 		return
 	}
+	serveBlob(w, r, v, "application/epub+zip", f)
+}
+
+// serveBlob serves f, the content of sha256 v, with Range and ETag support,
+// and closes it.
+func serveBlob(w http.ResponseWriter, r *http.Request, v, contentType string, f io.ReadSeekCloser) {
 	defer func() { _ = f.Close() }()
-	w.Header().Set("ETag", `"`+v+`"`) // the version is the content's hash
-	w.Header().Set("Content-Type", "application/epub+zip")
+	w.Header().Set("ETag", `"`+v+`"`)
+	w.Header().Set("Content-Type", contentType)
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
@@ -168,15 +174,11 @@ func (s *server) handleFirmwareFile(w http.ResponseWriter, r *http.Request, _ re
 		s.firmwareError(w, r, "open firmware", err)
 		return
 	}
-	defer func() { _ = f.Close() }()
-	w.Header().Set("ETag", `"`+v+`"`) // content-addressed
-	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, "", time.Time{}, f)
+	serveBlob(w, r, v, "application/octet-stream", f)
 }
 
-// firmwareError answers 404 when there is no firmware to give (checked first:
-// a release that GitHub reports missing is both), 502 when GitHub failed, 500
-// otherwise.
+// firmwareError answers 404 when there is no firmware to give, 502 when GitHub
+// failed, 500 otherwise.
 func (s *server) firmwareError(w http.ResponseWriter, r *http.Request, what string, err error) {
 	switch {
 	case errors.Is(err, firmware.ErrNoFirmware):

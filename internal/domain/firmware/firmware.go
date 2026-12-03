@@ -79,7 +79,6 @@ type Offer struct {
 // Asset is a file attached to a release.
 type Asset struct {
 	Name string
-	Size int64
 	URL  string
 }
 
@@ -154,7 +153,7 @@ func (s *Service) Latest(ctx context.Context, b Board) (Offer, error) {
 					return o, nil
 				}
 			}
-			return Offer{}, fmt.Errorf("%w: latest release: %w", ErrUpstream, err)
+			return Offer{}, fmt.Errorf("latest release: %w", upstream(err))
 		}
 		s.release, s.fetched = &r, s.now()
 	}
@@ -216,13 +215,13 @@ func (s *Service) verify(ctx context.Context, rel Release, b Board) (Offer, erro
 	defer cancel()
 	body, err := s.releases.Download(dctx, asset)
 	if err != nil {
-		return Offer{}, fmt.Errorf("%w: download %s: %w", ErrUpstream, name, err)
+		return Offer{}, fmt.Errorf("download %s: %w", name, upstream(err))
 	}
 	defer func() { _ = body.Close() }()
 	src := &upstreamReader{r: body}
 	got, n, err := s.blobs.Put(src)
 	if src.err != nil {
-		return Offer{}, fmt.Errorf("%w: download %s: %w", ErrUpstream, name, src.err)
+		return Offer{}, fmt.Errorf("download %s: %w", name, upstream(src.err))
 	}
 	if err != nil {
 		return Offer{}, fmt.Errorf("store %s: %w", name, err)
@@ -238,6 +237,15 @@ func (s *Service) verify(ctx context.Context, rel Release, b Board) (Offer, erro
 	}
 	offer.Size = n
 	return offer, nil
+}
+
+// upstream marks a release source error as ErrUpstream, unless the source
+// already classified it (a missing release is ErrNoFirmware).
+func upstream(err error) error {
+	if errors.Is(err, ErrUpstream) || errors.Is(err, ErrNoFirmware) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrUpstream, err)
 }
 
 // upstreamReader records a read error, to tell an upstream failure from a
@@ -267,7 +275,7 @@ func findAsset(rel Release, name string) (Asset, bool) {
 func (s *Service) readSums(ctx context.Context, a Asset) (map[string]reading.FileVersion, error) {
 	body, err := s.releases.Download(ctx, a)
 	if err != nil {
-		return nil, fmt.Errorf("%w: download %s: %w", ErrUpstream, a.Name, err)
+		return nil, fmt.Errorf("download %s: %w", a.Name, upstream(err))
 	}
 	defer func() { _ = body.Close() }()
 	sums, err := parseSums(io.LimitReader(body, maxSumsSize))
