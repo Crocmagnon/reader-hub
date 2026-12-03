@@ -453,7 +453,7 @@ func TestE2E_PollFromTheWebImportsNow(t *testing.T) {
 	}
 	e.polls.Wait()
 	wantDoc(t, e.kobo.sync(), doc)
-	if p := b.get("/web/config"); !strings.Contains(p.body, "Interrogation terminée le ") {
+	if p := b.get("/web/config"); !strings.Contains(p.body, "Interrogation manuelle terminée le ") {
 		t.Errorf("the page does not say the poll finished:\n%s", p.body)
 	}
 }

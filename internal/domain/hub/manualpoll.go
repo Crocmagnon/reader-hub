@@ -66,11 +66,19 @@ func (m *ManualPolls) Start(user reading.UserID) bool {
 	return true
 }
 
-// Last returns user's latest manual poll.
+// ManualPollShown is how long a finished manual poll stays in Last: past it,
+// the sources' own statuses say more.
+const ManualPollShown = 5 * time.Minute
+
+// Last returns user's latest manual poll, zero once it finished ManualPollShown ago.
 func (m *ManualPolls) Last(user reading.UserID) PollRun {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.runs[user]
+	r := m.runs[user]
+	if !r.Running && !r.Finished.IsZero() && m.now().Sub(r.Finished) >= ManualPollShown {
+		return PollRun{}
+	}
+	return r
 }
 
 // Wait waits for the running polls to return; Start starts none afterwards.

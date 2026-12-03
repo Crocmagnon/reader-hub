@@ -22,7 +22,7 @@ func TestWeb_PollButtonRunsAPollAndShowsItsProgress(t *testing.T) {
 		t.Fatalf("polled %q, want the session's user", got)
 	}
 	running := h.get("/web/config")
-	wantBody(t, running, "Interrogation en cours", refresh, `hx-get="/web/poll"`)
+	wantBody(t, running, "Interrogation manuelle en cours", refresh, `hx-get="/web/poll"`)
 	if !strings.Contains(running.body, "Interroger maintenant</button>") || !strings.Contains(running.body, "disabled") {
 		t.Errorf("the button is not disabled while polling:\n%s", running.body)
 	}
@@ -31,7 +31,8 @@ func TestWeb_PollButtonRunsAPollAndShowsItsProgress(t *testing.T) {
 	h.polls.Wait()
 	done := h.get("/web/poll")
 	wantStatus(t, done, http.StatusOK)
-	wantBody(t, done, "Interrogation terminée le ", `<span class="name">src</span>`)
+	// Reloaded now and then, so the state goes once forgotten.
+	wantBody(t, done, "Interrogation manuelle terminée le ", `<span class="name">src</span>`, `hx-trigger="every 60s"`)
 	if strings.Contains(done.body, refresh) || strings.Contains(done.body, "<html") {
 		t.Errorf("not the final fragment:\n%s", done.body)
 	}
@@ -42,12 +43,12 @@ func TestWeb_PollButtonWithHtmxAnswersTheFragment(t *testing.T) {
 	r := h.post("/web/poll", nil, "HX-Request", "true")
 	<-h.polled
 	wantStatus(t, r, http.StatusOK)
-	wantBody(t, r, `id="sources"`, "Interrogation en cours", refresh)
+	wantBody(t, r, `id="sources"`, "Interrogation manuelle en cours", refresh)
 	if strings.Contains(r.body, "<html") {
 		t.Errorf("a whole page, want the fragment:\n%s", r.body)
 	}
 	// A second click while it runs starts nothing.
-	wantBody(t, h.post("/web/poll", nil, "HX-Request", "true"), "Interrogation en cours")
+	wantBody(t, h.post("/web/poll", nil, "HX-Request", "true"), "Interrogation manuelle en cours")
 	h.pollDone <- nil
 	h.polls.Wait()
 	if len(h.polled) != 0 {
@@ -62,7 +63,7 @@ func TestWeb_PollFailureIsShown(t *testing.T) {
 	h.pollDone <- errors.New("user alice: readeck: <boom>")
 	h.polls.Wait()
 	r := h.get("/web/poll")
-	wantBody(t, r, "Échec de l", `role="status"`, "user alice: readeck: &lt;boom&gt;")
+	wantBody(t, r, "Échec de l'interrogation manuelle", `role="status"`, "user alice: readeck: &lt;boom&gt;")
 }
 
 func TestWeb_PollRefreshWithAnExpiredSessionStops(t *testing.T) {

@@ -119,6 +119,31 @@ func TestManualPolls_RecordsAndLogsTheError(t *testing.T) {
 	}
 }
 
+func TestManualPolls_ForgetsAFinishedPollAfterAWhile(t *testing.T) {
+	for _, err := range []error{nil, errors.New("boom")} {
+		poll := newBlockingPoll()
+		m := NewManualPolls(t.Context(), poll.run, slog.New(slog.DiscardHandler))
+		clock := t0
+		m.now = func() time.Time { return clock }
+		m.Start("a")
+		<-poll.started
+		clock = clock.Add(time.Hour) // a long poll is shown while it runs
+		if !m.Last("a").Running {
+			t.Fatal("a running poll is forgotten")
+		}
+		poll.release <- err
+		m.Wait()
+		clock = clock.Add(ManualPollShown - time.Second)
+		if m.Last("a").Finished.IsZero() {
+			t.Fatalf("poll ending with %v forgotten before %v", err, ManualPollShown)
+		}
+		clock = clock.Add(time.Second)
+		if got := m.Last("a"); got != (PollRun{}) {
+			t.Fatalf("poll ending with %v still shown after %v: %+v", err, ManualPollShown, got)
+		}
+	}
+}
+
 func TestManualPolls_StopsWithItsContext(t *testing.T) {
 	poll := newBlockingPoll()
 	ctx, cancel := context.WithCancel(t.Context())
