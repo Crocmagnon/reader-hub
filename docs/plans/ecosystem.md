@@ -257,8 +257,6 @@ Défauts connus, aucun bloquant.
   manque pour toujours, même si le site revient.
 - Une erreur de lecture du jeton d'une source n'apparaît pas dans le statut de cette source (relevé
   pendant le poll manuel, #99).
-- `dev/stack` : le faux OIDC et le proxy TLS montés pour la démo du poll manuel pourraient y être
-  intégrés, pour montrer l'UI web en local.
 
 ## Handoff
 

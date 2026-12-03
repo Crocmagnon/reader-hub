@@ -193,8 +193,25 @@ if [[ -n ${FIRMWARE_RELEASE_DIR:-} ]]; then
 fi
 
 # --- reader-hub, built from this working tree.
-(cd "$repo" && go build -o "$run/reader-hub" ./cmd/reader-hub)
+(cd "$repo" && go build -o "$run/reader-hub" ./cmd/reader-hub && go build -o "$run/devauth" ./dev/stack/devauth)
 hub_port=$(free_port)
+READER_HUB_URL=http://127.0.0.1:$hub_port
+
+# --- devauth: the web UI's TLS front (a self-signed certificate) and its fake OIDC issuer, which
+# logs the browser in as dev without asking. WEB_PORT pins its port, for a bookmark.
+web_port=${WEB_PORT:-$(free_port)}
+WEB_URL=https://localhost:$web_port
+secret >"$run/oidc-client-secret" # devauth does not check it; serve wants one
+start devauth "$run/devauth" -listen "127.0.0.1:$web_port" -url "$WEB_URL" -backend "$READER_HUB_URL" \
+	-login dev -cert "$run/web-cert.pem"
+for _ in {1..40}; do
+	curl -fsS -o /dev/null --cacert "$run/web-cert.pem" "$WEB_URL/oidc/.well-known/openid-configuration" 2>/dev/null && break
+	sleep 0.25
+done
+curl -fsS -o /dev/null --cacert "$run/web-cert.pem" "$WEB_URL/oidc/.well-known/openid-configuration"
+record WEB_URL "$WEB_URL"
+record WEB_CERT "$run/web-cert.pem"
+
 echo "$READECK_TOKEN" >"$run/readeck-token"
 echo "$MINIFLUX_TOKEN" >"$run/miniflux-token"
 echo "$BOOKORBIT_TOKEN" >"$run/bookorbit-token"
@@ -203,8 +220,11 @@ cat >"$run/config.json" <<EOF
   "listen": "127.0.0.1:$hub_port",
   "state_dir": "$run/hub-state",
   $firmware_json
+  "web": {"url": "$WEB_URL", "device_url": "$WEB_URL",
+    "oidc": {"issuer": "$WEB_URL/oidc", "client_id": "reader-hub", "client_secret_file": "$run/oidc-client-secret"}},
   "users": [{
     "id": "dev",
+    "login": "dev",
     "readeck": {"url": "$READECK_URL", "token_file": "$run/readeck-token"},
     "miniflux": {"url": "$MINIFLUX_URL", "token_file": "$run/miniflux-token",
       "public_url": "http://localhost:$miniflux_port/"},
@@ -220,9 +240,10 @@ cat >"$run/config.json" <<EOF
 EOF
 export READER_HUB_CONFIG=$run/config.json
 "$run/reader-hub" poll 2>"$run/first-poll.log" # the first import, before the timer loop
-start reader_hub "$run/reader-hub" serve
+# SSL_CERT_FILE: serve trusts devauth's certificate, to reach the issuer (the system's
+# certificate directories still count).
+start reader_hub env SSL_CERT_FILE="$run/web-cert.pem" "$run/reader-hub" serve
 start poller bash -c "while :; do '$run/reader-hub' poll; sleep $POLL_EVERY; done"
-READER_HUB_URL=http://127.0.0.1:$hub_port
 record READER_HUB_URL "$READER_HUB_URL"
 READER_HUB_TOKEN=$("$run/reader-hub" device-add --user dev --name dev --client kobo 2>/dev/null)
 record READER_HUB_TOKEN "$READER_HUB_TOKEN"
@@ -236,6 +257,7 @@ fi
 
 trap - ERR INT TERM
 echo "Stack up; environment in $env"
+echo "Web UI: $WEB_URL/web/ (self-signed certificate: accept it once; logs in as dev)"
 echo
 echo "# Settings.toml"
 echo "[reader-hub]"
