@@ -12,7 +12,7 @@ const refresh = `hx-trigger="every 2s"`
 func TestWeb_PollButtonRunsAPollAndShowsItsProgress(t *testing.T) {
 	h := loggedIn(t)
 	page := h.get("/web/config")
-	wantBody(t, page, `action="/web/poll"`, `hx-post="/web/poll"`, "Interroger maintenant")
+	wantBody(t, page, `action="/web/poll"`, `hx-post="/web/poll"`, "Interroger maintenant", `<script src="/web/static/htmx.min.js?v=`)
 	if strings.Contains(page.body, refresh) || strings.Contains(page.body, "Interrogation") {
 		t.Errorf("a poll state before any poll:\n%s", page.body)
 	}
