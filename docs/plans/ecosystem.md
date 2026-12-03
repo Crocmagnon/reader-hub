@@ -155,7 +155,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    consommation de la synchro à la mise en veille (problème upstream #2857).
    Aussi sur l'appareil : test du retour arrière OTA avec une image cassée, durée des tentatives Wi-Fi
    loin de chez soi (bornées à 60 s), heure « Synchronisé à » affichée en UTC au simulateur,
-   position serveur non mappable laissée en attente (#32).
+   position serveur non mappable laissée en attente (#32), Wi-Fi et synchro comme sur reader-kobo
+   (suite 8 ; points « Not verified » du Handoff de reader-xteink `2026-12-02-sync-wifi.md`, assert du
+   pilote Wi-Fi vu environ 1 fois sur 10 à l'émulateur).
 2. **Kobo Libra Colour** : reader-kobo y tourne, menée par une autre session. reader-kobo #38 à #43
    fusionnées le 2/12 (dont l'étude de faisabilité #38 et la garde de veille des Kobo MediaTek, pas
    de mise en veille pendant la charge, #39) ; le niveau Wi-Fi (#40) est confirmé sur l'appareil ;
@@ -185,9 +187,12 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
      3/12), vérifié au simulateur contre la stack locale (`readerhub-position`,
      `readerhub-position-in`), pas encore sur l'appareil ; postérieur à la release
      `xteink-2026.12.1`, donc absent de l'image OTA actuelle ;
-   - Wi-Fi et synchro comme sur reader-kobo : spec et plan fusionnés (reader-xteink #35, #36,
-     `docs/superpowers/{specs,plans}/2026-12-02-sync-wifi*.md`), exécution en 4 phases en cours
-     (phase 1 : reader-xteink #37). Fusion du firmware : voir « Permissions accordées par Gabriel ».
+   - Wi-Fi et synchro comme sur reader-kobo : **fait** au simulateur et à l'émulateur (reader-xteink
+     #35 à #40, dernière fusion `61a649e`, 3/12). Reste : essai sur la X4 Pro et décisions à faire
+     valider par Gabriel, listés dans la section Handoff de
+     `reader-xteink/docs/superpowers/plans/2026-12-02-sync-wifi.md` (journal SDD, avec les arbitrages :
+     `.superpowers/sdd/2026-12-02-sync-wifi/` du worktree `reader-xteink/.claude/worktrees/xteink-sync`,
+     à garder jusqu'à l'essai et aux décisions de Gabriel). Absent lui aussi de l'image OTA actuelle.
 9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
 
 ## Points parqués
