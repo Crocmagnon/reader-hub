@@ -33,8 +33,8 @@ func TestLatestParsesAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := firmware.Release{Tag: "xteink-2026.12.1", Assets: []firmware.Asset{
-		{Name: "reader-xteink-2026.12.1-x4pro.bin", Size: 5419296, URL: "https://example/bin"},
-		{Name: "SHA256SUMS", Size: 100, URL: "https://example/sums"},
+		{Name: "reader-xteink-2026.12.1-x4pro.bin", URL: "https://example/bin"},
+		{Name: "SHA256SUMS", URL: "https://example/sums"},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Latest = %+v, want %+v", got, want)

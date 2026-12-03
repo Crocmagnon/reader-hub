@@ -2,7 +2,6 @@ package firmware
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -35,10 +34,9 @@ type fakeReleases struct {
 	mu        sync.Mutex
 	tag       string
 	files     map[string][]byte
-	down      bool
+	latestErr error // if set, what Latest returns
 	latest    int
 	downloads map[string]int
-	assetSize int64 // if set, the size the release reports for every asset
 	// onDownload, if set, runs when the firmware image download starts.
 	onDownload func(ctx context.Context) io.Reader
 }
@@ -58,12 +56,12 @@ func (f *fakeReleases) Latest(context.Context) (Release, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.latest++
-	if f.down {
-		return Release{}, errors.New("github down")
+	if f.latestErr != nil {
+		return Release{}, f.latestErr
 	}
 	r := Release{Tag: f.tag}
-	for name, b := range f.files {
-		r.Assets = append(r.Assets, Asset{Name: name, Size: cmp.Or(f.assetSize, int64(len(b))), URL: "https://example/" + name})
+	for name := range f.files {
+		r.Assets = append(r.Assets, Asset{Name: name, URL: "https://example/" + name})
 	}
 	return r, nil
 }
@@ -200,7 +198,6 @@ func TestLatestReusesCachedBlobAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newReleases()
-	r.assetSize = 999 // the size comes from the blob, not the release
 	s, _ := newService(r, b)
 	o, err := s.Latest(t.Context(), x4pro)
 	if err != nil {
@@ -358,7 +355,7 @@ func TestLatestGitHubDownUsesCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.down = true
+	r.latestErr = errors.New("github down")
 	c.t = c.t.Add(time.Hour)
 	got, err := s.Latest(t.Context(), x4pro)
 	if err != nil {
@@ -371,10 +368,33 @@ func TestLatestGitHubDownUsesCache(t *testing.T) {
 
 func TestLatestGitHubDownNothingCached(t *testing.T) {
 	r := newReleases()
-	r.down = true
+	r.latestErr = errors.New("github down")
 	s, _ := newService(r, newBlobs())
 	if _, err := s.Latest(t.Context(), x4pro); !errors.Is(err, ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
+	}
+}
+
+func TestLatestNoReleaseIsOnlyNoFirmware(t *testing.T) {
+	r := newReleases()
+	r.latestErr = fmt.Errorf("%w: status 404", ErrNoFirmware)
+	s, _ := newService(r, newBlobs())
+	_, err := s.Latest(t.Context(), x4pro)
+	if !errors.Is(err, ErrNoFirmware) || errors.Is(err, ErrUpstream) {
+		t.Fatalf("err = %v, want ErrNoFirmware only", err)
+	}
+}
+
+func TestLatestUpstreamErrorWrappedOnce(t *testing.T) {
+	r := newReleases()
+	r.latestErr = fmt.Errorf("%w: status 503", ErrUpstream) // as the GitHub adapter reports it
+	s, _ := newService(r, newBlobs())
+	_, err := s.Latest(t.Context(), x4pro)
+	if err == nil {
+		t.Fatal("Latest succeeded, want an error")
+	}
+	if got := strings.Count(err.Error(), ErrUpstream.Error()); got != 1 {
+		t.Fatalf("err = %q, want %q once", err, ErrUpstream)
 	}
 }
 

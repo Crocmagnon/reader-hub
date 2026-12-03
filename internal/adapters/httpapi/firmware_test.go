@@ -35,8 +35,8 @@ func (r releases) Latest(context.Context) (firmware.Release, error) {
 		return firmware.Release{}, errors.New("github down")
 	}
 	rel := firmware.Release{Tag: "xteink-2026.12.1"}
-	for name, b := range r.files {
-		rel.Assets = append(rel.Assets, firmware.Asset{Name: name, Size: int64(len(b))})
+	for name := range r.files {
+		rel.Assets = append(rel.Assets, firmware.Asset{Name: name})
 	}
 	return rel, nil
 }
