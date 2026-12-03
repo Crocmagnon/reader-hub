@@ -36,8 +36,13 @@ par `ssh srv-1 bash -s < script`).
     `reader-hub-bookorbit-gaugendre.age`) : propriétaire `gaugendre`, accès `write`, permissions
     `library_download` et `library_upload` (ajoutée pour l'import Adobe), sans expiration, toutes les
     bibliothèques.
-  - Firmware X4 Pro : `/api/v1/firmware/latest` propose `xteink-2026.12.1` (pont vers les releases
-    GitHub de reader-xteink, cache en `CacheDirectory`, hors restic).
+  - Firmware des liseuses : `/api/v1/firmware/latest?board=` sert de pont vers les releases GitHub,
+    avec une source par board (cache en `CacheDirectory`, hors restic) :
+    - `x4pro` : reader-xteink, propose `xteink-2026.12.1` ;
+    - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Il n'y a pas encore de release,
+      donc la réponse est 404.
+
+    Déployé le 3/12 à 20 h 18 (nixos-config #87, reader-hub `f915739`).
   - Import Adobe : `.acsm` / EPUB-PDF Adobe → libgourou → BookOrbit. Activation ByteBooks dans agenix
     et Bitwarden, copie de travail `/var/lib/private/reader-hub/adobe/`.
   - Sauvegardes de la base avant chaque migration : `/var/lib/private/reader-hub/reader-hub.db.*`
@@ -187,10 +192,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    identifiant de collection `new` à réserver ; recherche X4 sur la série et les étiquettes (non
    stockées sur la liseuse).
    Mise à jour automatique de reader-kobo par reader-hub, en cours : plan
-   `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo. Le pont de reader-hub a été nettoyé (#102)
-   et sert plusieurs sources (#104 : une source par board, source `kobo`, `Open` sur tout le cache,
-   503 pendant le téléchargement). Ce n'est pas encore déployé : ça part avec la PR nixos-config
-   qui ajoute la source `kobo`.
+   `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo. Côté reader-hub, c'est fait et en
+   production le 3/12 : le pont a été nettoyé (#102) et sert plusieurs sources (#104), dont la
+   source `kobo`. Le reste du travail est côté reader-kobo (phases 3 à 5).
 6. **Ménage facultatif** : `/var/lib/bookorbit/migration-import` (~700 Ko), anciennes sauvegardes
    `reader-hub.db.*` sur srv-1, entrée `nixpkgs-bookorbit` à la sortie de 26.11.
 7. **Retrait de crosspoint-sync** (KOSync, `hosts/srv-1/services/kosync.nix`) : **clos**.
@@ -250,10 +254,11 @@ Défauts connus, aucun bloquant.
   restent en dernier dans les scénarios.
 
 **reader-hub**
-- Pont firmware : la carte `offered` (un 404 au téléchargement après un redémarrage de `serve`) est
-  corrigée par #104, et les simplifications OTA par #102. En production jusqu'au déploiement de la
-  source `kobo`. Depuis #104, la première vérification d'une nouvelle release répond 503 pendant
-  que reader-hub télécharge l'image. La X4 l'affiche comme une erreur (« réessaie »).
+- Pont firmware : la première vérification d'une nouvelle release répond 503 pendant que reader-hub
+  télécharge l'image. La X4 l'affiche comme une erreur (« réessaie »).
+- Pont firmware : le marqueur « en préparation » n'a qu'une case. Si une release A est en cours de
+  téléchargement, puis une release B est publiée puis retirée, A peut être téléchargée deux fois.
+  C'est rare et sans danger. Une map par tag le fermerait.
 - Le cache du pont firmware (`/var/cache/reader-hub/firmware`) n'est jamais purgé : environ 25 Mo
   par release Kobo, et un `.tmp-*` reste si `serve` s'arrête pendant un téléchargement. Il est
   retéléchargeable : le vider à la main si la place manque.
