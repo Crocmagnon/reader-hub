@@ -20,13 +20,13 @@ const maxBody = 1 << 20
 type server struct {
 	devices  hub.Devices
 	sync     *hub.SyncService
-	firmware *firmware.Service // nil: no firmware updates, the endpoints answer 404
+	firmware *firmware.Bridge // nil: no firmware updates, the endpoints answer 404
 	log      *slog.Logger
 }
 
 // New returns the API handler. devices resolves the Bearer device tokens; fw
 // nil turns the firmware endpoints off.
-func New(devices hub.Devices, sync *hub.SyncService, fw *firmware.Service, log *slog.Logger) http.Handler {
+func New(devices hub.Devices, sync *hub.SyncService, fw *firmware.Bridge, log *slog.Logger) http.Handler {
 	s := &server{devices: devices, sync: sync, firmware: fw, log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
@@ -128,6 +128,10 @@ func serveBlob(w http.ResponseWriter, r *http.Request, v, contentType string, f 
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
+// firmwareRetryAfter is when a device should check again while reader-hub
+// downloads the package, in seconds.
+const firmwareRetryAfter = "60"
+
 type firmwareOffer struct {
 	Version string `json:"version"`
 	Board   string `json:"board"`
@@ -177,10 +181,14 @@ func (s *server) handleFirmwareFile(w http.ResponseWriter, r *http.Request, _ re
 	serveBlob(w, r, v, "application/octet-stream", f)
 }
 
-// firmwareError answers 404 when there is no firmware to give, 502 when GitHub
-// failed, 500 otherwise.
+// firmwareError answers 404 when there is no firmware to give, 503 while the
+// package downloads, 502 when GitHub failed, 500 otherwise.
 func (s *server) firmwareError(w http.ResponseWriter, r *http.Request, what string, err error) {
 	switch {
+	case errors.Is(err, firmware.ErrPreparing):
+		s.log.Info(what, "err", err)
+		w.Header().Set("Retry-After", firmwareRetryAfter)
+		http.Error(w, "firmware being prepared, retry later", http.StatusServiceUnavailable)
 	case errors.Is(err, firmware.ErrNoFirmware):
 		s.log.Info(what, "err", err)
 		http.NotFound(w, r)

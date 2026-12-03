@@ -13,6 +13,9 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 )
 
+// testMax is the asset cap the tests give New.
+const testMax = 1 << 10
+
 func TestLatestParsesAssets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/Crocmagnon/reader-xteink/releases/latest" {
@@ -28,7 +31,7 @@ func TestLatestParsesAssets(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := New(srv.URL+"/", "Crocmagnon/reader-xteink", srv.Client()).Latest(t.Context())
+	got, err := New(srv.URL+"/", "Crocmagnon/reader-xteink", testMax, srv.Client()).Latest(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +47,7 @@ func TestLatestParsesAssets(t *testing.T) {
 func TestLatestNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	r := New(srv.URL, "Crocmagnon/reader-xteink", srv.Client())
+	r := New(srv.URL, "Crocmagnon/reader-xteink", testMax, srv.Client())
 	if _, err := r.Latest(t.Context()); !errors.Is(err, firmware.ErrNoFirmware) {
 		t.Fatalf("Latest on 404: %v, want ErrNoFirmware", err)
 	}
@@ -53,7 +56,7 @@ func TestLatestNotFound(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer down.Close()
-	_, err := New(down.URL, "Crocmagnon/reader-xteink", down.Client()).Latest(t.Context())
+	_, err := New(down.URL, "Crocmagnon/reader-xteink", testMax, down.Client()).Latest(t.Context())
 	if !errors.Is(err, firmware.ErrUpstream) || errors.Is(err, firmware.ErrNoFirmware) {
 		t.Fatalf("Latest on 503: %v, want ErrUpstream only", err)
 	}
@@ -69,7 +72,7 @@ func TestDownloadFollowsRedirect(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	rc, err := New(srv.URL, "o/r", srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL + "/download/bin"})
+	rc, err := New(srv.URL, "o/r", testMax, srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL + "/download/bin"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +87,7 @@ func TestDownloadNotFound(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
 
-	_, err := New(srv.URL, "o/r", srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
+	_, err := New(srv.URL, "o/r", testMax, srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
 	if !errors.Is(err, firmware.ErrNoFirmware) {
 		t.Fatalf("err = %v, want ErrNoFirmware", err)
 	}
@@ -92,12 +95,12 @@ func TestDownloadNotFound(t *testing.T) {
 
 func TestDownloadTooLargeContentLength(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", strconv.Itoa(maxAssetSize+1))
+		w.Header().Set("Content-Length", strconv.Itoa(testMax+1))
 		w.WriteHeader(http.StatusOK) // no body: only the early refusal can produce the error
 	}))
 	defer srv.Close()
 
-	_, err := New(srv.URL, "o/r", srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
+	_, err := New(srv.URL, "o/r", testMax, srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
 	if !errors.Is(err, firmware.ErrUpstream) {
 		t.Fatalf("err = %v, want ErrUpstream", err)
 	}
@@ -106,11 +109,11 @@ func TestDownloadTooLargeContentLength(t *testing.T) {
 func TestDownloadTooLarge(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
-		_, _ = w.Write(make([]byte, maxAssetSize+1))
+		_, _ = w.Write(make([]byte, testMax+1))
 	}))
 	defer srv.Close()
 
-	rc, err := New(srv.URL, "o/r", srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
+	rc, err := New(srv.URL, "o/r", testMax, srv.Client()).Download(t.Context(), firmware.Asset{Name: "bin", URL: srv.URL})
 	if err == nil {
 		_, err = io.Copy(io.Discard, rc)
 		_ = rc.Close()

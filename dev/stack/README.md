@@ -59,6 +59,11 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   FIRMWARE_RELEASE_DIR=$d dev/stack/up.sh
   ```
 
+  `KOBO_RELEASE_DIR=<dir>` does the same for reader-kobo: the directory's
+  `reader-kobo-<version>-kobo.zip` and `SHA256SUMS` become `Crocmagnon/reader-kobo`'s latest release
+  (tag `kobo-<version>`), offered on `?board=kobo`. Both can be set at once. The first check of
+  each board answers 503 while reader-hub downloads the package: check again.
+
 Every port is picked free at startup, except devauth's with `WEB_PORT=<port>` (a stable URL to
 bookmark). `up.sh` refuses to start while `run/` exists; logs are
 in `run/*.log` while the stack runs.
@@ -70,7 +75,7 @@ Shell-sourceable `KEY=value` lines: `ARTICLES_URL`, `READECK_URL`, `READECK_USER
 `MINIFLUX_TOKEN`, `BOOKORBIT_URL`, `BOOKORBIT_USER`, `BOOKORBIT_PASSWORD`, `BOOKORBIT_TOKEN` (the
 API key), `READER_HUB_URL`, `READER_HUB_TOKEN` (the device's), `WEB_URL` (devauth's origin), `WEB_CERT`
 (its certificate), `GITHUB_URL` (with
-`FIRMWARE_RELEASE_DIR`) and the `*_PID` of each process
+`FIRMWARE_RELEASE_DIR` or `KOBO_RELEASE_DIR`) and the `*_PID` of each process
 (`POSTGRES_PID` and `BOOKORBIT_PID` are the attached `docker run`s). `up.sh` also prints the
 `[reader-hub]` section of a Kobo `Settings.toml`.
 

@@ -1,14 +1,16 @@
-// Package firmware offers devices the fork's newest firmware release for their
-// board, downloaded once from upstream, checked against the release's
-// SHA256SUMS and kept by its hash.
+// Package firmware offers devices the newest firmware release for their board,
+// downloaded once from upstream, checked against the release's SHA256SUMS and
+// kept by its hash.
 package firmware
 
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"log/slog"
 	"regexp"
@@ -20,21 +22,24 @@ import (
 )
 
 const (
-	tagPrefix    = "xteink-"
 	sumsName     = "SHA256SUMS"
 	releaseReuse = 10 * time.Minute
-	// downloadTimeout bounds an image download, which runs detached from the
-	// caller under the service lock: a stalled upstream must not hold it forever.
-	downloadTimeout = 5 * time.Minute
+	// downloadTimeout bounds a package download, which runs detached from any
+	// request: a stalled upstream must not keep the service preparing forever.
+	downloadTimeout = 15 * time.Minute
 	maxSumsSize     = 64 << 10
 )
 
 var (
-	// ErrNoFirmware: no verified firmware to offer (no release, no asset for the
-	// board, a tag that does not parse, a hash that does not match).
+	// ErrNoFirmware: no verified firmware to offer (no source for the board, no
+	// release, no asset for the board, a tag that does not parse, a hash that
+	// does not match).
 	ErrNoFirmware = errors.New("no firmware")
 	// ErrUpstream: the release source could not be reached and nothing is cached.
 	ErrUpstream = errors.New("firmware upstream unavailable")
+	// ErrPreparing: the package is downloading from the release source; the
+	// device should check again later.
+	ErrPreparing = errors.New("firmware being prepared")
 )
 
 // Board names a device's board, e.g. "x4pro".
@@ -55,17 +60,35 @@ type Version string
 
 var versionRE = regexp.MustCompile(`^[0-9]{4}\.[0-9]{1,2}\.[0-9]+$`)
 
-// ParseVersion reads the version from a release tag such as "xteink-2026.12.1".
-func ParseVersion(tag string) (Version, error) {
-	v, ok := strings.CutPrefix(tag, tagPrefix)
+// Source says which releases carry a board's firmware: their tag prefix, and
+// the asset's name as a template of {version} and {board}.
+type Source struct {
+	tagPrefix, asset string
+}
+
+// NewSource returns the source of releases tagged tagPrefix+"YYYY.M.N" whose
+// asset is named after the template asset, e.g. "reader-kobo-{version}-{board}.zip".
+func NewSource(tagPrefix, asset string) (Source, error) {
+	if tagPrefix == "" {
+		return Source{}, errors.New("firmware source: empty tag prefix")
+	}
+	if !strings.Contains(asset, "{version}") {
+		return Source{}, fmt.Errorf("firmware source: asset %q has no {version}", asset)
+	}
+	return Source{tagPrefix: tagPrefix, asset: asset}, nil
+}
+
+// version reads the version from a release tag such as "xteink-2026.12.1".
+func (src Source) version(tag string) (Version, error) {
+	v, ok := strings.CutPrefix(tag, src.tagPrefix)
 	if !ok || !versionRE.MatchString(v) {
-		return "", fmt.Errorf("release tag %q: not %sYYYY.M.N", tag, tagPrefix)
+		return "", fmt.Errorf("release tag %q: not %sYYYY.M.N", tag, src.tagPrefix)
 	}
 	return Version(v), nil
 }
 
-func assetName(v Version, b Board) string {
-	return fmt.Sprintf("reader-xteink-%s-%s.bin", v, b)
+func (src Source) assetName(v Version, b Board) string {
+	return strings.NewReplacer("{version}", string(v), "{board}", string(b)).Replace(src.asset)
 }
 
 // Offer is a verified firmware a device may download.
@@ -94,53 +117,89 @@ type Releases interface {
 	Download(ctx context.Context, a Asset) (io.ReadCloser, error)
 }
 
-// Blobs stores files by their sha256 (files.Store satisfies it as is).
+// Blobs stores files by their sha256 (files.Store satisfies it as is). Put
+// fails, storing nothing, when reading r fails.
 type Blobs interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
-	Remove(v reading.FileVersion) error
 }
 
-type offerKey struct {
-	tag   string
-	board Board
+// Bridge routes a device's check to its board's service, and serves any
+// package of the cache the services share.
+type Bridge struct {
+	services map[Board]*Service
+	blobs    Blobs
 }
 
-// Service answers the device's firmware checks and downloads.
+// NewBridge returns the bridge over services, which keep their packages in blobs.
+func NewBridge(blobs Blobs, services ...*Service) *Bridge {
+	m := make(map[Board]*Service, len(services))
+	for _, s := range services {
+		m[s.board] = s
+	}
+	return &Bridge{services: m, blobs: blobs}
+}
+
+// Latest returns board b's newest verified firmware.
+func (br *Bridge) Latest(ctx context.Context, b Board) (Offer, error) {
+	s, ok := br.services[b]
+	if !ok {
+		return Offer{}, fmt.Errorf("board %s: %w", b, ErrNoFirmware)
+	}
+	return s.Latest(ctx)
+}
+
+// Open returns the package of hash v. Only the services fill the cache, and
+// only with packages whose hash matched their release's SHA256SUMS, so any of
+// them is served, offered since the last restart or not.
+func (br *Bridge) Open(_ context.Context, v reading.FileVersion) (io.ReadSeekCloser, error) {
+	f, err := br.blobs.Open(v)
+	if err != nil {
+		return nil, fmt.Errorf("firmware %s: %w: %w", v, ErrNoFirmware, err)
+	}
+	return f, nil
+}
+
+// Service offers one board's newest firmware.
 type Service struct {
+	board    Board
+	src      Source
 	releases Releases
 	blobs    Blobs
 	now      func() time.Time
 	log      *slog.Logger
 
 	downloadTimeout time.Duration
+	downloads       sync.WaitGroup // the detached package downloads
 
-	// ponytail: one lock across Latest and its download, so concurrent checks
-	// download once; per-board locks if several boards check at once.
-	mu      sync.Mutex
-	release *Release // seen last, at fetched
-	fetched time.Time
-	offers  map[offerKey]Offer
-
-	// offeredMu is separate so Open never waits behind a download.
-	offeredMu sync.Mutex
-	offered   map[reading.FileVersion]bool
+	mu        sync.Mutex
+	release   *Release // seen last, at fetched
+	fetched   time.Time
+	offers    map[string]Offer   // by release tag
+	preparing string             // the release tag whose package is downloading
+	failed    map[string]failure // by release tag, the last package download, if it failed
 }
 
-// NewService returns a service that reads releases from r and keeps verified
-// images in b; now is the clock for the release reuse.
-func NewService(r Releases, b Blobs, now func() time.Time, log *slog.Logger) *Service {
+type failure struct {
+	err error
+	at  time.Time
+}
+
+// NewService returns board b's service over the releases of src read from r,
+// keeping verified packages in blobs; now is the clock for the release reuse.
+func NewService(b Board, src Source, r Releases, blobs Blobs, now func() time.Time, log *slog.Logger) *Service {
 	return &Service{
-		releases: r, blobs: b, now: now, log: log,
+		board: b, src: src, releases: r, blobs: blobs, now: now, log: log.With("board", b),
 		downloadTimeout: downloadTimeout,
-		offers:          map[offerKey]Offer{},
-		offered:         map[reading.FileVersion]bool{},
+		offers:          map[string]Offer{},
+		failed:          map[string]failure{},
 	}
 }
 
-// Latest returns the newest release's verified firmware for board b, fetching
-// and verifying it the first time.
-func (s *Service) Latest(ctx context.Context, b Board) (Offer, error) {
+// Latest returns the newest release's verified firmware. The first time, it
+// starts downloading the package and answers ErrPreparing until it is
+// verified; a failed download is answered for releaseReuse, then tried again.
+func (s *Service) Latest(ctx context.Context) (Offer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -148,7 +207,7 @@ func (s *Service) Latest(ctx context.Context, b Board) (Offer, error) {
 		r, err := s.releases.Latest(ctx)
 		if err != nil {
 			if s.release != nil {
-				if o, ok := s.offers[offerKey{s.release.Tag, b}]; ok {
+				if o, ok := s.offers[s.release.Tag]; ok {
 					s.log.Warn("firmware upstream unavailable, offering the cached release", "err", err)
 					return o, nil
 				}
@@ -158,85 +217,127 @@ func (s *Service) Latest(ctx context.Context, b Board) (Offer, error) {
 		s.release, s.fetched = &r, s.now()
 	}
 	rel := *s.release
-	key := offerKey{rel.Tag, b}
-	if o, ok := s.offers[key]; ok {
+	if o, ok := s.offers[rel.Tag]; ok {
 		return o, nil
 	}
-	o, err := s.verify(ctx, rel, b)
+	if s.preparing == rel.Tag {
+		return Offer{}, ErrPreparing
+	}
+	if f, ok := s.failed[rel.Tag]; ok && s.now().Sub(f.at) < releaseReuse {
+		return Offer{}, f.err
+	}
+	o, asset, err := s.resolve(ctx, rel)
 	if err != nil {
 		return Offer{}, err
 	}
-	s.offers[key] = o
-	s.offeredMu.Lock()
-	s.offered[o.SHA256] = true
-	s.offeredMu.Unlock()
-	return o, nil
-}
-
-// verify finds board b's asset in rel, its hash in SHA256SUMS, and makes sure
-// Blobs holds a copy with that hash.
-func (s *Service) verify(ctx context.Context, rel Release, b Board) (Offer, error) {
-	v, err := ParseVersion(rel.Tag)
-	if err != nil {
-		return Offer{}, fmt.Errorf("%w: %w", ErrNoFirmware, err)
-	}
-	name := assetName(v, b)
-	asset, ok := findAsset(rel, name)
-	if !ok {
-		return Offer{}, fmt.Errorf("%w: release %s has no %s", ErrNoFirmware, rel.Tag, name)
-	}
-	sumsAsset, ok := findAsset(rel, sumsName)
-	if !ok {
-		return Offer{}, fmt.Errorf("%w: release %s has no %s", ErrNoFirmware, rel.Tag, sumsName)
-	}
-	sums, err := s.readSums(ctx, sumsAsset)
-	if err != nil {
-		return Offer{}, err
-	}
-	want, ok := sums[name]
-	if !ok {
-		return Offer{}, fmt.Errorf("%w: %s of %s has no %s", ErrNoFirmware, sumsName, rel.Tag, name)
-	}
-	offer := Offer{Version: v, Board: b, SHA256: want}
-
-	if f, err := s.blobs.Open(want); err == nil {
+	if f, err := s.blobs.Open(o.SHA256); err == nil {
 		defer func() { _ = f.Close() }()
 		size, err := f.Seek(0, io.SeekEnd)
 		if err != nil {
-			return Offer{}, fmt.Errorf("size of cached %s: %w", name, err)
+			return Offer{}, fmt.Errorf("size of cached %s: %w", asset.Name, err)
 		}
-		offer.Size = size
-		return offer, nil
+		o.Size = size
+		s.offers[rel.Tag] = o
+		return o, nil
 	}
+	s.preparing = rel.Tag
+	s.downloads.Go(func() { s.prepare(context.WithoutCancel(ctx), rel.Tag, asset, o) })
+	return Offer{}, ErrPreparing
+}
 
-	// A device that gives up must not cut the server's download, but a stalled
-	// upstream must not hold the lock forever: detached, with its own timeout.
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.downloadTimeout)
-	defer cancel()
-	body, err := s.releases.Download(dctx, asset)
+// resolve finds the board's asset in rel and its hash in SHA256SUMS: the offer
+// but for its size.
+func (s *Service) resolve(ctx context.Context, rel Release) (Offer, Asset, error) {
+	v, err := s.src.version(rel.Tag)
 	if err != nil {
-		return Offer{}, fmt.Errorf("download %s: %w", name, upstream(err))
+		return Offer{}, Asset{}, fmt.Errorf("%w: %w", ErrNoFirmware, err)
+	}
+	name := s.src.assetName(v, s.board)
+	asset, ok := findAsset(rel, name)
+	if !ok {
+		return Offer{}, Asset{}, fmt.Errorf("%w: release %s has no %s", ErrNoFirmware, rel.Tag, name)
+	}
+	sumsAsset, ok := findAsset(rel, sumsName)
+	if !ok {
+		return Offer{}, Asset{}, fmt.Errorf("%w: release %s has no %s", ErrNoFirmware, rel.Tag, sumsName)
+	}
+	sums, err := s.readSums(ctx, sumsAsset)
+	if err != nil {
+		return Offer{}, Asset{}, err
+	}
+	want, ok := sums[name]
+	if !ok {
+		return Offer{}, Asset{}, fmt.Errorf("%w: %s of %s has no %s", ErrNoFirmware, sumsName, rel.Tag, name)
+	}
+	return Offer{Version: v, Board: s.board, SHA256: want}, asset, nil
+}
+
+// prepare downloads the package of release tag and offers it once its hash
+// matches.
+func (s *Service) prepare(ctx context.Context, tag string, a Asset, o Offer) {
+	start := time.Now()
+	s.log.Info("firmware download started", "asset", a.Name)
+	n, err := s.download(ctx, a, o.SHA256)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.preparing == tag { // a newer release's download may have taken over
+		s.preparing = ""
+	}
+	if err != nil {
+		s.log.Warn("firmware download failed", "asset", a.Name, "duration", time.Since(start), "err", err)
+		s.failed[tag] = failure{err: err, at: s.now()}
+		return
+	}
+	s.log.Info("firmware download done", "asset", a.Name, "size", n, "duration", time.Since(start))
+	o.Size = n
+	s.offers[tag] = o
+}
+
+// download stores asset a in Blobs if its hash is want, and returns its size.
+func (s *Service) download(ctx context.Context, a Asset, want reading.FileVersion) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.downloadTimeout)
+	defer cancel()
+	body, err := s.releases.Download(ctx, a)
+	if err != nil {
+		return 0, fmt.Errorf("download %s: %w", a.Name, upstream(err))
 	}
 	defer func() { _ = body.Close() }()
 	src := &upstreamReader{r: body}
-	got, n, err := s.blobs.Put(src)
-	if src.err != nil {
-		return Offer{}, fmt.Errorf("download %s: %w", name, upstream(src.err))
+	_, n, err := s.blobs.Put(&verifyingReader{r: src, h: sha256.New(), want: want})
+	var mismatch *hashMismatch
+	switch {
+	case src.err != nil:
+		return 0, fmt.Errorf("download %s: %w", a.Name, upstream(src.err))
+	case errors.As(err, &mismatch):
+		s.log.Error("firmware hash mismatch", "asset", a.Name, "want", want, "got", mismatch.got)
+		return 0, fmt.Errorf("%w: %s hash mismatch", ErrNoFirmware, a.Name)
+	case err != nil:
+		return 0, fmt.Errorf("store %s: %w", a.Name, err)
 	}
-	if err != nil {
-		return Offer{}, fmt.Errorf("store %s: %w", name, err)
-	}
-	// ponytail: a mismatch is not memoised, so every check downloads again;
-	// fine with manual checks, remember failed (tag, board) if checks get automatic.
-	if got != want {
-		s.log.Error("firmware hash mismatch", "asset", name, "want", want, "got", got)
-		if err := s.blobs.Remove(got); err != nil {
-			s.log.Error("remove mismatched firmware", "asset", name, "err", err)
+	return n, nil
+}
+
+// verifyingReader fails at the end of r when its sha256 is not want, so that
+// Put never stores an unverified package, which Bridge.Open would serve.
+type verifyingReader struct {
+	r    io.Reader
+	h    hash.Hash
+	want reading.FileVersion
+}
+
+type hashMismatch struct{ got string }
+
+func (e *hashMismatch) Error() string { return "sha256 " + e.got + " does not match SHA256SUMS" }
+
+func (v *verifyingReader) Read(p []byte) (int, error) {
+	n, err := v.r.Read(p)
+	v.h.Write(p[:n])
+	if errors.Is(err, io.EOF) {
+		if got := hex.EncodeToString(v.h.Sum(nil)); got != string(v.want) {
+			return n, &hashMismatch{got: got}
 		}
-		return Offer{}, fmt.Errorf("%w: %s hash mismatch", ErrNoFirmware, name)
 	}
-	offer.Size = n
-	return offer, nil
+	return n, err
 }
 
 // upstream marks a release source error as ErrUpstream, unless the source
@@ -305,19 +406,4 @@ func parseSums(r io.Reader) (map[string]reading.FileVersion, error) {
 		return nil, fmt.Errorf("read %s: %w", sumsName, err)
 	}
 	return sums, nil
-}
-
-// Open returns the firmware of hash v, if this service has offered it.
-func (s *Service) Open(_ context.Context, v reading.FileVersion) (io.ReadSeekCloser, error) {
-	s.offeredMu.Lock()
-	ok := s.offered[v]
-	s.offeredMu.Unlock()
-	if !ok {
-		return nil, fmt.Errorf("firmware %s: %w", v, ErrNoFirmware)
-	}
-	f, err := s.blobs.Open(v)
-	if err != nil {
-		return nil, fmt.Errorf("firmware %s: %w: %w", v, ErrNoFirmware, err)
-	}
-	return f, nil
 }
