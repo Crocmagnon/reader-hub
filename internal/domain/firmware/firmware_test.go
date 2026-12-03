@@ -390,6 +390,9 @@ func TestLatestUpstreamErrorWrappedOnce(t *testing.T) {
 	r.latestErr = fmt.Errorf("%w: status 503", ErrUpstream) // as the GitHub adapter reports it
 	s, _ := newService(r, newBlobs())
 	_, err := s.Latest(t.Context(), x4pro)
+	if err == nil {
+		t.Fatal("Latest succeeded, want an error")
+	}
 	if got := strings.Count(err.Error(), ErrUpstream.Error()); got != 1 {
 		t.Fatalf("err = %q, want %q once", err, ErrUpstream)
 	}
