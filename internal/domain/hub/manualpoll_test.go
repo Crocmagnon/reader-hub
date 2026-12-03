@@ -83,7 +83,10 @@ func TestManualPolls_OnePerUserAtATime(t *testing.T) {
 	<-poll.started
 	poll.release <- nil
 	poll.release <- nil
-	for m.Last("a").Running || m.Last("b").Running {
+	for deadline := time.Now().Add(5 * time.Second); m.Last("a").Running || m.Last("b").Running; {
+		if time.Now().After(deadline) {
+			t.Fatal("the polls did not finish")
+		}
 		time.Sleep(time.Millisecond)
 	}
 	if len(poll.started) != 0 {

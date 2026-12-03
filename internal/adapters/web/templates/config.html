@@ -1,4 +1,5 @@
-{{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
+{{define "head"}}<script src="{{htmxURL}}" defer></script>
+{{if .Poll.Running}}<noscript><meta http-equiv="refresh" content="3"></noscript>{{end}}{{/* never in the fragment: htmx parses it without scripting, which would make the refresh live */}}{{end}}
 {{define "content"}}
 <h1>Configuration</h1>
 <section class="card">
@@ -15,7 +16,7 @@
 <section class="card" id="sources"{{if .Poll.Running}} hx-get="/web/poll" hx-trigger="every 2s" hx-swap="outerHTML"{{else if not .Poll.Finished.IsZero}} hx-get="/web/poll" hx-trigger="every 60s" hx-swap="outerHTML"{{end}}>
 <div class="card-head"><h2>Sources</h2>
 {{if .Sources}}<form method="post" action="/web/poll" hx-post="/web/poll" hx-target="#sources" hx-swap="outerHTML"><button type="submit" class="button small"{{if .Poll.Running}} disabled{{end}}>Interroger maintenant</button></form>{{end}}</div>
-<div class="poll-state" role="status">{{with .Poll}}{{if .Running}}<p>Interrogation manuelle en cours depuis {{date .Started ""}}…</p><noscript><meta http-equiv="refresh" content="3"></noscript>
+<div class="poll-state" role="status">{{with .Poll}}{{if .Running}}<p>Interrogation manuelle en cours depuis {{date .Started ""}}…</p>
 {{else if .Err}}<p class="error">Échec de l'interrogation manuelle du {{date .Finished ""}} :</p><code class="error-message">{{.Err}}</code>
 {{else if not .Finished.IsZero}}<p>Interrogation manuelle terminée le {{date .Finished ""}}.</p>{{end}}{{end}}</div>
 {{with .Sources}}<ul class="items">

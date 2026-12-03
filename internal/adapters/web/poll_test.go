@@ -47,6 +47,12 @@ func TestWeb_PollButtonWithHtmxAnswersTheFragment(t *testing.T) {
 	if strings.Contains(r.body, "<html") {
 		t.Errorf("a whole page, want the fragment:\n%s", r.body)
 	}
+	// htmx parses fragments without scripting: a <noscript> refresh in one
+	// becomes a live one and reloads the page.
+	if strings.Contains(r.body, `http-equiv="refresh"`) {
+		t.Errorf("the fragment carries the no-JS refresh:\n%s", r.body)
+	}
+	wantBody(t, h.get("/web/config"), `<noscript><meta http-equiv="refresh" content="3"></noscript>`)
 	// A second click while it runs starts nothing.
 	wantBody(t, h.post("/web/poll", nil, "HX-Request", "true"), "Interrogation manuelle en cours")
 	h.pollDone <- nil
