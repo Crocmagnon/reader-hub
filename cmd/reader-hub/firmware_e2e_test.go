@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // newFakeGitHub serves one release of the fork, its assets behind a redirect as
@@ -46,7 +47,15 @@ func TestE2E_Firmware(t *testing.T) {
 	gh := newFakeGitHub(t, image)
 	e := newEnvOpts(t, envOpts{firmwareAPI: gh.URL})
 
+	// The first check starts the download and is told to come back.
 	status, raw := e.x4.get("/api/v1/firmware/latest?board=x4pro")
+	for range 100 {
+		if status != http.StatusServiceUnavailable {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+		status, raw = e.x4.get("/api/v1/firmware/latest?board=x4pro")
+	}
 	if status != http.StatusOK {
 		t.Fatalf("check: status %d: %s", status, raw)
 	}

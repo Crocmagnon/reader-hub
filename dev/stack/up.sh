@@ -179,17 +179,28 @@ if ((books != 2)); then
 	false
 fi
 
-# --- A fake GitHub, with FIRMWARE_RELEASE_DIR only: that directory's .bin and SHA256SUMS as the
-# fork's latest release, a static tree served from run/github/.
+# --- A fake GitHub, with FIRMWARE_RELEASE_DIR (X4 Pro) or KOBO_RELEASE_DIR only: that directory's
+# image or package and SHA256SUMS as the fork's latest release, a static tree served from
+# run/github/.
 firmware_json=
-if [[ -n ${FIRMWARE_RELEASE_DIR:-} ]]; then
+if [[ -n ${FIRMWARE_RELEASE_DIR:-} || -n ${KOBO_RELEASE_DIR:-} ]]; then
 	github_port=$(free_port)
 	GITHUB_URL=http://127.0.0.1:$github_port
-	stack github-release "$FIRMWARE_RELEASE_DIR" "$GITHUB_URL" "$run/github"
+	sources=
+	if [[ -n ${FIRMWARE_RELEASE_DIR:-} ]]; then
+		stack github-release "$FIRMWARE_RELEASE_DIR" "$GITHUB_URL" "$run/github"
+		sources+=", \"x4pro\": {\"repo\": \"Crocmagnon/reader-xteink\", \"tag_prefix\": \"xteink-\",
+      \"asset\": \"reader-xteink-{version}-{board}.bin\"}"
+	fi
+	if [[ -n ${KOBO_RELEASE_DIR:-} ]]; then
+		stack github-release "$KOBO_RELEASE_DIR" "$GITHUB_URL" "$run/github" kobo
+		sources+=", \"kobo\": {\"repo\": \"Crocmagnon/reader-kobo\", \"tag_prefix\": \"kobo-\",
+      \"asset\": \"reader-kobo-{version}-{board}.zip\", \"max_size\": \"64MiB\"}"
+	fi
 	start github python3 -m http.server --bind 127.0.0.1 --directory "$run/github" "$github_port"
 	record GITHUB_URL "$GITHUB_URL"
 	stack wait-url "$GITHUB_URL/"
-	firmware_json="\"firmware\": {\"repo\": \"Crocmagnon/reader-xteink\", \"api_url\": \"$GITHUB_URL\"},"
+	firmware_json="\"firmware\": {\"api_url\": \"$GITHUB_URL\"$sources},"
 fi
 
 # --- reader-hub, built from this working tree.

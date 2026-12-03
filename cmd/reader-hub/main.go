@@ -144,9 +144,14 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 	pollTx := func(ctx context.Context, fn func(hub.PollerStore) error) error {
 		return store.WithTx(ctx, func(s *sqlite.Store) error { return fn(s) })
 	}
-	var fw *firmware.Service
+	var fw *firmware.Bridge
 	if c := cfg.Firmware; c != nil {
-		fw = firmware.NewService(github.New(c.APIURL, c.Repo, githubClient()), files.New(c.CacheDir), time.Now, log)
+		blobs, hc := files.New(c.CacheDir), githubClient()
+		var services []*firmware.Service
+		for _, s := range c.Sources {
+			services = append(services, firmware.NewService(s.Board, s.Source, github.New(c.APIURL, s.Repo, s.MaxSize, hc), blobs, time.Now, log))
+		}
+		fw = firmware.NewBridge(blobs, services...)
 	}
 	return &app{
 		store:            store,

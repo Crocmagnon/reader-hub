@@ -16,7 +16,6 @@ import (
 
 const (
 	maxReleaseSize = 1 << 20
-	maxAssetSize   = 8 << 20
 	// latestTimeout bounds the release query, body included; the asset download
 	// is bounded by the domain.
 	latestTimeout = 30 * time.Second
@@ -25,16 +24,17 @@ const (
 // Releases reads one repository's releases.
 type Releases struct {
 	api, repo string
+	maxAsset  int64
 	hc        *http.Client
 }
 
 var _ firmware.Releases = (*Releases)(nil)
 
 // New returns the releases of repo ("owner/name") from the API at apiURL
-// (https://api.github.com in production). hc follows redirects, as its
-// default policy does.
-func New(apiURL, repo string, hc *http.Client) *Releases {
-	return &Releases{api: strings.TrimSuffix(apiURL, "/"), repo: repo, hc: hc}
+// (https://api.github.com in production), whose assets are cut past maxAsset
+// bytes. hc follows redirects, as its default policy does.
+func New(apiURL, repo string, maxAsset int64, hc *http.Client) *Releases {
+	return &Releases{api: strings.TrimSuffix(apiURL, "/"), repo: repo, maxAsset: maxAsset, hc: hc}
 }
 
 // Latest returns the newest published release; a repository without one is
@@ -64,17 +64,17 @@ func (r *Releases) Latest(ctx context.Context) (firmware.Release, error) {
 	return out, nil
 }
 
-// Download returns the asset's content, cut with an error past maxAssetSize.
+// Download returns the asset's content, cut with an error past maxAsset.
 func (r *Releases) Download(ctx context.Context, a firmware.Asset) (io.ReadCloser, error) {
 	resp, err := r.get(ctx, a.URL, "application/octet-stream")
 	if err != nil {
 		return nil, err
 	}
-	if resp.ContentLength > maxAssetSize {
+	if resp.ContentLength > r.maxAsset {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("%w: %s: %d bytes, over %d", firmware.ErrUpstream, a.Name, resp.ContentLength, maxAssetSize)
+		return nil, fmt.Errorf("%w: %s: %d bytes, over %d", firmware.ErrUpstream, a.Name, resp.ContentLength, r.maxAsset)
 	}
-	return http.MaxBytesReader(nil, resp.Body, maxAssetSize), nil
+	return http.MaxBytesReader(nil, resp.Body, r.maxAsset), nil
 }
 
 // get returns the response of a 2xx status; the caller closes its body.

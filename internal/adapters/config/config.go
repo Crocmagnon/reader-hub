@@ -6,11 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
@@ -29,10 +34,20 @@ type Config struct {
 	Adobe    *Adobe    // nil: no Adobe import
 }
 
-// Firmware is the firmware updates' section: the GitHub repository ("owner/name")
-// whose releases are offered, where their images are cached, and the API's URL.
+// Firmware is the firmware updates' section: where the packages of every
+// source are cached, the GitHub API's URL, and the sources, by board.
 type Firmware struct {
-	Repo, CacheDir, APIURL string
+	CacheDir, APIURL string
+	Sources          []FirmwareSource
+}
+
+// FirmwareSource is where a board's firmware is released: a GitHub repository
+// ("owner/name"), and the largest asset downloaded from it, in bytes.
+type FirmwareSource struct {
+	Board   firmware.Board
+	Source  firmware.Source
+	Repo    string
+	MaxSize int64
 }
 
 // Adobe is the Adobe activation used to import protected books. Each file resolves
@@ -103,12 +118,8 @@ type file struct {
 			ClientSecretFile string `json:"client_secret_file"`
 		} `json:"oidc"`
 	} `json:"web"`
-	Firmware *struct {
-		Repo     string `json:"repo"`
-		CacheDir string `json:"cache_dir"`
-		APIURL   string `json:"api_url"`
-	} `json:"firmware"`
-	Adobe *struct {
+	Firmware json.RawMessage `json:"firmware"`
+	Adobe    *struct {
 		DeviceFile     string `json:"device_file"`
 		ActivationFile string `json:"activation_file"`
 		DeviceKeyFile  string `json:"device_key_file"`
@@ -169,21 +180,12 @@ func Load(path string) (Config, error) {
 		}
 		cfg.Web = &web
 	}
-	if fw := f.Firmware; fw != nil {
-		if owner, name, ok := strings.Cut(fw.Repo, "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-			return Config{}, fmt.Errorf("firmware.repo %q is not owner/name", fw.Repo)
+	if f.Firmware != nil {
+		fw, err := parseFirmware(f.Firmware, f.StateDir)
+		if err != nil {
+			return Config{}, err
 		}
-		c := Firmware{Repo: fw.Repo, CacheDir: fw.CacheDir, APIURL: fw.APIURL}
-		if c.CacheDir == "" {
-			c.CacheDir = filepath.Join(f.StateDir, "firmware")
-		}
-		if c.APIURL == "" {
-			c.APIURL = defaultGitHubAPI
-		}
-		if u, err := url.Parse(c.APIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return Config{}, fmt.Errorf("firmware.api_url %q is not an absolute http(s) URL", c.APIURL)
-		}
-		cfg.Firmware = &c
+		cfg.Firmware = &fw
 	}
 	if a := f.Adobe; a != nil {
 		if a.DeviceFile == "" || a.ActivationFile == "" || a.DeviceKeyFile == "" {
@@ -287,4 +289,114 @@ func isOrigin(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.Path == "" && u.RawQuery == "" &&
 		u.Fragment == "" && u.Opaque == "" && u.User == nil && !strings.Contains(s, "?") && !strings.Contains(s, "#")
+}
+
+// defaultMaxAsset caps the asset of a firmware source without max_size.
+const defaultMaxAsset = 8 << 20
+
+// parseFirmware reads the firmware section: cache_dir and api_url, and one
+// source per board, keyed by the board. The first format, {repo, cache_dir,
+// api_url}, is the X4 Pro's source alone.
+func parseFirmware(raw json.RawMessage, stateDir string) (Firmware, error) {
+	type source struct {
+		Repo      string `json:"repo"`
+		TagPrefix string `json:"tag_prefix"`
+		Asset     string `json:"asset"`
+		MaxSize   string `json:"max_size"`
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return Firmware{}, fmt.Errorf("firmware: %w", err)
+	}
+	var cacheDir, apiURL string
+	sources := map[string]source{}
+	if _, legacy := fields["repo"]; legacy {
+		var old struct {
+			Repo     string `json:"repo"`
+			CacheDir string `json:"cache_dir"`
+			APIURL   string `json:"api_url"`
+		}
+		if err := decodeStrict(raw, &old); err != nil {
+			return Firmware{}, fmt.Errorf("firmware: %w", err)
+		}
+		cacheDir, apiURL = old.CacheDir, old.APIURL
+		sources["x4pro"] = source{Repo: old.Repo, TagPrefix: "xteink-", Asset: "reader-xteink-{version}-{board}.bin"}
+	} else {
+		for key, v := range fields {
+			var err error
+			switch key {
+			case "cache_dir":
+				err = json.Unmarshal(v, &cacheDir)
+			case "api_url":
+				err = json.Unmarshal(v, &apiURL)
+			default:
+				var s source
+				err = decodeStrict(v, &s)
+				sources[key] = s
+			}
+			if err != nil {
+				return Firmware{}, fmt.Errorf("firmware.%s: %w", key, err)
+			}
+		}
+	}
+	if len(sources) == 0 {
+		return Firmware{}, errors.New("firmware: no source")
+	}
+	c := Firmware{CacheDir: cacheDir, APIURL: apiURL}
+	if c.CacheDir == "" {
+		c.CacheDir = filepath.Join(stateDir, "firmware")
+	}
+	if c.APIURL == "" {
+		c.APIURL = defaultGitHubAPI
+	}
+	if u, err := url.Parse(c.APIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return Firmware{}, fmt.Errorf("firmware.api_url %q is not an absolute http(s) URL", c.APIURL)
+	}
+	for _, key := range slices.Sorted(maps.Keys(sources)) {
+		s := sources[key]
+		board, err := firmware.ParseBoard(key)
+		if err != nil {
+			return Firmware{}, fmt.Errorf("firmware: %w", err)
+		}
+		if owner, name, ok := strings.Cut(s.Repo, "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+			return Firmware{}, fmt.Errorf("firmware.%s.repo %q is not owner/name", key, s.Repo)
+		}
+		src, err := firmware.NewSource(s.TagPrefix, s.Asset)
+		if err != nil {
+			return Firmware{}, fmt.Errorf("firmware.%s: %w", key, err)
+		}
+		maxSize := int64(defaultMaxAsset)
+		if s.MaxSize != "" {
+			if maxSize, err = parseSize(s.MaxSize); err != nil {
+				return Firmware{}, fmt.Errorf("firmware.%s.max_size: %w", key, err)
+			}
+		}
+		c.Sources = append(c.Sources, FirmwareSource{Board: board, Source: src, Repo: s.Repo, MaxSize: maxSize})
+	}
+	return c, nil
+}
+
+func decodeStrict(raw json.RawMessage, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+var sizeRE = regexp.MustCompile(`^([0-9]+)(KiB|MiB|GiB)?$`)
+
+// parseSize reads a positive size in bytes, with an optional KiB, MiB or GiB unit.
+func parseSize(s string) (int64, error) {
+	m := sizeRE.FindStringSubmatch(s)
+	if m == nil {
+		return 0, fmt.Errorf("%q is not a size such as 64MiB", s)
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%q: %w", s, err)
+	}
+	unit := map[string]int64{"": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30}[m[2]]
+	if n <= 0 || n > (1<<40)/unit {
+		return 0, fmt.Errorf("%q: out of range", s)
+	}
+	return n * unit, nil
 }

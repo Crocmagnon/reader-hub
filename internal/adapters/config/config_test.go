@@ -3,9 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
+	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 )
 
@@ -180,39 +182,91 @@ func TestConfig_BookOrbit(t *testing.T) {
 	}
 }
 
-func TestConfig_FirmwareDefaults(t *testing.T) {
+func xteinkSource(t *testing.T) firmware.Source {
+	t.Helper()
+	src, err := firmware.NewSource("xteink-", "reader-xteink-{version}-{board}.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+func TestConfig_FirmwareLegacy(t *testing.T) {
 	cfg, err := Load(write(t, `{"state_dir":"/var/lib/reader-hub","firmware":{"repo":"Crocmagnon/reader-xteink"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Firmware{Repo: "Crocmagnon/reader-xteink", CacheDir: "/var/lib/reader-hub/firmware", APIURL: "https://api.github.com"}
-	if cfg.Firmware == nil || *cfg.Firmware != want {
+	want := &Firmware{CacheDir: "/var/lib/reader-hub/firmware", APIURL: "https://api.github.com", Sources: []FirmwareSource{
+		{Board: "x4pro", Source: xteinkSource(t), Repo: "Crocmagnon/reader-xteink", MaxSize: 8 << 20},
+	}}
+	if !reflect.DeepEqual(cfg.Firmware, want) {
 		t.Fatalf("firmware = %+v, want %+v", cfg.Firmware, want)
 	}
-
 	cfg, err = Load(write(t, `{"state_dir":"/s","firmware":{"repo":"o/r","cache_dir":"/var/cache/fw","api_url":"http://127.0.0.1:9/"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = Firmware{Repo: "o/r", CacheDir: "/var/cache/fw", APIURL: "http://127.0.0.1:9/"}
-	if cfg.Firmware == nil || *cfg.Firmware != want {
-		t.Fatalf("firmware = %+v, want %+v", cfg.Firmware, want)
+	if fw := cfg.Firmware; fw == nil || fw.CacheDir != "/var/cache/fw" || fw.APIURL != "http://127.0.0.1:9/" || fw.Sources[0].Repo != "o/r" {
+		t.Fatalf("firmware = %+v", cfg.Firmware)
 	}
-
 	if cfg, err := Load(write(t, `{"state_dir":"/s"}`)); err != nil || cfg.Firmware != nil {
 		t.Fatalf("no firmware block: %+v, %v; want nil", cfg.Firmware, err)
 	}
 }
 
-func TestConfig_FirmwareRepoRequired(t *testing.T) {
+func TestConfig_FirmwareSources(t *testing.T) {
+	cfg, err := Load(write(t, `{"state_dir":"/s","firmware":{"cache_dir":"/var/cache/fw",
+		"x4pro":{"repo":"Crocmagnon/reader-xteink","tag_prefix":"xteink-","asset":"reader-xteink-{version}-{board}.bin"},
+		"kobo":{"repo":"Crocmagnon/reader-kobo","tag_prefix":"kobo-","asset":"reader-kobo-{version}-{board}.zip","max_size":"64MiB"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kobo, err := firmware.NewSource("kobo-", "reader-kobo-{version}-{board}.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &Firmware{CacheDir: "/var/cache/fw", APIURL: "https://api.github.com", Sources: []FirmwareSource{
+		{Board: "kobo", Source: kobo, Repo: "Crocmagnon/reader-kobo", MaxSize: 64 << 20},
+		{Board: "x4pro", Source: xteinkSource(t), Repo: "Crocmagnon/reader-xteink", MaxSize: 8 << 20},
+	}}
+	if !reflect.DeepEqual(cfg.Firmware, want) {
+		t.Fatalf("firmware = %+v, want %+v", cfg.Firmware, want)
+	}
+}
+
+func TestConfig_FirmwareInvalid(t *testing.T) {
+	const ok = `"repo":"o/r","tag_prefix":"p-","asset":"a-{version}.zip"`
 	for name, content := range map[string]string{
-		"no repo":       `{"state_dir":"/s","firmware":{}}`,
-		"repo no owner": `{"state_dir":"/s","firmware":{"repo":"reader-xteink"}}`,
-		"repo too deep": `{"state_dir":"/s","firmware":{"repo":"a/b/c"}}`,
-		"api_url":       `{"state_dir":"/s","firmware":{"repo":"o/r","api_url":"api.github.com"}}`,
+		"empty":           `{"state_dir":"/s","firmware":{}}`,
+		"repo no owner":   `{"state_dir":"/s","firmware":{"repo":"reader-xteink"}}`,
+		"repo too deep":   `{"state_dir":"/s","firmware":{"repo":"a/b/c"}}`,
+		"api_url":         `{"state_dir":"/s","firmware":{"repo":"o/r","api_url":"api.github.com"}}`,
+		"legacy unknown":  `{"state_dir":"/s","firmware":{"repo":"o/r","kobo":{` + ok + `}}}`,
+		"bad board":       `{"state_dir":"/s","firmware":{"X4":{` + ok + `}}}`,
+		"no tag_prefix":   `{"state_dir":"/s","firmware":{"kobo":{"repo":"o/r","asset":"a-{version}.zip"}}}`,
+		"no {version}":    `{"state_dir":"/s","firmware":{"kobo":{"repo":"o/r","tag_prefix":"p-","asset":"a.zip"}}}`,
+		"source repo":     `{"state_dir":"/s","firmware":{"kobo":{"repo":"r","tag_prefix":"p-","asset":"a-{version}.zip"}}}`,
+		"unknown field":   `{"state_dir":"/s","firmware":{"kobo":{` + ok + `,"tag":"x"}}}`,
+		"max_size unit":   `{"state_dir":"/s","firmware":{"kobo":{` + ok + `,"max_size":"64MB"}}}`,
+		"max_size zero":   `{"state_dir":"/s","firmware":{"kobo":{` + ok + `,"max_size":"0MiB"}}}`,
+		"max_size number": `{"state_dir":"/s","firmware":{"kobo":{` + ok + `,"max_size":64}}}`,
+		"not an object":   `{"state_dir":"/s","firmware":{"kobo":"o/r"}}`,
 	} {
 		if _, err := Load(write(t, content)); err == nil {
 			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"1": 1, "512KiB": 512 << 10, "64MiB": 64 << 20, "1GiB": 1 << 30} {
+		if got, err := parseSize(in); err != nil || got != want {
+			t.Errorf("parseSize(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "MiB", "-1MiB", "1.5MiB", "64 MiB", "64mib", "99999999999GiB"} {
+		if _, err := parseSize(bad); err == nil {
+			t.Errorf("parseSize(%q) accepted", bad)
 		}
 	}
 }

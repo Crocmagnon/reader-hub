@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ var fwImage = bytes.Repeat([]byte("firmware"), 64)
 type releases struct {
 	down  bool
 	files map[string][]byte
+	hold  chan struct{} // if set, the image download waits for it to close
 }
 
 func (r releases) Latest(context.Context) (firmware.Release, error) {
@@ -42,6 +44,9 @@ func (r releases) Latest(context.Context) (firmware.Release, error) {
 }
 
 func (r releases) Download(_ context.Context, a firmware.Asset) (io.ReadCloser, error) {
+	if r.hold != nil && a.Name == fwBin {
+		<-r.hold
+	}
 	return io.NopCloser(bytes.NewReader(r.files[a.Name])), nil
 }
 
@@ -54,9 +59,32 @@ func fwSHA() string {
 func setupFirmware(t *testing.T, r releases) fixture {
 	t.Helper()
 	f := setup(t)
-	fw := firmware.NewService(r, files.New(filepath.Join(t.TempDir(), "firmware")), time.Now, slog.New(slog.DiscardHandler))
-	f.h = httpapi.New(f.store, nil, fw, slog.New(slog.DiscardHandler))
+	src, err := firmware.NewSource("xteink-", "reader-xteink-{version}-{board}.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blobs := files.New(filepath.Join(t.TempDir(), "firmware"))
+	log := slog.New(slog.DiscardHandler)
+	fw := firmware.NewBridge(blobs, firmware.NewService("x4pro", src, r, blobs, time.Now, log))
+	f.h = httpapi.New(f.store, nil, fw, log)
 	return f
+}
+
+// latestOK checks for x4pro's firmware until reader-hub has prepared it.
+func latestOK(t *testing.T, f fixture) *httptest.ResponseRecorder {
+	t.Helper()
+	for range 100 {
+		w := f.do("GET", "/api/v1/firmware/latest?board=x4pro", token, "")
+		if w.Code != http.StatusServiceUnavailable {
+			if w.Code != http.StatusOK {
+				t.Fatalf("latest: status %d: %s", w.Code, w.Body)
+			}
+			return w
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("latest: still preparing")
+	return nil
 }
 
 func upRelease() releases {
@@ -68,10 +96,7 @@ func upRelease() releases {
 
 func TestAPI_FirmwareLatest(t *testing.T) {
 	f := setupFirmware(t, upRelease())
-	w := f.do("GET", "/api/v1/firmware/latest?board=x4pro", token, "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
-	}
+	w := latestOK(t, f)
 	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("Cache-Control = %q", cc)
 	}
@@ -89,6 +114,21 @@ func TestAPI_FirmwareLatest(t *testing.T) {
 	if w := f.do("GET", "/api/v1/firmware/latest?board=x3", token, ""); w.Code != http.StatusNotFound {
 		t.Errorf("no asset for the board: status %d, want 404", w.Code)
 	}
+}
+
+func TestAPI_FirmwareLatestPreparing(t *testing.T) {
+	r := upRelease()
+	r.hold = make(chan struct{})
+	f := setupFirmware(t, r)
+	w := f.do("GET", "/api/v1/firmware/latest?board=x4pro", token, "")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d, want 503: %s", w.Code, w.Body)
+	}
+	if ra := w.Header().Get("Retry-After"); ra != "60" {
+		t.Errorf("Retry-After = %q, want 60", ra)
+	}
+	close(r.hold)
+	latestOK(t, f)
 }
 
 func TestAPI_FirmwareLatestNotConfigured(t *testing.T) {
@@ -112,9 +152,7 @@ func TestAPI_FirmwareFileRange(t *testing.T) {
 	if w := f.do("GET", "/api/v1/firmware/"+fwSHA(), token, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("before any offer: status %d, want 404", w.Code)
 	}
-	if w := f.do("GET", "/api/v1/firmware/latest?board=x4pro", token, ""); w.Code != http.StatusOK {
-		t.Fatalf("latest: status %d", w.Code)
-	}
+	latestOK(t, f)
 	w := f.do("GET", "/api/v1/firmware/"+fwSHA(), token, "", "Range", "bytes=10-")
 	if w.Code != http.StatusPartialContent || !bytes.Equal(w.Body.Bytes(), fwImage[10:]) {
 		t.Fatalf("range: status %d, %d bytes; want 206 and the rest of the image", w.Code, w.Body.Len())
