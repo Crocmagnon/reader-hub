@@ -60,16 +60,27 @@ func NewPoller(tx PollerTx, files Files) *Poller {
 // doing everything that did not depend on it, and records the outcome.
 func (p *Poller) Cycle(ctx context.Context, user reading.UserID, src Source) error {
 	err := p.cycle(ctx, user, src)
-	// One row rewritten per source and cycle, even when nothing changed: the
-	// price of showing the last poll in the web UI.
+	return cmp.Or(err, p.record(ctx, user, src.Name(), err))
+}
+
+// Fail records err as the outcome of a cycle of the user's source that could
+// not start, such as one whose token cannot be read, and returns it joined
+// with any failure to record it.
+func (p *Poller) Fail(ctx context.Context, user reading.UserID, source string, err error) error {
+	return errors.Join(err, p.record(ctx, user, source, err))
+}
+
+// record writes the outcome of a cycle: err, or a success if nil. One row is
+// rewritten per source and cycle, even when nothing changed: the price of
+// showing the last poll in the web UI.
+func (p *Poller) record(ctx context.Context, user reading.UserID, source string, err error) error {
 	ctx, now := context.WithoutCancel(ctx), p.now()
-	statusErr := p.tx(ctx, func(tx PollerStore) error {
+	return p.tx(ctx, func(tx PollerStore) error {
 		if err != nil {
-			return tx.PutPollError(ctx, user, src.Name(), now, truncate(err.Error(), MaxPollErrorLen))
+			return tx.PutPollError(ctx, user, source, now, truncate(err.Error(), MaxPollErrorLen))
 		}
-		return tx.PutPollSuccess(ctx, user, src.Name(), now)
+		return tx.PutPollSuccess(ctx, user, source, now)
 	})
-	return cmp.Or(err, statusErr)
 }
 
 // truncate cuts s to n runes, the last one an ellipsis.

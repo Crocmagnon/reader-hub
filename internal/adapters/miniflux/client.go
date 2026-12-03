@@ -52,7 +52,10 @@ func New(baseURL, publicURL, token string, hc *http.Client) *Client {
 	}
 }
 
-func (c *Client) Name() string { return "miniflux" }
+// Name is the source name of the documents a Client returns.
+const Name = "miniflux"
+
+func (c *Client) Name() string { return Name }
 
 type statusError struct {
 	method, path string
