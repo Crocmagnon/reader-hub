@@ -21,9 +21,8 @@ par `ssh srv-1 bash -s < script`).
 
 ### srv-1 (prod)
 
-- **reader-hub `f915739`** (nixos-config #87, fusionnée et déployée le 3/12 à 20 h 18 ; service et
-  poll vérifiés, réponse firmware à la X4 pas encore observée ; l'auto-upgrade nocturne applique
-  `main`), schéma SQLite v7.
+- **reader-hub `f915739`** (nixos-config #87, fusionnée le 3/12 à 20 h 15 et déployée à 20 h 18,
+  vérifiée ; l'auto-upgrade nocturne applique `main`), schéma SQLite v7.
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
     à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
@@ -43,7 +42,9 @@ par `ssh srv-1 bash -s < script`).
     - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Il n'y a pas encore de release,
       donc la réponse est 404.
 
-    Déployé le 3/12 à 20 h 18 (nixos-config #87, reader-hub `f915739`).
+    Vérifié le 3/12 à 20 h 25 avec le jeton `x4pro.token`, en lecture seule : `x4pro` propose
+    `2026.12.1` (sha256 `c49e8131…`, en cache d'avant le déploiement, donc servi sans 503),
+    l'image se télécharge (Range 206), et `kobo` répond 404.
   - Import Adobe : `.acsm` / EPUB-PDF Adobe → libgourou → BookOrbit. Activation ByteBooks dans agenix
     et Bitwarden, copie de travail `/var/lib/private/reader-hub/adobe/`.
   - Sauvegardes de la base avant chaque migration : `/var/lib/private/reader-hub/reader-hub.db.*`
@@ -74,15 +75,20 @@ par `ssh srv-1 bash -s < script`).
   propose, même sha256, Range OK, `emu-ota` OK sur la vraie image). Liseuse « x4pro » enregistrée en
   prod (device `ea520bb920e18d1a`).
 - **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
-  (voir les suites). Depuis le 3/12 : binaire construit sur `f01ed15` + #52 + #53, au même code
-  que `main` `212cf52` (sha256 `d3463164…`, précédent `bd4cb0ac…`). Gabriel y a validé les écrans
-  de veille, de partage USB et d'extinction (#52) et les images Miniflux (#53). `Settings.toml` a
-  `ignore-document-css = true` : la liseuse ignore la mise en page fournie par le livre.
+  (voir les suites).
+  - Depuis le 3/12 au soir, elle tourne avec le paquet de CI `0.0.4` (OTA de reader-kobo,
+    phase 1, #55), installé entier par USB dans `.adds/reader-kobo/`.
+  - L'ancienne version, du même code que `main` `212cf52` (#52 et #53), est dans
+    `.adds/reader-kobo.prev/`. La sauvegarde hors liseuse a été supprimée le 3/12.
+  - Gabriel y a validé les écrans de veille, de partage USB et d'extinction (#52) et les images
+    Miniflux (#53).
+  - `Settings.toml` a `ignore-document-css = true` : la liseuse ignore la mise en page fournie par
+    le livre.
 
 ### Poste de Gabriel
 
 - Stack locale `dev/stack` arrêtée le 2/12 (accord de Gabriel). Le clone principal de reader-hub est
-  à `85cefde` (3/12).
+  à `f915739` (3/12).
 - Jetons, hors dépôts (dossiers 0700, fichiers 0600) :
   - `~/.config/reader-hub/x4pro.token` : jeton de prod de la X4 Pro, à mettre dans
     `/.reader-hub/config.json` de la carte SD ;
