@@ -274,8 +274,6 @@ Défauts connus, aucun bloquant.
   pas qu'une entrée Miniflux a changé). Une image dont le téléchargement échoue à ce moment-là
   (journal `miniflux: image dropped` de `reader-hub-poll`, ou de `reader-hub` pour un poll manuel)
   manque pour toujours, même si le site revient.
-- Une erreur de lecture du jeton d'une source n'apparaît pas dans le statut de cette source (relevé
-  pendant le poll manuel, #99).
 
 ## Handoff
 

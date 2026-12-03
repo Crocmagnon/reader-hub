@@ -32,7 +32,10 @@ func New(baseURL, token string, hc *http.Client) *Client {
 	return &Client{base: strings.TrimSuffix(baseURL, "/"), token: token, hc: hc}
 }
 
-func (c *Client) Name() string { return "readeck" }
+// Name is the source name of the documents a Client returns.
+const Name = "readeck"
+
+func (c *Client) Name() string { return Name }
 
 // do sends a request and returns the response of a 2xx status; the caller closes its body.
 func (c *Client) do(ctx context.Context, method, path, accept string, body any) (*http.Response, error) {

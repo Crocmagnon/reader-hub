@@ -1165,6 +1165,42 @@ func TestE2E_MinifluxDownDoesNotBlockReadeck(t *testing.T) {
 	wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 }
 
+func TestE2E_UnreadableTokenInSourceStatus(t *testing.T) {
+	for name, tc := range map[string]struct {
+		spoil   func(file string) error
+		wantErr string
+	}{
+		"missing": {spoil: os.Remove, wantErr: "miniflux-token"},
+		"empty":   {spoil: func(f string) error { return os.WriteFile(f, []byte("\n"), 0o600) }, wantErr: "empty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			if err := tc.spoil(filepath.Join(filepath.Dir(e.stateDir), "miniflux-token")); err != nil {
+				t.Fatal(err)
+			}
+			e.rd.add("b1", "First", epub("b1"))
+			e.pollFails()
+			wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
+			statuses, err := e.app.manage.SourceStatuses(t.Context(), e2eUser)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, st := range statuses {
+				switch st.Source {
+				case "miniflux":
+					if st.ErrorSince.IsZero() || !strings.Contains(st.Error, tc.wantErr) {
+						t.Errorf("miniflux status = %+v, want an error with %q", st, tc.wantErr)
+					}
+				case "readeck":
+					if st.Error != "" || st.LastSuccess.IsZero() {
+						t.Errorf("readeck status = %+v, want a success", st)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestE2E_BulkMarkReadOnTheWeb(t *testing.T) {
 	e := newEnv(t)
 	var ids []int64

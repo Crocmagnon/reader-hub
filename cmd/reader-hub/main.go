@@ -313,18 +313,18 @@ func (a *app) manualPoll(hc *http.Client) hub.PollFunc {
 func (a *app) pollUser(ctx context.Context, hc *http.Client, u config.User) error {
 	var errs []error
 	if r := u.Readeck; r != nil {
-		errs = append(errs, a.cycle(ctx, u.ID, r.TokenFile, func(token string) hub.Source {
+		errs = append(errs, a.cycle(ctx, u.ID, readeck.Name, r.TokenFile, func(token string) hub.Source {
 			return readeck.New(r.URL, token, hc)
 		}))
 	}
 	if m := u.Miniflux; m != nil {
-		errs = append(errs, a.cycle(ctx, u.ID, m.TokenFile, func(token string) hub.Source {
+		errs = append(errs, a.cycle(ctx, u.ID, miniflux.Name, m.TokenFile, func(token string) hub.Source {
 			return miniflux.New(m.URL, m.PublicURL, token, hc)
 		}))
 	}
 	if b := u.BookOrbit; b != nil {
 		// A Client keeps its listing unlocked: it is built here, for this one cycle.
-		errs = append(errs, a.cycle(ctx, u.ID, b.TokenFile, func(token string) hub.Source {
+		errs = append(errs, a.cycle(ctx, u.ID, bookorbit.Name, b.TokenFile, func(token string) hub.Source {
 			return bookorbit.New(b.URL, token, hc)
 		}))
 	}
@@ -332,15 +332,23 @@ func (a *app) pollUser(ctx context.Context, hc *http.Client, u config.User) erro
 }
 
 func readToken(file string) (string, error) {
-	token, err := os.ReadFile(file)
-	return strings.TrimSpace(string(token)), err
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(string(b))
+	if token == "" {
+		return "", fmt.Errorf("%s is empty", file)
+	}
+	return token, nil
 }
 
-// cycle reads the token file and runs one cycle on the source built with it.
-func (a *app) cycle(ctx context.Context, user reading.UserID, tokenFile string, src func(token string) hub.Source) error {
+// cycle reads the token file and runs one cycle on the source built with it;
+// name is the source's, recorded when the token cannot be read.
+func (a *app) cycle(ctx context.Context, user reading.UserID, name, tokenFile string, src func(token string) hub.Source) error {
 	token, err := readToken(tokenFile)
 	if err != nil {
-		return fmt.Errorf("user %s: %w", user, err)
+		return fmt.Errorf("user %s: %s: %w", user, name, a.poller.Fail(ctx, user, name, fmt.Errorf("token: %w", err)))
 	}
 	s := src(token)
 	if err := a.poller.Cycle(ctx, user, s); err != nil {
