@@ -21,8 +21,8 @@ par `ssh srv-1 bash -s < script`).
 
 ### srv-1 (prod)
 
-- **reader-hub `85cefde`** (nixos-config #86, fusionnée le 3/12 à 17:51, déployée et vérifiée ; l'auto-upgrade nocturne
-  applique `main`), schéma SQLite v7.
+- **reader-hub `f915739`** (nixos-config #87, fusionnée le 3/12 à 20 h 15 et déployée à 20 h 18,
+  vérifiée ; l'auto-upgrade nocturne applique `main`), schéma SQLite v7.
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
     à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
@@ -36,8 +36,15 @@ par `ssh srv-1 bash -s < script`).
     `reader-hub-bookorbit-gaugendre.age`) : propriétaire `gaugendre`, accès `write`, permissions
     `library_download` et `library_upload` (ajoutée pour l'import Adobe), sans expiration, toutes les
     bibliothèques.
-  - Firmware X4 Pro : `/api/v1/firmware/latest` propose `xteink-2026.12.1` (pont vers les releases
-    GitHub de reader-xteink, cache en `CacheDirectory`, hors restic).
+  - Firmware des liseuses : `/api/v1/firmware/latest?board=` sert de pont vers les releases GitHub,
+    avec une source par board (cache en `CacheDirectory`, hors restic) :
+    - `x4pro` : reader-xteink, propose `xteink-2026.12.1` ;
+    - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Il n'y a pas encore de release,
+      donc la réponse est 404.
+
+    Vérifié le 3/12 à 20 h 25 avec le jeton `x4pro.token`, en lecture seule : `x4pro` propose
+    `2026.12.1` (sha256 `c49e8131…`, en cache d'avant le déploiement, donc servi sans 503),
+    l'image se télécharge (Range 206), et `kobo` répond 404.
   - Import Adobe : `.acsm` / EPUB-PDF Adobe → libgourou → BookOrbit. Activation ByteBooks dans agenix
     et Bitwarden, copie de travail `/var/lib/private/reader-hub/adobe/`.
   - Sauvegardes de la base avant chaque migration : `/var/lib/private/reader-hub/reader-hub.db.*`
@@ -68,15 +75,20 @@ par `ssh srv-1 bash -s < script`).
   propose, même sha256, Range OK, `emu-ota` OK sur la vraie image). Liseuse « x4pro » enregistrée en
   prod (device `ea520bb920e18d1a`).
 - **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
-  (voir les suites). Depuis le 3/12 : binaire construit sur `f01ed15` + #52 + #53, au même code
-  que `main` `212cf52` (sha256 `d3463164…`, précédent `bd4cb0ac…`). Gabriel y a validé les écrans
-  de veille, de partage USB et d'extinction (#52) et les images Miniflux (#53). `Settings.toml` a
-  `ignore-document-css = true` : la liseuse ignore la mise en page fournie par le livre.
+  (voir les suites).
+  - Depuis le 3/12 au soir, elle tourne avec le paquet de CI `0.0.4` (OTA de reader-kobo,
+    phase 1, #55), installé entier par USB dans `.adds/reader-kobo/`.
+  - L'ancienne version, du même code que `main` `212cf52` (#52 et #53), est dans
+    `.adds/reader-kobo.prev/`. La sauvegarde hors liseuse a été supprimée le 3/12.
+  - Gabriel y a validé les écrans de veille, de partage USB et d'extinction (#52) et les images
+    Miniflux (#53).
+  - `Settings.toml` a `ignore-document-css = true` : la liseuse ignore la mise en page fournie par
+    le livre.
 
 ### Poste de Gabriel
 
 - Stack locale `dev/stack` arrêtée le 2/12 (accord de Gabriel). Le clone principal de reader-hub est
-  à `85cefde` (3/12).
+  à `f915739` (3/12).
 - Jetons, hors dépôts (dossiers 0700, fichiers 0600) :
   - `~/.config/reader-hub/x4pro.token` : jeton de prod de la X4 Pro, à mettre dans
     `/.reader-hub/config.json` de la carte SD ;
@@ -187,10 +199,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    identifiant de collection `new` à réserver ; recherche X4 sur la série et les étiquettes (non
    stockées sur la liseuse).
    Mise à jour automatique de reader-kobo par reader-hub, en cours : plan
-   `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo. Le pont de reader-hub a été nettoyé (#102)
-   et sert plusieurs sources (#104 : une source par board, source `kobo`, `Open` sur tout le cache,
-   503 pendant le téléchargement). Ce n'est pas encore déployé : ça part avec la PR nixos-config
-   qui ajoute la source `kobo`.
+   `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo. Côté reader-hub, c'est fait et en
+   production le 3/12 : le pont a été nettoyé (#102) et sert plusieurs sources (#104), dont la
+   source `kobo`. Le reste du travail est côté reader-kobo (phases 3 à 5).
 6. **Ménage facultatif** : `/var/lib/bookorbit/migration-import` (~700 Ko), anciennes sauvegardes
    `reader-hub.db.*` sur srv-1, entrée `nixpkgs-bookorbit` à la sortie de 26.11.
 7. **Retrait de crosspoint-sync** (KOSync, `hosts/srv-1/services/kosync.nix`) : **clos**.
@@ -250,10 +261,11 @@ Défauts connus, aucun bloquant.
   restent en dernier dans les scénarios.
 
 **reader-hub**
-- Pont firmware : la carte `offered` (un 404 au téléchargement après un redémarrage de `serve`) est
-  corrigée par #104, et les simplifications OTA par #102. En production jusqu'au déploiement de la
-  source `kobo`. Depuis #104, la première vérification d'une nouvelle release répond 503 pendant
-  que reader-hub télécharge l'image. La X4 l'affiche comme une erreur (« réessaie »).
+- Pont firmware : tant que reader-hub télécharge l'image d'une nouvelle release, les vérifications
+  répondent 503. La X4 l'affiche comme une erreur (« réessaie »).
+- Pont firmware : le marqueur « en préparation » n'a qu'une case. Si une release A est en cours de
+  téléchargement, puis une release B est publiée puis retirée, A peut être téléchargée deux fois.
+  C'est rare et sans danger. Une map par tag le fermerait.
 - Le cache du pont firmware (`/var/cache/reader-hub/firmware`) n'est jamais purgé : environ 25 Mo
   par release Kobo, et un `.tmp-*` reste si `serve` s'arrête pendant un téléchargement. Il est
   retéléchargeable : le vider à la main si la place manque.
