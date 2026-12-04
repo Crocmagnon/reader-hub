@@ -22,7 +22,8 @@ par `ssh srv-1 bash -s < script`).
 ### srv-1 (prod)
 
 - **reader-hub `f915739`** (nixos-config #87, fusionnée le 3/12 à 20 h 15 et déployée à 20 h 18,
-  vérifiée ; l'auto-upgrade nocturne applique `main`), schéma SQLite v7.
+  vérifiée ; l'auto-upgrade nocturne applique `main` de nixos-config, où reader-hub est épinglé par
+  le `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite v7.
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
     à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
@@ -109,7 +110,7 @@ Valables pour la suite du travail sur l'écosystème :
 - Déployer reader-hub et BookOrbit sur srv-1. nixos-config : toujours une PR, build local de srv-1,
   puis `gh pr merge N --repo Crocmagnon/nixos-config --squash --admin` sans attendre la GitHub Action
   (squash seulement), puis `mise run srv-1`. Fusionner avant 04:00 : l'auto-upgrade nocturne
-  applique `main`. Un sous-agent ne peut pas fusionner `--admin` (refus du classificateur) : c'est la
+  applique `main` de nixos-config (sans `--update-input`). Un sous-agent ne peut pas fusionner `--admin` (refus du classificateur) : c'est la
   session principale qui fusionne.
 - `sudo` sans mot de passe sur srv-1, sans rien casser. Créer des jetons reader-hub et des clés d'API.
 - agenix : créer de nouveaux secrets ou écraser ceux de reader-hub ; **jamais** lire ceux des autres
