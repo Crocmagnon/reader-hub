@@ -39,8 +39,9 @@ par `ssh srv-1 bash -s < script`).
   - Firmware des liseuses : `/api/v1/firmware/latest?board=` sert de pont vers les releases GitHub,
     avec une source par board (cache en `CacheDirectory`, hors restic) :
     - `x4pro` : reader-xteink, propose `xteink-2026.12.1` ;
-    - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Propose `kobo-2026.12.2`
-      (vérifié le 4/12 vers 0 h 20 avec `libra-colour.token` : même sha256 que la release).
+    - `kobo` : reader-kobo, tags `kobo-*`, paquets jusqu'à 64 Mio. Propose `kobo-2026.12.3`
+      (constaté le 4/12 à 11 h 10 par la session plato-upstream, après la fusion de reader-kobo #67 :
+      même sha256 que la release).
 
     Vérifié le 3/12 à 20 h 25 avec le jeton `x4pro.token`, en lecture seule : `x4pro` propose
     `2026.12.1` (sha256 `c49e8131…`, en cache d'avant le déploiement, donc servi sans 503),
