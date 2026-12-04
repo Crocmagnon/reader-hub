@@ -62,8 +62,8 @@ par `ssh srv-1 bash -s < script`).
 
 ### Liseuses
 
-- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo `2026.12.2` (4/12),
-  arrivé par le Wi-Fi (mise à jour lancée depuis le menu). `.adds/reader-kobo` (version précédente dans
+- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo `2026.12.3` (confirmé par
+  Gabriel le 4/12 au soir). `.adds/reader-kobo` (version précédente dans
   `.adds/reader-kobo.prev`), lanceur `.adds/reader-kobo-launch.sh`, NickelMenu `.adds/nm/reader-hub`
   (KOReader et ses lignes NickelMenu à côté), `Settings.toml` avec `[reader-hub]`, `libraries = []`,
   `selected-library = 0`. La bibliothèque « Reader hub » n'est jamais écrite dans `Settings.toml` :
@@ -73,7 +73,7 @@ par `ssh srv-1 bash -s < script`).
   prod (device `ea520bb920e18d1a`).
 - **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
   (voir les suites).
-  - reader-kobo `2026.12.2` (4/12), arrivé par le Wi-Fi (mise à jour lancée depuis le menu) ; version précédente dans
+  - reader-kobo `2026.12.3` (confirmé par Gabriel le 4/12 au soir) ; version précédente dans
     `.adds/reader-kobo.prev`, lanceur `.adds/reader-kobo-launch.sh`.
   - Gabriel y a validé les écrans de veille, de partage USB et d'extinction (#52) et les images
     Miniflux (#53).
