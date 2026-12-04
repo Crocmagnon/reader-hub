@@ -122,6 +122,15 @@ func TestMembers_ExcludedLabels(t *testing.T) {
 	wantMembers(t, Members(lib, docs, nil), "a")
 }
 
+func TestMembers_ExcludedSeries(t *testing.T) {
+	docs := []Document{withSeries(doc("a", "A", 0), "Arsène Lupin", 1), withSeries(doc("b", "B", 1), "Fondation", 1), doc("c", "C", 2)}
+	lib := Library{Status: AllStatuses, ID: "l", Sources: []string{"src"}, ExcludedSeries: []string{"Fondation"}, Sort: []SortKey{{Field: SortAdded}}}
+	wantMembers(t, Members(lib, docs, nil), "a", "c")
+
+	lib.Series = []string{"Fondation", "Arsène Lupin"}
+	wantMembers(t, Members(lib, docs, nil), "a")
+}
+
 func withAuthors(d Document, authors ...string) Document { d.Authors = authors; return d }
 
 func withSeries(d Document, series string, index float64) Document {
