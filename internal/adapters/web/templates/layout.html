@@ -70,6 +70,11 @@
 <input type="text" id="series" name="series" list="series-list" autocomplete="off" data-complete value="{{.Series}}" aria-describedby="series-hint">
 <span class="hint" id="series-hint">Séparées par des virgules ; vide = toutes.</span>
 </div>
+<div class="field">
+<label for="excluded_series">Sauf les séries</label>
+<input type="text" id="excluded_series" name="excluded_series" list="series-list" autocomplete="off" data-complete value="{{.ExcludedSeries}}" aria-describedby="excluded-series-hint">
+<span class="hint" id="excluded-series-hint">Séparées par des virgules ; vide = aucune. Les livres sans série restent.</span>
+</div>
 </div>
 {{with .Suggestions}}<datalist id="labels-list">{{range .Labels}}<option value="{{.Value}}" data-sources="{{join .Sources}}">{{end}}</datalist>
 <datalist id="authors-list">{{range .Authors}}<option value="{{.Value}}" data-sources="{{join .Sources}}">{{end}}</datalist>

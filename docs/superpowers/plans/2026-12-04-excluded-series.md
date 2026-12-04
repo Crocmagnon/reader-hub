@@ -37,36 +37,36 @@ séries" field in the shared filter card of the web forms.
 **Interfaces:** Produces `Library.ExcludedSeries []string` (none of; empty = nothing excluded;
 wins over `Series`).
 
-- [ ] Test `TestMembers_ExcludedSeries`: docs `a` (series "Arsène Lupin"), `b` (series "Fondation"),
+- [x] Test `TestMembers_ExcludedSeries`: docs `a` (series "Arsène Lupin"), `b` (series "Fondation"),
   `c` (no series); `ExcludedSeries: ["Fondation"]` keeps `a`, `c`; adding `Series: ["Fondation",
   "Arsène Lupin"]` keeps `a`.
-- [ ] Test `TestExpand_ExcludedSeriesNeverBecomesACollection`: group repeated by series with
+- [x] Test `TestExpand_ExcludedSeriesNeverBecomesACollection`: group repeated by series with
   `ExcludedSeries: ["Fondation"]` generates only "Arsène Lupin".
-- [ ] Run `go test ./internal/domain/hub/`: fails (unknown field).
-- [ ] Add the field and the check in `Members`, next to the series filter.
-- [ ] Run: passes. Commit.
+- [x] Run `go test ./internal/domain/hub/`: fails (unknown field).
+- [x] Add the field and the check in `Members`, next to the series filter.
+- [x] Run: passes. Commit.
 
 ### Task 2: SQLite storage
 
 **Files:** Modify `internal/adapters/sqlite/store.go`; Test `internal/adapters/sqlite/store_test.go`.
 
-- [ ] Extend `TestStore_LibraryMaxRoundTrip` with `ExcludedSeries: ["Fondation"]`; update the
+- [x] Extend `TestStore_LibraryMaxRoundTrip` with `ExcludedSeries: ["Fondation"]`; update the
   expected `[]hub.Library` literals that list every slice field (`ExcludedSeries: []string{}`) and
   the `plain` template JSON (`"ExcludedSeries":null`).
-- [ ] Run `go test ./internal/adapters/sqlite/`: fails.
-- [ ] Migration v8: `ALTER TABLE libraries ADD COLUMN excluded_series TEXT NOT NULL DEFAULT '[]';`;
+- [x] Run `go test ./internal/adapters/sqlite/`: fails.
+- [x] Migration v8: `ALTER TABLE libraries ADD COLUMN excluded_series TEXT NOT NULL DEFAULT '[]';`;
   read and write it in `Libraries` / `PutLibraries` like `excluded_labels`.
-- [ ] Run: passes. Commit.
+- [x] Run: passes. Commit.
 
 ### Task 3: web form
 
 **Files:** Modify `internal/adapters/web/libraries.go`, `internal/adapters/web/templates/layout.html`;
 Test `internal/adapters/web/pages_test.go`.
 
-- [ ] In the create-collection test, post `excluded_series=" Fondation , "` and expect
+- [x] In the create-collection test, post `excluded_series=" Fondation , "` and expect
   `ExcludedSeries == ["Fondation"]`; the edit page shows `value="Fondation"` in `excluded_series`.
-- [ ] Run `go test ./internal/adapters/web/`: fails.
-- [ ] `filterForm.ExcludedSeries`, read in `parseFilters` (`excluded_series`), written in
+- [x] Run `go test ./internal/adapters/web/`: fails.
+- [x] `filterForm.ExcludedSeries`, read in `parseFilters` (`excluded_series`), written in
   `filtersFromLibrary`; field "Sauf les séries" under "Séries" in `layout.html` (`list="series-list"`,
   hint "Séparées par des virgules ; vide = aucune.").
-- [ ] Run `mise run test` and `mise run lint`: pass. Commit.
+- [x] Run `mise run test` and `mise run lint`: pass. Commit.

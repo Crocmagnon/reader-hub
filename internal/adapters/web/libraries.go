@@ -95,12 +95,12 @@ func statusChoices(f hub.StatusFilter) []statusOption {
 
 // filterForm holds the fields shared by the collection form and the group's template.
 type filterForm struct {
-	Labels, ExcludedLabels, Authors, Series, Sort1, Sort2, Max string
-	Sort1Desc, Sort2Desc                                       bool
-	Status                                                     []statusOption
-	Sources                                                    []sourceOption
-	Errors                                                     map[string]string // by field
-	Suggestions                                                hub.Suggestions   // what the text fields complete
+	Labels, ExcludedLabels, Authors, Series, ExcludedSeries, Sort1, Sort2, Max string
+	Sort1Desc, Sort2Desc                                                       bool
+	Status                                                                     []statusOption
+	Sources                                                                    []sourceOption
+	Errors                                                                     map[string]string // by field
+	Suggestions                                                                hub.Suggestions   // what the text fields complete
 }
 
 // suggest returns what the filters complete; none if they cannot be read, as
@@ -141,7 +141,8 @@ func sourceOptions(configured, checked []string) []sourceOption {
 func filtersFromLibrary(lib hub.Library, configured []string) filterForm {
 	f := filterForm{Labels: strings.Join(lib.Labels, ", "), ExcludedLabels: strings.Join(lib.ExcludedLabels, ", "),
 		Authors: strings.Join(lib.Authors, ", "), Series: strings.Join(lib.Series, ", "),
-		Status: statusChoices(lib.Status), Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
+		ExcludedSeries: strings.Join(lib.ExcludedSeries, ", "),
+		Status:         statusChoices(lib.Status), Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
 	if len(lib.Sort) > 0 {
 		f.Sort1, f.Sort1Desc = string(lib.Sort[0].Field), lib.Sort[0].Desc
 	}
@@ -159,12 +160,13 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 	sources := r.PostForm["sources"]
 	f := filterForm{Labels: r.PostFormValue("labels"), ExcludedLabels: r.PostFormValue("excluded_labels"),
 		Authors: r.PostFormValue("authors"), Series: r.PostFormValue("series"),
-		Max:   strings.TrimSpace(r.PostFormValue("max")),
-		Sort1: r.PostFormValue("sort1_field"), Sort1Desc: r.PostFormValue("sort1_desc") != "",
+		ExcludedSeries: r.PostFormValue("excluded_series"),
+		Max:            strings.TrimSpace(r.PostFormValue("max")),
+		Sort1:          r.PostFormValue("sort1_field"), Sort1Desc: r.PostFormValue("sort1_desc") != "",
 		Sort2: r.PostFormValue("sort2_field"), Sort2Desc: r.PostFormValue("sort2_desc") != "",
 		Sources: sourceOptions(configured, sources), Errors: map[string]string{}}
 	lib := hub.Library{Sources: sources, Labels: splitLabels(f.Labels), ExcludedLabels: splitLabels(f.ExcludedLabels),
-		Authors: splitLabels(f.Authors), Series: splitLabels(f.Series)}
+		Authors: splitLabels(f.Authors), Series: splitLabels(f.Series), ExcludedSeries: splitLabels(f.ExcludedSeries)}
 	for _, o := range statusOptions { // none or unknown values: the domain rejects the empty set
 		if slices.Contains(r.PostForm["status"], o.value) {
 			lib.Status |= o.filter
