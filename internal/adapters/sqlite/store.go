@@ -73,6 +73,7 @@ var migrations = []string{
 	UPDATE library_groups SET template = json_set(template, '$.Status',
 	    CASE json_extract(template, '$.Status') WHEN 0 THEN 7 ELSE 3 END)
 	WHERE json_extract(template, '$.Status') IN (0, 1);`,
+	/* v8 */ `ALTER TABLE libraries ADD COLUMN excluded_series TEXT NOT NULL DEFAULT '[]';`,
 }
 
 // Several processes write the database: transactions take the write lock when
@@ -199,7 +200,7 @@ func (s *Store) PutUser(ctx context.Context, user reading.UserID, oidcSubject st
 }
 
 func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Library, error) {
-	rows, err := s.q.QueryContext(ctx, `SELECT id, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count, position
+	rows, err := s.q.QueryContext(ctx, `SELECT id, name, group_id, sources, labels, authors, series, excluded_labels, excluded_series, status, sort, max_count, position
 		FROM libraries WHERE user_id = ? ORDER BY position, rowid`, user)
 	if err != nil {
 		return nil, err
@@ -208,13 +209,14 @@ func (s *Store) Libraries(ctx context.Context, user reading.UserID) ([]hub.Libra
 	var out []hub.Library
 	for rows.Next() {
 		var l hub.Library
-		var sources, labels, authors, series, excluded, sort string
-		if err := rows.Scan(&l.ID, &l.Name, &l.Group, &sources, &labels, &authors, &series, &excluded, &l.Status, &sort, &l.Max, &l.Position); err != nil {
+		var sources, labels, authors, series, excluded, excludedSeries, sort string
+		if err := rows.Scan(&l.ID, &l.Name, &l.Group, &sources, &labels, &authors, &series, &excluded, &excludedSeries, &l.Status, &sort, &l.Max, &l.Position); err != nil {
 			return nil, err
 		}
 		if err := errors.Join(json.Unmarshal([]byte(sources), &l.Sources),
 			json.Unmarshal([]byte(labels), &l.Labels), json.Unmarshal([]byte(authors), &l.Authors),
 			json.Unmarshal([]byte(series), &l.Series), json.Unmarshal([]byte(excluded), &l.ExcludedLabels),
+			json.Unmarshal([]byte(excludedSeries), &l.ExcludedSeries),
 			json.Unmarshal([]byte(sort), &l.Sort)); err != nil {
 			return nil, fmt.Errorf("library %s: %w", l.ID, err)
 		}
@@ -230,10 +232,10 @@ func (s *Store) PutLibraries(ctx context.Context, user reading.UserID, libs []hu
 		}
 		for _, l := range libs {
 			if _, err := tx.q.ExecContext(ctx, `INSERT INTO libraries
-				(user_id, id, position, name, group_id, sources, labels, authors, series, excluded_labels, status, sort, max_count)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				(user_id, id, position, name, group_id, sources, labels, authors, series, excluded_labels, excluded_series, status, sort, max_count)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				user, l.ID, l.Position, l.Name, l.Group, toJSON(l.Sources), toJSON(l.Labels), toJSON(l.Authors), toJSON(l.Series),
-				toJSON(l.ExcludedLabels), l.Status, toJSON(l.Sort), l.Max); err != nil {
+				toJSON(l.ExcludedLabels), toJSON(l.ExcludedSeries), l.Status, toJSON(l.Sort), l.Max); err != nil {
 				return err
 			}
 		}
