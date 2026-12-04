@@ -56,6 +56,9 @@ type Library struct {
 	Series  []string // any of; empty = all
 	// ExcludedLabels: none of; empty = nothing excluded. Wins over Labels.
 	ExcludedLabels []string
+	// ExcludedSeries: none of; empty = nothing excluded. Wins over Series; a
+	// document without a series is never excluded.
+	ExcludedSeries []string
 	Status         StatusFilter
 	Sort           []SortKey
 	Max            int // 0 = no maximum; documents being read are kept beyond it
@@ -80,6 +83,9 @@ func Members(lib Library, docs []Document, states map[reading.DocumentID]reading
 			continue
 		}
 		if len(lib.Series) > 0 && !slices.Contains(lib.Series, d.Series) {
+			continue
+		}
+		if d.Series != "" && slices.Contains(lib.ExcludedSeries, d.Series) {
 			continue
 		}
 		if !lib.Status.Has(states[d.ID].Status()) {

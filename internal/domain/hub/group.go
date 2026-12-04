@@ -70,7 +70,7 @@ func generated(g Group, docs []Document, byID map[reading.DocumentID]Document, s
 	seen := map[string]bool{}
 	for _, id := range Members(filter, docs, states) {
 		for _, v := range repeatValues(g.Repeat.By, byID[id]) {
-			// Kept documents carry no excluded label, so none becomes a value.
+			// Kept documents carry no excluded label nor excluded series, so none becomes a value.
 			if v != "" && (len(whitelist) == 0 || slices.Contains(whitelist, v)) {
 				seen[v] = true
 			}

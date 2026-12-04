@@ -89,6 +89,13 @@ func TestExpand_ExcludedLabelNeverGenerated(t *testing.T) {
 	wantMembers(t, Members(got[0], docs, states), "d2")
 }
 
+func TestExpand_ExcludedSeriesNeverGenerated(t *testing.T) {
+	docs := []Document{withSeries(rdoc("d1", "D1"), "Arsène Lupin", 1), withSeries(rdoc("d2", "D2"), "Fondation", 1)}
+	g := repeating("series", RepeatSeries, func(l *Library) { l.ExcludedSeries = []string{"Fondation"} })
+	got := expand(t, nil, []Group{g}, docs, unreadStates(t, docs))
+	wantIDs(t, got, "series:Arsène Lupin")
+}
+
 func TestExpand_RepeatKeyFilterIsWhitelist(t *testing.T) {
 	docs := []Document{rdoc("d1", "D1", "go", "ingenierie"), rdoc("d2", "D2", "reseau")}
 	g := repeating("veille", RepeatLabel, func(l *Library) { l.Labels = []string{"go", "securite", "reseau"} })
