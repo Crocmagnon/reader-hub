@@ -21,9 +21,10 @@ par `ssh srv-1 bash -s < script`).
 
 ### srv-1 (prod)
 
-- **reader-hub `f915739`** (nixos-config #87, fusionnée le 3/12 à 20 h 15 et déployée à 20 h 18,
-  vérifiée ; l'auto-upgrade nocturne applique `main` de nixos-config, où reader-hub est épinglé par
-  le `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite v7.
+- **reader-hub `819dd1e`** (nixos-config #89, déployée le 4/12 à 23 h 24, vérifiée : « Sauf les
+  séries » de reader-hub #109 ; l'auto-upgrade nocturne applique `main` de nixos-config, où
+  reader-hub est épinglé par le `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite
+  v8 (sauvegarde d'avant la migration : `reader-hub.db.excluded-series`).
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
     à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
