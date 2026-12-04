@@ -38,5 +38,5 @@ series in "Séries", drops the books without a series and misses series added la
   field is carried with no migration (absent = nil = nothing excluded).
 - Web: the shared filter card gains "Sauf les séries" (`excluded_series`) under "Séries", with the
   series datalist. The collection form and the repeating group form both use that card.
-- Builder's call: the home page's one-line summary of a collection shows labels only today; it is
-  left unchanged.
+- The home page's one-line summary of a collection adds "sauf les séries <list>" when some are
+  excluded (review of #109).
