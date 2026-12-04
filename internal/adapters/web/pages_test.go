@@ -262,7 +262,7 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 		t.Errorf("library = %+v; want %+v", lib, want)
 	}
 	home := h.get("/web/")
-	wantBody(t, home, "Tech", "sauf hors-liseuse", "1 document ›", "/web/libraries/"+string(lib.ID))
+	wantBody(t, home, "Tech", "sauf hors-liseuse", " · sauf les séries Fondation", "1 document ›", "/web/libraries/"+string(lib.ID))
 
 	edit := h.get("/web/libraries/" + string(lib.ID))
 	wantStatus(t, edit, http.StatusOK)

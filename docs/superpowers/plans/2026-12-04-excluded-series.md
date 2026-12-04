@@ -40,7 +40,7 @@ wins over `Series`).
 - [x] Test `TestMembers_ExcludedSeries`: docs `a` (series "Arsène Lupin"), `b` (series "Fondation"),
   `c` (no series); `ExcludedSeries: ["Fondation"]` keeps `a`, `c`; adding `Series: ["Fondation",
   "Arsène Lupin"]` keeps `a`.
-- [x] Test `TestExpand_ExcludedSeriesNeverBecomesACollection`: group repeated by series with
+- [x] Test `TestExpand_ExcludedSeriesNeverGenerated`: group repeated by series with
   `ExcludedSeries: ["Fondation"]` generates only "Arsène Lupin".
 - [x] Run `go test ./internal/domain/hub/`: fails (unknown field).
 - [x] Add the field and the check in `Members`, next to the series filter.
