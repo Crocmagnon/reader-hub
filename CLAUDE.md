@@ -53,6 +53,6 @@ clients' integration tests): `dev/stack/README.md`.
 `docs/superpowers/plans/2026-12-04-excluded-series.md` (plan of the excluded series).
 
 Vision and cross-repository tracking of the ecosystem (reader-hub, reader-kobo, reader-xteink,
-BookOrbit): `docs/plans/ecosystem.md` is the vision document (open threads, trade-offs) and says what
-runs where, permissions and handoff; decisions taken on
+BookOrbit): `docs/plans/ecosystem.md` is the vision document (open threads, standing decisions) and covers
+what runs where, permissions and handoff; decisions taken on
 Gabriel's behalf in `docs/plans/arbitrages.md`.
