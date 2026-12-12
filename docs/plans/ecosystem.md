@@ -106,8 +106,12 @@ par `ssh srv-1 bash -s < script`).
 
 Valables pour la suite du travail sur l'écosystème :
 
-- Claude fusionne ses propres PR dans reader-hub, reader-kobo et reader-xteink après relecture
-  approuvée, et pousse de force sur ses propres branches (`--force-with-lease`).
+- La session principale (jamais un sous-agent) fusionne les PR qu'elle a ouvertes dans reader-hub,
+  reader-kobo et reader-xteink, sans demander, après relecture indépendante passée sur la tête et,
+  sauf PR de doc ou de plans seule : reader-hub, CI verte et essai réel (stack locale ou prod) ;
+  reader-kobo, essai sur la liseuse ; reader-xteink, CI verte et, pour le firmware ou l'outillage de
+  l'appareil, essai de Gabriel sur la X4 Pro. Claude pousse de force sur ses propres branches
+  (`--force-with-lease`).
 - Déployer reader-hub et BookOrbit sur srv-1. nixos-config : toujours une PR, build local de srv-1,
   puis `gh pr merge N --repo Crocmagnon/nixos-config --squash --admin` sans attendre la GitHub Action
   (squash seulement), puis `mise run srv-1`. Fusionner avant 04:00 : l'auto-upgrade nocturne
@@ -120,9 +124,6 @@ Valables pour la suite du travail sur l'écosystème :
 - Sauvegarde restic manuelle autorisée même si elle arrête Paperless. **Interdit** de toucher à
   Paperless (service, données, config).
 - Specs : 1 à 3 tours de relecture indépendante.
-- reader-xteink, tant que la X4 Pro n'est pas arrivée : une PR firmware se fusionne après revue
-  indépendante et essais automatiques concluants au simulateur ou à l'émulateur (3/12). reader-kobo :
-  essai sur la vraie liseuse avant fusion.
 - reader-xteink : les fusions d'upstream passent sur `main` en avance rapide (procédure dans
   `AGENTS.md`), puisque le dépôt n'autorise que le squash.
 - reader-kobo : une fusion de thataboy/plato se fait en merge commit, jamais en squash, sinon la
