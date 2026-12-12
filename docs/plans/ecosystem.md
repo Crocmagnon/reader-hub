@@ -219,9 +219,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    - Wi-Fi et synchro comme sur reader-kobo : **fait** au simulateur et à l'émulateur (reader-xteink
      #35 à #40, dernière fusion `61a649e`, 3/12). Reste : essai sur la X4 Pro et décisions à faire
      valider par Gabriel, listés dans la section Handoff de
-     `reader-xteink/docs/superpowers/plans/2026-12-02-sync-wifi.md` (journal SDD, avec les arbitrages :
-     `.superpowers/sdd/2026-12-02-sync-wifi/` du worktree `reader-xteink/.claude/worktrees/xteink-sync`,
-     à garder jusqu'à l'essai et aux décisions de Gabriel). Absent lui aussi de l'image OTA actuelle.
+     `reader-xteink/docs/superpowers/plans/2026-12-02-sync-wifi.md` (le journal SDD et ses arbitrages,
+     hors git, sont partis avec le worktree `xteink-sync`, supprimé le 12/12). Absent lui aussi de
+     l'image OTA actuelle.
 9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
 10. **Suites de reader-kobo** (reader-kobo et reader-xteink ont les issues désactivées) :
     - crash de la Libra Colour du 2/12 : à la prochaine occurrence, lire dans `info.log` les lignes

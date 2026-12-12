@@ -15,6 +15,12 @@ The Go version comes from `go.mod` (mise reads it); do not pin it in `mise.toml`
 Local stack (real Readeck, Miniflux and BookOrbit with PostgreSQL in Docker, and reader-hub, for
 clients' integration tests): `dev/stack/README.md`.
 
+## Merging
+
+The main session merges its PRs without asking, never a subagent it spawned: after a passing independent
+review on the PR's head and green CI (a docs-only PR needs the review only),
+`gh pr merge <n> --repo Crocmagnon/reader-hub --squash --match-head-commit <reviewed sha>`.
+
 ## Layout
 
 - `cmd/reader-hub/`: the entry point. It reads the configuration, builds the adapters and hands
