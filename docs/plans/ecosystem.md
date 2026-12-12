@@ -125,6 +125,8 @@ Valables pour la suite du travail sur l'écosystème :
   essai sur la vraie liseuse avant fusion.
 - reader-xteink : les fusions d'upstream passent sur `main` en avance rapide (procédure dans
   `AGENTS.md`), puisque le dépôt n'autorise que le squash.
+- reader-kobo : une fusion de thataboy/plato se fait en merge commit, jamais en squash, sinon la
+  suivante reconflicte sur tous les commits.
 - Noter chaque décision prise à sa place à la fin de « À lire » dans [`arbitrages.md`](arbitrages.md).
 
 Pratique retenue (demande ponctuelle de Gabriel le 1/12, pas une règle confirmée) : un seul
@@ -149,6 +151,8 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
   `changed_at`.
 - **reader-kobo** : rien à faire côté fork Plato ; lenteurs attribuées au cœur unique, rien à faire
   côté logiciel.
+- **Fork de Plato** : suivre thataboy/plato ; hard fork seulement quand une fusion coûte plus d'un
+  jour ou que la réécriture de la base Plato est programmée (étude reader-kobo #65).
 - **Images des articles Miniflux** absentes sur la Kobo (3/12) : la cause était dans le moteur de
   mise en page de Plato, pas dans reader-hub. La liseuse ignore la mise en page fournie par le livre
   (`ignore-document-css`) : les images que reader-hub met les unes après les autres sont alors
@@ -219,6 +223,13 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
      `.superpowers/sdd/2026-12-02-sync-wifi/` du worktree `reader-xteink/.claude/worktrees/xteink-sync`,
      à garder jusqu'à l'essai et aux décisions de Gabriel). Absent lui aussi de l'image OTA actuelle.
 9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
+10. **Suites de reader-kobo** (reader-kobo et reader-xteink ont les issues désactivées) :
+    - crash de la Libra Colour du 2/12 : à la prochaine occurrence, lire dans `info.log` les lignes
+      `boot:` / `plato-supervisor:` et le dmesg du premier refus de veille ;
+    - dictionnaire de Plato : la première recherche charge l'index entier (8,8 s pour le Wiktionnaire
+      français, 4,8 s pour l'anglais, reader-kobo#71), accepté pour l'instant ; pistes : chargement en
+      tâche de fond à l'ouverture du livre, index pré-trié, index compact ;
+    - Wi-Fi de Plato plus lent que celui de Nickel : mesurer puis comparer.
 
 ## Points parqués
 
