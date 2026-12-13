@@ -22,6 +22,9 @@ passing independent review on the PR's head, green CI and a conclusive real test
 production; a docs-only PR needs the review only),
 `gh pr merge <n> --repo Crocmagnon/reader-hub --squash --match-head-commit <reviewed sha>`.
 
+Gabriel does not read this repository's code: a PR is validated by the independent review and that real
+test. The report says exactly what was verified and what was not.
+
 ## Layout
 
 - `cmd/reader-hub/`: the entry point. It reads the configuration, builds the adapters and hands
