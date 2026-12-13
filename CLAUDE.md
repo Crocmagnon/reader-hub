@@ -18,9 +18,12 @@ clients' integration tests): `dev/stack/README.md`.
 ## Merging
 
 The main session merges the PRs it opened without asking, never a subagent it spawned: after a
-passing independent review on the PR's head, green CI and a conclusive real test (local stack or
+passing independent review on the PR's head (later commits that only change `state.md` keep
+it), green CI and a conclusive real test (local stack or
 production; a docs-only PR needs the review only),
-`gh pr merge <n> --repo Crocmagnon/reader-hub --squash --match-head-commit <reviewed sha>`.
+`gh pr merge <n> --repo Crocmagnon/reader-hub --squash --match-head-commit <head sha>`,
+where `<head sha>` is the reviewed SHA or, when commits came after it, the current head once
+`git diff --no-renames --name-only <reviewed sha> <head sha>` lists only `state.md`.
 
 Gabriel does not read this repository's code: a PR is validated by the independent review and that real
 test. The report says exactly what was verified and what was not.
