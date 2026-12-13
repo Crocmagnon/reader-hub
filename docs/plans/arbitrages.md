@@ -49,6 +49,6 @@ rappelées au passage). Les défauts encore ouverts sont suivis dans [`ecosystem
   (heap réel, Wi-Fi, tactile) n'apparaît qu'à l'arrivée de la X4 Pro, avec plusieurs PR à reprendre.
   reader-kobo garde l'essai sur la vraie liseuse avant fusion. **Caduque depuis le 9/12** : la X4
   Pro est arrivée et les PR de firmware attendent de nouveau l'essai de Gabriel sur l'appareil
-  (`reader-xteink/docs/reader-xteink/AGENTS.md`). Les PR #35 à #40, fusionnées sous cette règle,
-  ont été essayées sur la X4 Pro les 9 et 11/12, sauf la synchro de veille (suite 1 de
-  `ecosystem.md`).
+  (`reader-xteink/docs/reader-xteink/AGENTS.md`). Le code des PR #37 à #40, fusionnées sous cette règle,
+  tourne sur la X4 Pro et a été en partie essayé les 9 et 11/12 ; ce qui ne l'a pas été est listé à
+  la suite 1 de `ecosystem.md`.

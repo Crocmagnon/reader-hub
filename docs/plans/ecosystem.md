@@ -26,9 +26,9 @@ par `ssh srv-1 bash -s < script`).
   reader-hub est épinglé par le `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite
   v8 (sauvegarde d'avant la migration : `reader-hub.db.excluded-series`). Toujours la version
   épinglée au 13/12. Fusionné depuis mais pas déployé : go-oidc v3.22.0 (#103) et des mises à jour
-  d'outils, rien d'autre que de la doc.
-  - srv-1 est en NixOS 26.11 depuis le 12/12 (nixos-config #95). Les derniers `TODO(26.11)` sont
-    retirés (#100), dont l'entrée flake `nixpkgs-bookorbit`.
+  d'outils ; le reste n'est que de la doc.
+  - srv-1 est en NixOS 26.11 depuis le 11/12 (nixos-config #95, qui retire aussi l'entrée flake
+    `nixpkgs-bookorbit`). Les derniers `TODO(26.11)` sont retirés le 12/12 (#100).
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
     certificat **RSA** (`key_type rsa2048`, nixos-config #81) : la X4 Pro ne fait pas d'ECDSA SHA-384
     à un coût acceptable (mesures dans `reader-xteink/docs/reader-xteink/benchmarks.md`). Chaîne
@@ -61,9 +61,8 @@ par `ssh srv-1 bash -s < script`).
 - **BookOrbit 3.9.0** : `https://bookorbit.srv-1.augendre.info` (tailnet, OIDC Authelia validé par
   Gabriel ; réglages OIDC en base, pas dans nix : création automatique de compte désactivée, liaison
   au compte local `gaugendre` activée ; `DISABLE_LOCAL_AUTH` casserait le setup). Vient de nixpkgs
-  26.11 depuis le retrait de l'entrée `nixpkgs-bookorbit` (nixos-config #100, version non
-  revérifiée), PostgreSQL 17
-  local avec pgvector (la base OVH n'a pas pgvector), dump PostgreSQL avant restic. Bibliothèque
+  26.11 depuis le retrait de l'entrée `nixpkgs-bookorbit` (nixos-config #95 ; 26.11 a la 3.9.0,
+  version déployée non revérifiée), PostgreSQL 17 local avec pgvector (la base OVH n'a pas pgvector), dump PostgreSQL avant restic. Bibliothèque
   « Livres » (81 livres importés de calibre-web, statuts compris ; titres Arsène Lupin nettoyés).
   « Go Web Programming » n'existe qu'en PDF (jamais sur les liseuses) ; « The Clean Coder » a une
   spine illisible (pourcentages selon la règle des articles).
@@ -71,17 +70,19 @@ par `ssh srv-1 bash -s < script`).
 
 ### Liseuses
 
-- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo `2026.12.4`, installé
-  par l'OTA le 11/12, avec les dictionnaires français et anglais (reader-kobo #71). Gabriel a fait une
-  recherche en français puis en anglais, et l'`info.log` le confirme. `.adds/reader-kobo` (version précédente dans
-  `.adds/reader-kobo.prev`), lanceur `.adds/reader-kobo-launch.sh`, NickelMenu `.adds/nm/reader-hub`
+- **Kobo Libra H₂O** (`libra-h2o`, device `ca4dcb034fd643c3`) : reader-kobo `2026.12.4`, copié
+  par USB le 11/12 (zip de la release par-dessus `.adds/reader-kobo`, sans passer par l'OTA), avec
+  les dictionnaires français et anglais (reader-kobo #71). Gabriel a fait une recherche en français
+  puis en anglais, et l'`info.log` le confirme. `.adds/reader-kobo` (`.adds/reader-kobo.prev` n'a pas
+  été renouvelé par cette copie : il ne contient pas la 2026.12.3), lanceur
+  `.adds/reader-kobo-launch.sh`, NickelMenu `.adds/nm/reader-hub`
   (KOReader et ses lignes NickelMenu à côté), `Settings.toml` avec `[reader-hub]`, `libraries = []`,
   `selected-library = 0`. La bibliothèque « Reader hub » n'est jamais écrite dans `Settings.toml` :
   retirer `[reader-hub]` rend le Plato de thataboy (retour arrière côté liseuse).
 - **Xteink X4 Pro** (tactile) : reçue le 9/12 et installée le jour même. Liseuse « x4pro » en prod
   (device `ea520bb920e18d1a`).
-  - Firmware : le build de reader-xteink #52 (fusion d'upstream, `2.1.0-dev-upstream-sync-2026-12-11-b1840b56`),
-    flashé par USB le 11/12. Il a le même code que la release `xteink-2026.12.2` : seule la doc a
+  - Firmware : le build de reader-xteink #52 (fusion d'upstream,
+    `2.1.0-dev-upstream-sync-2026-12-11-b1840b56`), flashé par USB le 11/12. Il a le même code que la release `xteink-2026.12.2` : seule la doc a
     changé après lui (`f831a3ea`). L'OTA n'a encore jamais tourné sur l'appareil.
   - `/.reader-hub/config.json` : URL publique et jeton `~/.config/reader-hub/x4pro.token`. Police
     Libron installée sur la carte SD.
@@ -89,17 +90,18 @@ par `ssh srv-1 bash -s < script`).
     `Archives/2026-12-09 - X4 Pro sauvegarde flash.bin`. `mise run flash` refuse de partir sans elle
     dans `dev/out/device/` (procédure dans `reader-xteink/docs/reader-xteink/AGENTS.md`). On flashe
     toujours sans le stub d'esptool, qui cale après 8 Ko sur cet appareil (reader-xteink #45).
-    N'écrire jamais `firmware.factory.bin` en 0x0 : ça effacerait la NVS et le secret de l'appareil.
+    Ne jamais écrire `firmware.factory.bin` en 0x0 : ça effacerait la NVS et le secret de l'appareil.
   - Positions de lecture : la fusion d'upstream renomme les dossiers de cache des livres (upstream
     #4766, sans migration). Les 5 livres en cache ont été migrés à la main le 11/12 par un script
-    ponctuel, gardé hors du dépôt. Sauvegarde : `reader-xteink/dev/out/sd-backup/crosspoint-20261211-161638`.
+    ponctuel, hors git : `reader-xteink/dev/out/sd-backup/migrate_epub_cache.py`, à côté de la
+    sauvegarde `reader-xteink/dev/out/sd-backup/crosspoint-20261211-161638`.
     La lecture faite entre le flash et la migration est perdue (« git sync murder » revenu au
     chapitre 16).
 - **Kobo Libra Colour** : reçue par Gabriel ; phase 1 de reader-kobo validée sur l'appareil le 2/12
   (voir les suites).
-  - reader-kobo `2026.12.4` (OTA du 11/12, dictionnaires français et anglais vérifiés par
-    Gabriel) ; version précédente dans
-    `.adds/reader-kobo.prev`, lanceur `.adds/reader-kobo-launch.sh`.
+  - reader-kobo `2026.12.4` (copié par USB le 11/12, comme sur la H₂O ; dictionnaires français
+    et anglais vérifiés par Gabriel). `.adds/reader-kobo.prev` n'a pas été renouvelé par cette
+    copie. Lanceur `.adds/reader-kobo-launch.sh`.
   - Gabriel y a validé les écrans de veille, de partage USB et d'extinction (#52) et les images
     Miniflux (#53).
   - `Settings.toml` a `ignore-document-css = true` : la liseuse ignore la mise en page fournie par
@@ -107,8 +109,9 @@ par `ssh srv-1 bash -s < script`).
 
 ### Poste de Gabriel
 
-- Stack locale `dev/stack` : relancée le 11/12 pour les e2e de reader-xteink, aucun conteneur ne
-  tourne le 13/12. Le clone principal de reader-hub est à jour de `main` au 13/12.
+- Stack locale `dev/stack` : relancée le 11/12 pour les e2e de reader-xteink. Ses processus sont
+  morts depuis le 12/12 au soir, mais `down.sh` n'a pas tourné : `dev/stack/run/` est resté, et
+  `up.sh` refusera de démarrer tant que `down.sh` ne l'aura pas supprimé. Le clone principal de reader-hub est à jour de `main` au 13/12.
 - Jetons, hors dépôts (dossiers 0700, fichiers 0600) :
   - `~/.config/reader-hub/x4pro.token` : jeton de prod de la X4 Pro, déjà dans
     `/.reader-hub/config.json` de sa carte SD ;
@@ -189,7 +192,7 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
   OTA sans câble, déclenché à la main depuis Réglages, reader-hub sert de pont vers GitHub, versions
   calendaires `2026.12.N`, SHA-256 + TLS sans signature (cosign abandonné : ~68 modules, +18 Mo ;
   peut revenir). Certificat RSA côté serveur.
-- **X4 Pro, après les premiers essais** (cartes de Gabriel du 9/12, livrées le 11/12) :
+- **X4 Pro, après les premiers essais** (demandes de Gabriel du 9 et du 11/12, livrées le 11/12) :
   - la touche Home peut mener à reader-hub (action réglable en tap, double tap ou appui long ; sur
     l'écran reader-hub, elle ramène à l'Accueil ; reader-xteink #42) ;
   - au réveil d'une veille prise sur l'écran reader-hub, la liseuse revient sur la même vue, sans
@@ -216,7 +219,8 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
        - livre ouvert tout de suite pendant une synchro ;
        - hors réseau : abandon au bout de 13 s, « Hors ligne - 0 en attente », puis « En pause »,
          levé quand la connexion revient ;
-       - heure « Synchronisé à » correcte ;
+       - heure « Synchronisé à » : d'abord en avance d'environ 30 min après le premier démarrage
+         (« 16h29 » à 15 h 52), correcte ensuite, cause inconnue (voir les points parqués) ;
        - position venue de la Kobo appliquée après une resynchro ;
        - police Libron.
      - 11/12 : reader-xteink #42, #43, #45, #46, #51, puis la fusion d'upstream (#52) :
@@ -232,8 +236,13 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
      - mise en veille automatique pendant une longue synchro ;
      - retour arrière OTA avec une image cassée, et une première OTA réelle vers une release ;
      - heap pendant une synchro TLS sur une grosse bibliothèque ;
-     - décisions du Handoff de `reader-xteink/docs/superpowers/plans/2026-12-02-sync-wifi.md`, pas
-       encore validées par Gabriel.
+     - points « Not verified » et décisions du Handoff de
+       `reader-xteink/docs/superpowers/plans/2026-12-02-sync-wifi.md`, pas encore essayés ni
+       validés. Entre autres : la pause gardée à travers une vraie veille profonde, la clé USB qui
+       attend la fin de la synchro, l'indicateur Wi-Fi en paysage sur les écrans ouverts depuis le
+       lecteur, l'arrêt du worker face au watchdog, l'assert du pilote Wi-Fi vu environ 1 fois sur
+       10 à l'émulateur ;
+     - position serveur non mappable laissée en attente (#32), jamais provoquée sur l'appareil.
      Gabriel ouvrira un bug s'il voit un problème à l'usage.
 2. **Kobo Libra Colour** : reader-kobo y tourne, menée par une autre session. reader-kobo #38 à #43
    fusionnées le 2/12 (dont l'étude de faisabilité #38 et la garde de veille des Kobo MediaTek, pas
@@ -265,7 +274,8 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    garde l'ancien contenu environ un mois.
 8. **Harmonisation de la synchro du client X4 sur reader-kobo** : **close**. reader-xteink #32 et
    #35 à #40 sont dans la release `xteink-2026.12.2` (11/12), qui contient aussi #42 à #51 et la
-   fusion d'upstream du 11/12. Elle est essayée sur la X4 Pro, à part ce que liste la suite 1 (le
+   fusion d'upstream du 11/12. Son code tourne sur la X4 Pro ; ce qui n'y a pas encore été essayé est
+   listé à la suite 1 (le
    journal SDD, hors git, est parti avec le worktree `xteink-sync`, supprimé le 12/12).
 9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
 10. **Suites de reader-kobo** (reader-kobo et reader-xteink ont les issues désactivées) :
@@ -315,10 +325,12 @@ Défauts connus, aucun bloquant.
   fragiles dans les fichiers upstream ; petites duplications.
 - eink-qemu 0.9.3 corrompt son heap après une coupure du Wi-Fi (bug de l'émulateur) : les synchros
   restent en dernier dans les scénarios.
+- Heure « Synchronisé à » en avance d'environ 30 min après le premier démarrage (9/12), revenue
+  juste ensuite, cause inconnue : à surveiller après un prochain premier démarrage.
 - Liste reader-hub (#51) : un livre jamais ouvert sur la X4 reste « En cours » sans %. Pour un
   chapitre illisible, la liste montrerait le % de l'autre appareil alors que le livre s'ouvre à la
   position locale (accepté en relecture).
-- « Marquer non lu » pendant une synchro déjà envoyée : corrigé (#46, `e965e7eb`), couvert par deux
+- « Marquer non lu » pendant une synchro déjà envoyée : corrigé (#46, squash `c6ca5b24`), couvert par deux
   tests hôte, pas rejoué sur l'appareil.
 - Cache des livres renommé par upstream (#4766) sans migration dans le fork : la X4 Pro est migrée,
   une autre liseuse sous ce firmware perdrait ses positions locales.
