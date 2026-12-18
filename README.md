@@ -48,7 +48,7 @@ reader-hub polls them and writes reading state back.
 | [Miniflux](https://miniflux.app) | RSS entries, rendered as EPUB with their images | read or unread |
 | [BookOrbit](https://github.com/bookorbit/bookorbit) | EPUB books with their metadata, tags and series | status and progress |
 
-Two more outside services serve specific features: GitHub releases (firmware for the clients) and
+Two more integrations serve specific features: GitHub releases (firmware for the clients) and
 [libgourou](https://forge.soutade.fr/soutade/libgourou) (turns an Adobe `.acsm` into a book
 uploaded to BookOrbit).
 
