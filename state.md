@@ -1,18 +1,12 @@
 # README étoffé (prose, connecteurs, écosystème, captures)
 
-- [x] Captures de l'UI web depuis la stack locale (`docs/screenshots/`), 18/12
-- [x] README réécrit, 18/12
-- [x] Relecture indépendante : 3 défauts de formulation corrigés (1518bfb, 36686c8), 18/12
-- [ ] Re-relecture sur 36686c8, PR, fusion (PR de doc : relecture seule)
+Terminé : PR #119 (https://github.com/Crocmagnon/reader-hub/pull/119), relecture indépendante passée
+sur 36686c8, fusionnée le 18/12. Captures dans `docs/screenshots/`, prises sur la stack locale
+(Chromium headless, `--window-size`), à refaire de la même façon si l'UI change.
 
-**Next step** : attendre la re-relecture de 36686c8, puis push, PR et fusion.
-
-Branche `docs/readme-prose`, worktree `../reader-hub-readme` (à retirer après fusion).
-
-## En cours
-
-- Relecteur Opus (re-relecture de 92dfa0d..36686c8) : si OK, push, PR, fusion `--match-head-commit` ; sinon corriger et renvoyer. Relancer par SendMessage au relecteur, ou un nouveau relecteur Opus briefé avec le skill `relecture`.
+**Next step** : aucun ; retirer le worktree `../reader-hub-readme`.
 
 ## Pour l'utilisateur, non lu
 
-- Le README est étoffé (lien de la PR à venir).
+- Le clone principal garde un `dev/stack/run/` d'une ancienne session : `up.sh` y refusera de
+  démarrer tant que `down.sh` ne l'a pas supprimé.
