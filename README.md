@@ -21,16 +21,17 @@ them. Finishing a book and finishing an article do the same thing, whatever the 
 
 - **Collections**: named views that merge one or more sources, filtered by status, tags, authors
   or series, sorted, optionally capped. A device holds exactly what its collections contain.
-  Collections can be grouped (a group is a folder on the device) or generated, one per tag, author
-  or series.
+  Collections can be grouped (a group is one entry on the device, holding its collections), and a
+  group can generate one collection per tag, author or series.
 - **Reading state** per document, uniform across sources: unread, reading or read, and a position.
   Synced between devices and replicated to the source.
-- **Web UI** (in French, OIDC login, works without JavaScript): devices, sources, collections and
-  groups with a live preview, display order, Adobe book import.
+- **Web UI** (in French, OIDC login, works without JavaScript): devices, state of the sources and
+  polling on demand, collections and groups (with a live preview when JavaScript is on), display
+  order, Adobe book import.
 - **Firmware updates**: the clients update over the air, reader-hub relaying their GitHub
   releases.
 
-![Collections, grouped as the e-readers show them](docs/screenshots/collections.png)
+![Collections and their groups](docs/screenshots/collections.png)
 
 ![Editing a collection: filters on the left, live preview on the right](docs/screenshots/collection-form.png)
 
@@ -47,7 +48,7 @@ reader-hub polls them and writes reading state back.
 | [Miniflux](https://miniflux.app) | RSS entries, rendered as EPUB with their images | read or unread |
 | [BookOrbit](https://github.com/bookorbit/bookorbit) | EPUB books with their metadata, tags and series | status and progress |
 
-Two more adapters serve specific features: GitHub releases (firmware for the clients) and
+Two more outside services serve specific features: GitHub releases (firmware for the clients) and
 [libgourou](https://forge.soutade.fr/soutade/libgourou) (turns an Adobe `.acsm` into a book
 uploaded to BookOrbit).
 
