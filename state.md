@@ -1,25 +1,17 @@
 # EPUB Readeck généré par reader-hub, images allégées (reader-xteink issue 60)
 
 Origine : [reader-xteink#60](https://github.com/Crocmagnon/reader-xteink/issues/60), « image display is sometimes
-slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR brouillon
-[#123](https://github.com/Crocmagnon/reader-hub/pull/123). Spec `docs/plans/2026-12-19-readeck-epub-design.md`
-(artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R), plan `docs/plans/2026-12-19-readeck-epub-plan.md`
-(ses cases ; artefact https://claude.ai/artifact/V73xDU3zt5NMryk7WYQREX).
+slow ». PR [#123](https://github.com/Crocmagnon/reader-hub/pull/123). Spec `docs/plans/2026-12-19-readeck-epub-design.md`
+, plan `docs/plans/2026-12-19-readeck-epub-plan.md`
+(ses cases).
 
 ## Next step
 
-Déployé : reader-hub d718cf3 tourne sur srv-1 depuis le 19/12 à 21 h (nixos-config #109). PR doc #125 mergée
-(« Ce qui tourne » à jour). Reste : l'essai de Gabriel (issue reader-hub #124, `à tester`), puis clore #124 et
-reader-xteink#60. Nettoyage : worktree `../reader-hub-readeck-epub` (sans `docs/`/`state.md` non poussés) ; artefacts
-spec et plan sur son oui.
+En prod : reader-hub d718cf3 sur srv-1 depuis le 19/12 à 20 h 59 (nixos-config #109), vérifié à nouveau le soir même
+(service actif, aucun avertissement). Doc « Ce qui tourne » à jour (#125). Seule chose restante : l'essai de Gabriel
+(issue reader-hub #124, `à tester`, X4 Pro et Kobo, sur un article Readeck ajouté après le déploiement), puis clore
+#124 et reader-xteink#60. Ménage fait (worktrees, artefacts, espace des sous-agents).
 
-Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
-Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
-`reviewer-instructions.md` (gabarit du relecteur de tâche) et `constraints.md` (contraintes globales) réutilisés à
-chaque relecture. Brief d'une tâche : `bash <skill>/scripts/task-brief <plan> N` ; paquet :
-`bash <skill>/scripts/review-package <plan> BASE HEAD` (skill dans
-`~/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/skills/subagent-driven-development`). Les
-implémenteurs ne stagent que leurs fichiers ; je commite `state.md` et le plan moi-même avant chaque envoi.
 
 Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
@@ -71,7 +63,7 @@ Rulings :
 
 ## Diagnostic (fait, 2026-12-19)
 
-- EPUB de l'issue : `dev/stack/.cache/issue60.epub` (ignoré par git). Image lente 1500×1560 RGBA, 3,1 Mo, opaque,
+- EPUB de l'issue (supprimé avec le worktree). Image lente 1500×1560 RGBA, 3,1 Mo, opaque,
   photographique ; JPEG q90 485 Ko. La X4 Pro décode un PNG en entier (~9,4 Mo RGBA), un JPEG directement à 1/2,
   1/4, 1/8 ; elle choisit le décodeur par l'extension (`.jpg`).
 - `FileTag` Readeck vide : seuls les nouveaux articles sont concernés. Positions vers Readeck en pourcentage seul.
@@ -92,7 +84,4 @@ Rulings :
 
 ## Pour l'utilisateur, non lu
 
-- PR #123 mergée (d718cf3) et déployée sur srv-1 (nixos-config #109). Issue d'essai : reader-hub #124 (X4 Pro,
-  Kobo) ; reader-xteink#60 à clore après. Reportés au « Plus tard » : surlignages, notes et image principale des
-  signets que l'export Readeck montrait ; mémoire du réencodage d'un PNG 16 bits.
-- Artefacts spec et plan (MmWK45u6ddThTaFGT3rf9R, V73xDU3zt5NMryk7WYQREX) : lecture terminée, à supprimer sur ton oui.
+- Rien.
