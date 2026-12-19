@@ -314,7 +314,7 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request, user readi
 		page
 		sourcesData
 		Devices []hub.DeviceInfo
-	}{page{User: user, Title: s.locale(r).t("nav.config"), Config: true}, sources, devs})
+	}{page{User: user, Title: s.locale(r).t("config.title"), Config: true}, sources, devs})
 }
 
 func join(s []string) string { return strings.Join(s, ", ") }

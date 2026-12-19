@@ -64,3 +64,25 @@ func TestLang_NotFound(t *testing.T) {
 		t.Errorf("%d %q; want 404 Not found", r.StatusCode, r.body)
 	}
 }
+
+func TestLang_UnusableAcceptLanguage(t *testing.T) {
+	h := langHarness(t, "")
+	for _, header := range []string{"*", ";;;"} {
+		r := h.send(newGet(t, h.ui.URL+"/web/config", header))
+		wantStatus(t, r, http.StatusOK)
+		wantBody(t, r, `<html lang="en">`)
+		if logs := h.logs.String(); strings.Contains(logs, "level=ERROR") || strings.Contains(logs, "level=WARN") {
+			t.Errorf("Accept-Language %q logged:\n%s", header, logs)
+		}
+	}
+}
+
+func newGet(t *testing.T, target, acceptLanguage string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept-Language", acceptLanguage)
+	return req
+}

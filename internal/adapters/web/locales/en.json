@@ -1,4 +1,5 @@
 {
+  "config.title": "Configuration",
   "error.internal.title": "Internal error",
   "error.not_found.text": "This page does not exist.",
   "error.not_found.title": "Not found",
