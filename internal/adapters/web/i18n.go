@@ -22,6 +22,7 @@ const fallbackLocale = "en"
 type locale struct {
 	tag  language.Tag
 	msgs map[string]string
+	file string
 }
 
 // t returns the text for key, filled with args when given. A missing key
@@ -70,7 +71,10 @@ func loadLocales(fsys fs.FS) (*locales, error) {
 		if err := json.Unmarshal(data, &msgs); err != nil {
 			return nil, fmt.Errorf("locale file %s: %w", file, err)
 		}
-		list = append(list, &locale{tag: tag, msgs: msgs})
+		if i := slices.IndexFunc(list, func(l *locale) bool { return l.tag == tag }); i >= 0 {
+			return nil, fmt.Errorf("locale files %s and %s are the same language %s", list[i].file, file, tag)
+		}
+		list = append(list, &locale{tag: tag, msgs: msgs, file: file})
 	}
 
 	i := slices.IndexFunc(list, func(l *locale) bool { return l.lang() == fallbackLocale })
@@ -80,7 +84,7 @@ func loadLocales(fsys fs.FS) (*locales, error) {
 	list[0], list[i] = list[i], list[0]
 	for _, l := range list[1:] {
 		if err := sameKeys(list[0].msgs, l.msgs); err != nil {
-			return nil, fmt.Errorf("locale file %s: %w", l.lang()+".json", err)
+			return nil, fmt.Errorf("locale file %s: %w", l.file, err)
 		}
 	}
 

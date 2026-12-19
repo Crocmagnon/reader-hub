@@ -31,11 +31,20 @@ func TestLoadLocales_Errors(t *testing.T) {
 		{"key mismatch", fstest.MapFS{
 			"en.json": {Data: []byte(`{"a":"A","b":"B"}`)},
 			"fr.json": {Data: []byte(`{"a":"A"}`)},
-		}, "fr.json"},
+		}, `fr.json: missing key "b"`},
+		{"mismatch names the real file", fstest.MapFS{
+			"en.json":    {Data: []byte(`{"a":"A","b":"B"}`)},
+			"fr-fr.json": {Data: []byte(`{"a":"A"}`)},
+		}, `fr-fr.json: missing key "b"`},
+		{"same language twice", fstest.MapFS{
+			"en.json": {Data: []byte(`{"a":"A"}`)},
+			"fr.json": {Data: []byte(`{"a":"A"}`)},
+			"FR.json": {Data: []byte(`{"a":"A"}`)},
+		}, "FR.json and fr.json"},
 		{"extra key", fstest.MapFS{
 			"en.json": {Data: []byte(`{"a":"A"}`)},
 			"fr.json": {Data: []byte(`{"a":"A","z":"Z"}`)},
-		}, "z"},
+		}, `unexpected key "z"`},
 		{"no english", fstest.MapFS{
 			"fr.json": {Data: []byte(`{"a":"A"}`)},
 		}, "en.json"},
@@ -54,13 +63,6 @@ func TestLoadLocales_Errors(t *testing.T) {
 				t.Fatalf("err = %v, want it to mention %q", err, tt.want)
 			}
 		})
-	}
-	_, err := loadLocales(fstest.MapFS{
-		"en.json": {Data: []byte(`{"a":"A","b":"B"}`)},
-		"fr.json": {Data: []byte(`{"a":"A"}`)},
-	})
-	if err == nil || !strings.Contains(err.Error(), "b") {
-		t.Errorf("mismatch error %v should name key b", err)
 	}
 }
 

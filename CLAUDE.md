@@ -41,8 +41,8 @@ test. The report says exactly what was verified and what was not.
   types.
 - Domain types are strongly typed so that invalid states do not compile where possible: named
   types for identifiers, structs with unexported fields that only a validating constructor builds.
-- SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency, with one
-  exception: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2` for the web UI's OIDC login
+- SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency, with two
+  exceptions: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2` for the web UI's OIDC login
   (with go-oidc's `go-jose`), because login security belongs to mature, reviewed code rather than a
   reimplementation; and `golang.org/x/text` for the web UI's language matching (see
   `docs/decisions/2026-12-19-i18n-x-text.md`).
