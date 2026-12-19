@@ -83,11 +83,11 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 		}
 		data, mediaType, err := fetch(ctx, src)
 		if err != nil {
-			slog.Warn("articlebook: image dropped", "article", a.ID, "url", a.URL, "err", err)
+			slog.Warn("articlebook: image dropped", "article", a.ID, "url", a.URL, "src", shorten(src), "err", err)
 			return "", false
 		}
 		if jpg, mt, size := reencode(data, mediaType); mt != mediaType {
-			slog.Info("articlebook: image reencoded", "article", a.ID, "url", a.URL, "from", len(data), "to", len(jpg), "width", size.X, "height", size.Y)
+			slog.Info("articlebook: image reencoded", "article", a.ID, "url", a.URL, "src", shorten(src), "from", len(data), "to", len(jpg), "width", size.X, "height", size.Y)
 			data, mediaType = jpg, mt
 		}
 		ext, isImage := ImageExt[mediaType]
@@ -169,4 +169,12 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// shorten keeps a data: URI from flooding the logs.
+func shorten(src string) string {
+	if len(src) > 64 {
+		return src[:64] + "…"
+	}
+	return src
 }
