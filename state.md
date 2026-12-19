@@ -25,6 +25,7 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 - Confirmé après le constat sur le post-traitement : on garde la génération. Le rendu EPUB sort de `miniflux` dans
   un package commun `internal/lib/articlebook`, étoffé (description, auteurs, temps de lecture en anglais),
   branché sur Miniflux et Readeck avec une entrée commune.
+- Plan approuvé, exécution subagent-driven (Gabriel, 2026-12-19).
 - Spec approuvée par Gabriel le 2026-12-19 (artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R).
 - Limites d'images par source (option a) : Miniflux garde les siennes, Readeck sans plafond ni budget.
 
@@ -52,9 +53,26 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 
 ## Next step
 
-Plan `docs/plans/2026-12-19-readeck-epub-plan.md` (ses cases) en relecture par Gabriel
-(artefact https://claude.ai/artifact/V73xDU3zt5NMryk7WYQREX), avec le choix
-du mode d'exécution (recommandé : subagent-driven, implémenteurs Sonnet), puis exécution.
+Exécution subagent-driven du plan (cases dans le plan). PR brouillon
+[#123](https://github.com/Crocmagnon/reader-hub/pull/123). Tâche 1 (déplacement vers `internal/lib/articlebook`) en
+cours, BASE e2ed2c0. Briefs et rapports : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git).
+
+Rulings :
+- Une seule PR pour tout le plan (les tâches ne sont pas des phases livrables séparément) — coût si faux : PR plus
+  grosse à relire.
+- Tâche 3, `TestBuild_CapAppliesAfterReencode` : du bruit pur ne se compresse pas en JPEG sous 2 Mo ; l'implémenteur
+  utilise une image photographique synthétique (dégradés + bruit faible) et le test vérifie ses préconditions
+  (PNG > 2 Mo, JPEG ≤ 2 Mo).
+
+Pré-vol : T1→T2 (`{{.Author}}` remplacé par la liste, rendu Miniflux change en « By Jane Doe », voulu par la spec) ;
+T1→T3 (plafond par image dans `Build`, fetcher Miniflux à 2 Mo jusqu'à T3) ; T3→T4 (`ImageExt` + svg, le fetcher
+Miniflux ne détecte jamais de svg) ; rien d'autre.
+
+## En cours
+
+- Implémenteur tâche 1 (Sonnet, en fond). À son retour : `review-package` BASE..HEAD, relecteur de tâche (Opus),
+  boucle de correction, puis tâche 2. S'il a disparu sans rapport (`ListAgents`), relancer avec le brief
+  `task-1-brief.md` depuis l'état de `git log`.
 
 ## Plus tard
 
@@ -70,8 +88,6 @@ du mode d'exécution (recommandé : subagent-driven, implémenteurs Sonnet), pui
 
 ## Pour l'utilisateur, non lu
 
-- Plan à relire : https://claude.ai/artifact/V73xDU3zt5NMryk7WYQREX ; question : mode d'exécution (subagent-driven
-  recommandé, ou en ligne dans la session).
 
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit

@@ -36,6 +36,8 @@ test. The report says exactly what was verified and what was not.
   declares the ports it needs (interfaces) and receives the adapters.
 - `internal/adapters/`: everything that talks to the outside world (API clients, databases,
   files, CLIs). Adapters never import each other.
+- `internal/lib/`: reusable code that is neither domain nor adapter (e.g. `articlebook`, the
+  article EPUB builder). It imports no adapter and not the domain; adapters and the domain may import it.
 - Functions the domain calls (its ports, implemented by adapters) only take and return domain
   types or plain values. Constructors and setup called only by `cmd/` may take adapter-specific
   types.
