@@ -2,20 +2,37 @@
 
 Plan : `docs/plans/2026-12-19-i18n-plan.md` (ses cases) · spec : `docs/plans/2026-12-19-i18n-design.md`
 · ADR : `docs/decisions/2026-12-19-i18n-x-text.md`.
-Branche `feat/i18n`, worktree `../reader-hub-i18n`.
+Branche `feat/i18n`, worktree `../reader-hub-i18n`. PR : ouverte en brouillon par l'implémenteur de
+la tâche 1. Artefacts : spec https://claude.ai/artifact/1zqhZKqeDjktSBhNuNJ1ZX, plan
+https://claude.ai/artifact/LMjf1GVNgusS5TbM3NJYHy.
+Espace SDD (briefs, rapports, paquets de relecture, ignoré par git) :
+`.superpowers/sdd/2026-12-19-i18n-plan/`.
 
-**Next step** : Gabriel relit la spec et le plan (artefacts), choisit le mode d'exécution
-(je recommande subagent-driven), puis tâche 1 (catalogues et choix de la langue).
+Exécution subagent-driven (choix de Gabriel, 19/12) : implémenteurs Sonnet, relecteurs par tâche,
+relecture finale Opus, une seule PR.
 
-**Decisions** (Gabriel, 19/12) : anglais par défaut ; langue tirée d'`Accept-Language` seulement,
-pas de sélecteur ; `golang.org/x/text/language` + catalogue maison, pas go-i18n ; captures du
-README refaites en anglais et README qui documente la traduction.
+- [ ] Tâche 1 : catalogues et choix de la langue
+- [ ] Tâche 2 : rendu par langue et layout
+- [ ] Tâche 3 : pages collections, groupes, ordre
+- [ ] Tâche 4 : pages configuration, appareils, import
+- [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
+- [ ] Relecture finale de la branche, CI verte, fusion
+
+**Next step** : tâche 1 (implémenteur Sonnet), base dccd2ed + correctif du plan.
+
+**Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
+sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
+pour les variantes régionales (fr-CA, en-GB) ; fuseaux horaires reportés à l'issue #121.
+Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérifié à la tâche 4, pas 3).
 
 **Blocked** : rien.
 
+## En cours
+
+(rien)
+
 ## Pour l'utilisateur, non lu
 
-- Spec à relire : https://claude.ai/artifact/1zqhZKqeDjktSBhNuNJ1ZX ; plan à relire :
-  https://claude.ai/artifact/LMjf1GVNgusS5TbM3NJYHy. Puis choisir le mode d'exécution.
+- Issue #121 ouverte pour les fuseaux horaires.
 - Sujet précédent (README, PR #119) : le worktree `../reader-hub-readme` reste à retirer ; le clone
   principal garde un `dev/stack/run/` d'une ancienne session (`down.sh` avant `up.sh`).
