@@ -15,23 +15,23 @@ const (
 
 // reencode turns a large opaque PNG into a JPEG: e-readers decode it much faster. Anything
 // else, or a JPEG that is not at least twice lighter, comes back unchanged.
-func reencode(data []byte, mediaType string) ([]byte, string) {
+func reencode(data []byte, mediaType string) (out []byte, outType string, size image.Point) {
 	if mediaType != "image/png" || len(data) <= reencodeMinBytes {
-		return data, mediaType
+		return data, mediaType, image.Point{}
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width*cfg.Height > reencodeMaxPixels {
-		return data, mediaType
+		return data, mediaType, image.Point{}
 	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil || !opaque(img) {
-		return data, mediaType
+		return data, mediaType, image.Point{}
 	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: jpegQuality}); err != nil || !smallerEnough(out.Len(), len(data)) {
-		return data, mediaType
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil || !smallerEnough(buf.Len(), len(data)) {
+		return data, mediaType, image.Point{}
 	}
-	return out.Bytes(), "image/jpeg"
+	return buf.Bytes(), "image/jpeg", image.Pt(cfg.Width, cfg.Height)
 }
 
 func smallerEnough(jpegLen, pngLen int) bool { return 2*jpegLen <= pngLen }

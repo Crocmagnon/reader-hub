@@ -2,6 +2,7 @@ package articlebook
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -9,6 +10,7 @@ import (
 	"image/png"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"testing"
 )
 
@@ -46,7 +48,7 @@ func TestReencode_OpaqueLargePNG(t *testing.T) {
 		t.Fatalf("precondition: PNG is %d bytes, want > 256 KiB", len(src))
 	}
 	t.Logf("PNG %d bytes", len(src))
-	got, mt := reencode(src, "image/png")
+	got, mt, _ := reencode(src, "image/png")
 	if mt != "image/jpeg" {
 		t.Fatalf("media type %q, want image/jpeg", mt)
 	}
@@ -64,7 +66,7 @@ func TestReencode_TransparentPNGKept(t *testing.T) {
 	img := photoLike(500, 500, 0xff)
 	img.SetNRGBA(3, 3, color.NRGBA{R: 1, G: 2, B: 3, A: 0x7f})
 	src := encodePNG(t, img)
-	got, mt := reencode(src, "image/png")
+	got, mt, _ := reencode(src, "image/png")
 	if mt != "image/png" || !bytes.Equal(got, src) {
 		t.Errorf("transparent PNG changed: %q, %d bytes", mt, len(got))
 	}
@@ -75,7 +77,7 @@ func TestReencode_SmallPNGKept(t *testing.T) {
 	if len(src) >= 256<<10 {
 		t.Fatalf("precondition: PNG is %d bytes", len(src))
 	}
-	got, mt := reencode(src, "image/png")
+	got, mt, _ := reencode(src, "image/png")
 	if mt != "image/png" || !bytes.Equal(got, src) {
 		t.Errorf("small PNG changed: %q", mt)
 	}
@@ -88,29 +90,39 @@ func TestSmallerEnough(t *testing.T) {
 }
 
 func TestReencode_HugeDimensionsNotDecoded(t *testing.T) {
-	var ihdr bytes.Buffer
-	_ = binary.Write(&ihdr, binary.BigEndian, struct {
-		W, H            uint32
-		Depth, Color    uint8
-		Comp, Filt, Itl uint8
-	}{10000, 5000, 8, 6, 0, 0, 0})
-	src := append(append([]byte{}, pngHeader...), 0, 0, 0, 13)
-	src = append(src, "IHDR"...)
-	src = append(src, ihdr.Bytes()...)
-	src = binary.BigEndian.AppendUint32(src, crc32.ChecksumIEEE(src[len(pngHeader)+4:]))
-	src = append(src, make([]byte, 300<<10)...)
-	if cfg, err := png.DecodeConfig(bytes.NewReader(src)); err != nil || cfg.Width != 10000 {
-		t.Fatalf("precondition: config %+v err %v", cfg, err)
+	chunk := func(kind string, body []byte) []byte {
+		b := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
+		b = append(b, kind...)
+		b = append(b, body...)
+		return binary.BigEndian.AppendUint32(b, crc32.ChecksumIEEE(b[4:]))
 	}
-	got, mt := reencode(src, "image/png")
+	ihdr := binary.BigEndian.AppendUint32(nil, 10000)
+	ihdr = binary.BigEndian.AppendUint32(ihdr, 5000)
+	ihdr = append(ihdr, 8, 0, 0, 0, 0) // 8-bit gray: 50 MB once decoded
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	_, _ = zw.Write([]byte{0, 0, 0})
+	_ = zw.Close()
+	src := append([]byte{}, pngHeader...)
+	src = append(src, chunk("IHDR", ihdr)...)
+	src = append(src, chunk("IDAT", z.Bytes())...)
+	src = append(src, chunk("tEXt", make([]byte, 300<<10))...)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got, mt, _ := reencode(src, "image/png")
+	runtime.ReadMemStats(&after)
 	if mt != "image/png" || !bytes.Equal(got, src) {
 		t.Errorf("huge PNG changed: %q", mt)
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 8<<20 {
+		t.Errorf("reencode allocated %d bytes: the image was decoded", n)
 	}
 }
 
 func TestReencode_CorruptPNGKept(t *testing.T) {
 	src := append(append([]byte{}, pngHeader...), make([]byte, 300<<10)...)
-	got, mt := reencode(src, "image/png")
+	got, mt, _ := reencode(src, "image/png")
 	if mt != "image/png" || !bytes.Equal(got, src) {
 		t.Errorf("corrupt PNG changed: %q", mt)
 	}
@@ -118,7 +130,7 @@ func TestReencode_CorruptPNGKept(t *testing.T) {
 
 func TestReencode_NonPNGUntouched(t *testing.T) {
 	src := make([]byte, 1<<20)
-	got, mt := reencode(src, "image/jpeg")
+	got, mt, _ := reencode(src, "image/jpeg")
 	if mt != "image/jpeg" || !bytes.Equal(got, src) {
 		t.Errorf("JPEG changed: %q", mt)
 	}

@@ -8,8 +8,6 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html/template"
-	"image"
-	_ "image/jpeg"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -88,9 +86,8 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 			slog.Warn("articlebook: image dropped", "article", a.ID, "url", a.URL, "err", err)
 			return "", false
 		}
-		if jpg, mt := reencode(data, mediaType); mt != mediaType {
-			cfg, _, _ := image.DecodeConfig(bytes.NewReader(jpg))
-			slog.Info("articlebook: image reencoded", "article", a.ID, "from", len(data), "to", len(jpg), "width", cfg.Width, "height", cfg.Height)
+		if jpg, mt, size := reencode(data, mediaType); mt != mediaType {
+			slog.Info("articlebook: image reencoded", "article", a.ID, "url", a.URL, "from", len(data), "to", len(jpg), "width", size.X, "height", size.Y)
 			data, mediaType = jpg, mt
 		}
 		ext, isImage := ImageExt[mediaType]
