@@ -29,7 +29,8 @@ func TestFetchImage_BmPathAnyHost(t *testing.T) {
 func TestFetchImage_OtherPathRefused(t *testing.T) {
 	requests := 0
 	c := server(t, func(http.ResponseWriter, *http.Request) { requests++ })
-	for _, u := range []string{"https://cdn.example/x.png", "/api/x.png"} {
+	for _, u := range []string{"https://cdn.example/x.png", "/api/x.png",
+		"https://x/bm/../api/x", "/bm/%2e%2e/api/x", "/bm/..%2fapi/x", "/bm/./x.png"} {
 		if _, _, err := c.fetchImage(t.Context(), u); err == nil {
 			t.Errorf("%s: no error", u)
 		}
@@ -64,5 +65,18 @@ func TestFetchImage_RawCap(t *testing.T) {
 	c := New(srv.URL, "tok", srv.Client())
 	if _, _, err := c.fetchImage(t.Context(), "/bm/a/b.png"); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+func TestFetchImage_RawCapBoundaryAccepted(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte(strings.Repeat("x", 16<<20)))
+	}))
+	t.Cleanup(srv.Close)
+	c := New(srv.URL, "tok", srv.Client())
+	data, _, err := c.fetchImage(t.Context(), "/bm/a/b.png")
+	if err != nil || len(data) != 16<<20 {
+		t.Fatalf("len %d, err %v", len(data), err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/Crocmagnon/reader-hub/internal/lib/articlebook"
@@ -23,14 +24,15 @@ func (c *Client) fetchImage(ctx context.Context, rawURL string) ([]byte, string,
 	if err != nil {
 		return nil, "", err
 	}
-	if !strings.HasPrefix(u.EscapedPath(), "/bm/") {
-		return nil, "", fmt.Errorf("image %s: only /bm/ paths are fetched", u.Redacted())
+	// A path with percent-encoding or dot segments could be resolved outside /bm/ downstream.
+	if !strings.HasPrefix(u.Path, "/bm/") || u.EscapedPath() != u.Path || path.Clean(u.Path) != u.Path {
+		return nil, "", fmt.Errorf("image %s: only clean /bm/ paths are fetched", u.Redacted())
 	}
-	path := u.EscapedPath()
+	target := u.Path
 	if u.RawQuery != "" {
-		path += "?" + u.RawQuery
+		target += "?" + u.RawQuery
 	}
-	resp, err := c.do(ctx, http.MethodGet, path, "image/*", nil)
+	resp, err := c.do(ctx, http.MethodGet, target, "image/*", nil)
 	if err != nil {
 		return nil, "", err
 	}
