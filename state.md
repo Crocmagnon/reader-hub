@@ -8,8 +8,7 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 4 (Readeck construit son EPUB) : attendre l'implémenteur (voir « En cours »), relecture de tâche Opus
-(`task-reviewer-prompt.md`, `reviewer-instructions.md`), puis tâche 5 (essai réel sur la stack locale), relecture
+Tâche 4 (Readeck construit son EPUB) : implémentée (e34f3f3), attendre la relecture Opus (voir « En cours »), puis tâche 5 (essai réel sur la stack locale), relecture
 finale de toute la branche (`references/final-review.md` du skill subagent-driven-development), CI verte, merge
 selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
@@ -25,7 +24,7 @@ Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
 - [x] Tâche 3, réencodage : a0a9c4e..d16f23a, deux corrections, re-relecture propre (2026-12-19).
-- [ ] Tâche 4, Readeck. Vérifier que son fetcher lit au plus 16 Mo bruts (⚠️ de la relecture 3).
+- [ ] Tâche 4, Readeck : e34f3f3 (BASE db5e34b), relecture en cours.
 - [ ] Tâche 5, essai réel.
 
 Mineurs reportés (à montrer à la relecture finale) :
@@ -58,11 +57,12 @@ Rulings :
 
 ## En cours
 
-- Implémenteur de la tâche 4 (Sonnet, agent `a2f1950ca706c1227`, BASE db5e34b, brief `task-4-brief.md`, rapport `task-4-report.md`),
-  à son retour : vérifier rapport (RED/GREEN, commandes), `review-package` BASE..HEAD,
-  relecture Opus avec `task-reviewer-prompt.md` + `reviewer-instructions.md` + `constraints.md`, en lui demandant de
-  vérifier la limite de 16 Mo bruts du fetcher. S'il n'est plus listé sans avoir rendu, relancer un implémenteur
-  neuf avec le même brief.
+- Relecture Opus de la tâche 4 (agent `aeacffca47749d5f0`), db5e34b..e34f3f3, consigne remplie
+  `task-4-review-prompt.md`, paquet `review-db5e34b..e34f3f3.diff` ; risques nommés : limite 16 Mo, chemins `/bm/`
+  seulement vers l'URL configurée, RED de compilation seulement, `webui_e2e_test.go` hors brief. Implémenteur
+  `a2f1950ca706c1227` (commit e34f3f3, rapport `task-4-report.md`) à reprendre pour les corrections. Relecture propre :
+  cocher la tâche 4, lancer la tâche 5 (essai réel, moi-même ou un implémenteur). S'il n'est plus listé sans avoir
+  rendu, relancer avec la même consigne.
 
 ## Diagnostic (fait, 2026-12-19)
 
