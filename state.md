@@ -25,6 +25,7 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 - Confirmé après le constat sur le post-traitement : on garde la génération. Le rendu EPUB sort de `miniflux` dans
   un package commun `internal/lib/articlebook`, étoffé (description, auteurs, temps de lecture en anglais),
   branché sur Miniflux et Readeck avec une entrée commune.
+- Spec approuvée par Gabriel le 2026-12-19 (artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R).
 - Limites d'images par source (option a) : Miniflux garde les siennes, Readeck sans plafond ni budget.
 
 - Corriger côté reader-hub, pas dans le firmware pour l'instant.
@@ -51,8 +52,8 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 
 ## Next step
 
-Approbation de la spec par Gabriel (artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R, rev b23ec1d), puis
-plan `docs/plans/2026-12-19-readeck-epub-plan.md` (`superpowers:writing-plans`).
+Plan `docs/plans/2026-12-19-readeck-epub-plan.md` (ses cases) à faire relire à Gabriel (artefact), avec le choix
+du mode d'exécution (recommandé : subagent-driven, implémenteurs Sonnet), puis exécution.
 
 ## Plus tard
 
@@ -68,9 +69,6 @@ plan `docs/plans/2026-12-19-readeck-epub-plan.md` (`superpowers:writing-plans`).
 
 ## Pour l'utilisateur, non lu
 
-- Spec à lire et approuver : https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R (dans la page : limites par source
-  retenues, images Readeck sur tout chemin `/bm/` quel que soit l'hôte, garde-fous 16 Mo et 40 Mpx, temps de
-  lecture en anglais).
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.

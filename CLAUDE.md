@@ -66,7 +66,9 @@ test. The report says exactly what was verified and what was not.
 `docs/superpowers/specs/2026-12-04-excluded-series-design.md` (excluded series spec) and
 `docs/superpowers/plans/2026-12-04-excluded-series.md` (plan of the excluded series) and
 `docs/plans/2026-12-19-i18n-design.md` (web UI translation spec) and
-`docs/plans/2026-12-19-i18n-plan.md` (plan of the web UI translation).
+`docs/plans/2026-12-19-i18n-plan.md` (plan of the web UI translation) and
+`docs/plans/2026-12-19-readeck-epub-design.md` (Readeck EPUB built by reader-hub spec) and
+`docs/plans/2026-12-19-readeck-epub-plan.md` (its plan).
 
 Vision and cross-repository tracking of the ecosystem (reader-hub, reader-kobo, reader-xteink,
 BookOrbit): `docs/plans/ecosystem.md` is the vision document (open threads, standing decisions) and covers
