@@ -9,7 +9,9 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 ## Next step
 
 Relecture finale de toute la branche (Opus, voir « En cours »), puis correctifs éventuels (un seul implémenteur, une
-re-relecture), CI verte, merge selon `CLAUDE.md`, déploiement (Gabriel), issue `à tester` pour la X4 Pro (étape 5 de
+re-relecture), CI verte, merge selon `CLAUDE.md`, déploiement en prod par moi (procédure : `docs/plans/ecosystem.md`, « Déployer
+reader-hub » : PR nixos-config qui bumpe le `flake.lock`, build local de srv-1, merge `--admin` avant 04:00,
+`mise run srv-1`, vérifier la version qui tourne ; `ListAgents` avant), issue `à tester` pour la X4 Pro (étape 5 de
 la tâche 5).
 
 Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
@@ -48,6 +50,9 @@ Rulings :
   auteurs vides) : faits.
 
 ## Decisions
+
+- Gabriel, 2026-12-19 : « tu mettras en prod aussi une fois mergé ». Donné avant tout `/clear` éventuel : une
+  session reprise redemande en une ligne avant de déployer.
 
 - Gabriel, 2026-12-19 : corriger dans reader-hub, pas dans le firmware ; reader-hub génère l'EPUB Readeck avec le
   générateur de Miniflux (confirmé après mon constat qu'un post-traitement du zip Readeck serait plus court),
