@@ -232,12 +232,12 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
 - Modify (si besoin) : `dev/stack/articles/` — un article avec un PNG opaque lourd, généré par `stack.py` plutôt
   que commité s'il dépasse 1 Mo.
 
-- [ ] **Step 1:** `dev/stack/up.sh`, ajouter à Readeck un article avec un gros PNG opaque (le cas de l'issue :
+- [x] **Step 1:** `dev/stack/up.sh`, ajouter à Readeck un article avec un gros PNG opaque (le cas de l'issue :
   ≥ 1500×1500 photographique) et un SVG, attendre le poll.
-- [ ] **Step 2:** télécharger l'EPUB par l'API appareil (`READER_HUB_URL`, `READER_HUB_TOKEN`) ; vérifier
+- [x] **Step 2:** télécharger l'EPUB par l'API appareil (`READER_HUB_URL`, `READER_HUB_TOKEN`) ; vérifier
   `unzip -l` : une image `.jpg` à la place du PNG, le SVG présent, le chapitre avec titre, description, « By … »,
   temps de lecture ; les journaux de `serve`/`poll` contiennent `articlebook: image reencoded`.
-- [ ] **Step 3:** un article Miniflux de la stack s'ouvre toujours avec son image (`sky.png`).
-- [ ] **Step 4:** `dev/stack/down.sh`. Rapport : ce qui a été vérifié, ce qui ne l'a pas été.
+- [x] **Step 3:** un article Miniflux de la stack s'ouvre toujours avec son image (`sky.png`).
+- [x] **Step 4:** `dev/stack/down.sh`. Rapport : ce qui a été vérifié, ce qui ne l'a pas été.
 - [ ] **Step 5:** après merge et déploiement, issue `à tester` sur reader-hub : ouvrir sur la X4 Pro un nouvel
   article Readeck avec une grande image ; elle s'affiche en moins d'une seconde environ, et reste nette sur Kobo.

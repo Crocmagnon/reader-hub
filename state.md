@@ -8,9 +8,9 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 5 (essai réel sur la stack locale), en cours (essai réel sur la stack locale), relecture
-finale de toute la branche (`references/final-review.md` du skill subagent-driven-development), CI verte, merge
-selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
+Relecture finale de toute la branche (Opus, voir « En cours »), puis correctifs éventuels (un seul implémenteur, une
+re-relecture), CI verte, merge selon `CLAUDE.md`, déploiement (Gabriel), issue `à tester` pour la X4 Pro (étape 5 de
+la tâche 5).
 
 Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
 Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
@@ -25,7 +25,10 @@ Avancement :
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
 - [x] Tâche 3, réencodage : a0a9c4e..d16f23a, deux corrections, re-relecture propre (2026-12-19).
 - [x] Tâche 4, Readeck : e34f3f3..6b823a8, une correction (garde `/bm/` contournable par `..`), re-relecture propre (2026-12-19).
-- [ ] Tâche 5, essai réel.
+- [x] Tâche 5, essai réel sur la stack locale (2026-12-19, tête 6b823a8) : PNG de l'issue 3 116 684 o → JPEG
+  485 855 o 1500×1560 (`img-1.jpg`), SVG gardé, titre, description, « By Ada Lovelace », « About 5 minutes read »
+  (Readeck omet `reading_time` sous une minute : en-tête sans durée), journal `image reencoded` avec `src` ;
+  article Miniflux toujours avec `sky.png`. Non vérifié : affichage sur X4 Pro et Kobo (issue `à tester`).
 
 Mineurs reportés (à montrer à la relecture finale) :
 - Tâche 1 : helpers de test `unzip`/`keys` dupliqués entre `miniflux` et `articlebook` (tolérable).
@@ -59,9 +62,9 @@ Rulings :
 
 ## En cours
 
-- Tâche 5 (essai réel) menée par moi : `dev/stack/up.sh` (pile `run/`), article avec la grosse image de
-  `.cache/issue60.epub` + un SVG servi depuis `run/www/`, ajouté à Readeck, EPUB téléchargé par l'API appareil.
-  Si la session est coupée : `dev/stack/down.sh` puis recommencer.
+- Relecture finale Opus de toute la branche (937966b..HEAD, paquet `review-937966b..<head>.diff`), avec les mineurs
+  reportés et les rulings ci-dessus. Constats : un seul implémenteur Sonnet avec toute la liste, puis une
+  re-relecture (`re-review-prompt.md`). S'il n'est plus listé sans avoir rendu, relancer.
 
 ## Diagnostic (fait, 2026-12-19)
 
@@ -84,8 +87,8 @@ Rulings :
 
 ## Pour l'utilisateur, non lu
 
-- Tâches 3 et 4 terminées. Faille trouvée et corrigée en tâche 4 : la garde `/bm/` se contournait par `..` (GET avec
-  jeton vers l'API Readeck). Essai réel en cours.
+- Tâches 1 à 5 faites. Faille trouvée et corrigée en tâche 4 : la garde `/bm/` se contournait par `..` (GET avec
+  jeton vers l'API Readeck). Essai réel concluant (voir Avancement). Relecture finale en cours.
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.
