@@ -21,12 +21,11 @@ par `ssh srv-1 bash -s < script`).
 
 ### srv-1 (prod)
 
-- **reader-hub `819dd1e`** (nixos-config #89, déployée le 4/12 à 23 h 24, vérifiée : « Sauf les
-  séries » de reader-hub #109 ; l'auto-upgrade nocturne applique `main` de nixos-config, où
-  reader-hub est épinglé par le `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite
-  v8 (sauvegarde d'avant la migration : `reader-hub.db.excluded-series`). Toujours la version
-  épinglée au 13/12. Fusionné depuis mais pas déployé : go-oidc v3.22.0 (#103) et des mises à jour
-  d'outils ; le reste n'est que de la doc.
+- **reader-hub `d718cf3`** (nixos-config #109, déployée le 19/12 à 21 h, binaire vérifié sur srv-1 ;
+  l'auto-upgrade nocturne applique `main` de nixos-config, où reader-hub est épinglé par le
+  `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite v8. Les EPUB Readeck sont
+  construits par reader-hub (reader-hub #123, gros PNG réencodés en JPEG ; essai sur liseuse :
+  reader-hub #124). Avant elle : `37ce901` (interface web traduite, nixos-config #108).
   - srv-1 est en NixOS 26.11 depuis le 11/12 (nixos-config #95, qui retire aussi l'entrée flake
     `nixpkgs-bookorbit`). Les derniers `TODO(26.11)` sont retirés le 12/12 (#100).
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
