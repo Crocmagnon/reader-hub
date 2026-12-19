@@ -26,7 +26,7 @@
             pname = "reader-hub";
             version = "latest";
             src = ./.;
-            vendorHash = "sha256-riptVnpWa9jBmuJsntHCVzyOkoPjNKLwIdFC2de3rRU=";
+            vendorHash = "sha256-h+RvYu3MgFMVVd5Y9oYIbcQFND2OGN1Jm0dCN8Mjevs=";
             subPackages = [ "cmd/reader-hub" ];
           };
           default = reader-hub;
