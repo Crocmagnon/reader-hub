@@ -8,13 +8,10 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-PR reader-hub #123 mergée (d718cf3, 2026-12-19). Déploiement : PR nixos-config #109 (bump 37ce901 → d718cf3, système
-srv-1 construit en local, worktree `../nixos-config-readeck-epub`) attend son merge (`gh pr merge 109 --repo
-Crocmagnon/nixos-config --squash --admin`, refusé par l'auto-mode, à valider par Gabriel), avant 04:00 ; puis dans
-le clone nixos-config sur `main` à jour : `mise run srv-1`, vérifier la version dans les journaux de reader-hub sur
-srv-1 et un nouvel article Readeck (`image reencoded`). Puis issue `à tester` (X4 Pro, Kobo), mettre à jour
-« Ce qui tourne » de `docs/plans/ecosystem.md`, et une fois les tests faits clore reader-xteink#60. Nettoyage :
-worktrees `../reader-hub-readeck-epub` et `../nixos-config-readeck-epub`, `.superpowers/sdd/`, artefacts spec et plan.
+Déployé : reader-hub d718cf3 tourne sur srv-1 depuis le 19/12 à 21 h (nixos-config #109). PR doc #125 mergée
+(« Ce qui tourne » à jour). Reste : l'essai de Gabriel (issue reader-hub #124, `à tester`), puis clore #124 et
+reader-xteink#60. Nettoyage : worktree `../reader-hub-readeck-epub` (sans `docs/`/`state.md` non poussés) ; artefacts
+spec et plan sur son oui.
 
 Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
 Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
@@ -93,16 +90,9 @@ Rulings :
 - EPUB déposés sur la SD hors reader-hub : pré-décodage firmware ou décodage interruptible (reader-xteink).
 - WebP, BookOrbit. Voir aussi le « Plus tard » de la spec.
 
-## Coordination
-
-- Session « Issue 62 » (reader-xteink) : ne touche pas reader-hub. Le worktree reader-xteink `../reader-xteink-60`
-  (branche `fix/60-slow-image-render`, sans commit) n'a servi qu'au diagnostic : à supprimer.
-
 ## Pour l'utilisateur, non lu
 
-- PR #123 mergée après relecture finale propre. Reportés au « Plus tard » : surlignages, notes et image principale
-  des signets que l'export Readeck montrait ; mémoire du réencodage d'un PNG 16 bits. Merge de nixos-config #109
-  refusé par l'auto-mode : à valider.
-- Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
-  en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
-  peut-être déjà.
+- PR #123 mergée (d718cf3) et déployée sur srv-1 (nixos-config #109). Issue d'essai : reader-hub #124 (X4 Pro,
+  Kobo) ; reader-xteink#60 à clore après. Reportés au « Plus tard » : surlignages, notes et image principale des
+  signets que l'export Readeck montrait ; mémoire du réencodage d'un PNG 16 bits.
+- Artefacts spec et plan (MmWK45u6ddThTaFGT3rf9R, V73xDU3zt5NMryk7WYQREX) : lecture terminée, à supprimer sur ton oui.
