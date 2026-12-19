@@ -15,6 +15,7 @@ README refaites en anglais et README qui documente la traduction.
 
 ## Pour l'utilisateur, non lu
 
-- Spec et plan à relire (liens des artefacts dans la réponse).
+- Spec à relire : https://claude.ai/artifact/1zqhZKqeDjktSBhNuNJ1ZX ; plan à relire :
+  https://claude.ai/artifact/LMjf1GVNgusS5TbM3NJYHy. Puis choisir le mode d'exécution.
 - Sujet précédent (README, PR #119) : le worktree `../reader-hub-readme` reste à retirer ; le clone
   principal garde un `dev/stack/run/` d'une ancienne session (`down.sh` avant `up.sh`).
