@@ -1,0 +1,117 @@
+package web
+
+import (
+	"embed"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+
+	"golang.org/x/text/language"
+)
+
+//go:embed locales/*.json
+var localeFS embed.FS
+
+const fallbackLocale = "en"
+
+// locale is one translation catalog.
+type locale struct {
+	tag  language.Tag
+	msgs map[string]string
+}
+
+// t returns the text for key, filled with args when given. A missing key
+// yields the key itself so that a page never shows an empty string.
+func (l *locale) t(key string, args ...any) string {
+	msg, ok := l.msgs[key]
+	if !ok {
+		return key
+	}
+	if len(args) == 0 {
+		return msg
+	}
+	return fmt.Sprintf(msg, args...)
+}
+
+// lang is the BCP 47 tag, for the html lang attribute.
+func (l *locale) lang() string {
+	return l.tag.String()
+}
+
+// locales is the set of available catalogs, English first.
+type locales struct {
+	list    []*locale
+	matcher language.Matcher
+}
+
+// loadLocales reads one <tag>.json catalog per language at the root of fsys.
+// English must exist and every catalog must have exactly its keys.
+func loadLocales(fsys fs.FS) (*locales, error) {
+	files, err := fs.Glob(fsys, "*.json")
+	if err != nil {
+		return nil, err
+	}
+	var list []*locale
+	for _, file := range files {
+		name := strings.TrimSuffix(file, ".json")
+		tag, err := language.Parse(name)
+		if err != nil {
+			return nil, fmt.Errorf("locale file %s: not a language tag: %w", file, err)
+		}
+		data, err := fs.ReadFile(fsys, file)
+		if err != nil {
+			return nil, err
+		}
+		var msgs map[string]string
+		if err := json.Unmarshal(data, &msgs); err != nil {
+			return nil, fmt.Errorf("locale file %s: %w", file, err)
+		}
+		list = append(list, &locale{tag: tag, msgs: msgs})
+	}
+
+	i := slices.IndexFunc(list, func(l *locale) bool { return l.lang() == fallbackLocale })
+	if i < 0 {
+		return nil, errors.New("locale file " + fallbackLocale + ".json is missing")
+	}
+	list[0], list[i] = list[i], list[0]
+	for _, l := range list[1:] {
+		if err := sameKeys(list[0].msgs, l.msgs); err != nil {
+			return nil, fmt.Errorf("locale file %s: %w", l.lang()+".json", err)
+		}
+	}
+
+	tags := make([]language.Tag, len(list))
+	for i, l := range list {
+		tags[i] = l.tag
+	}
+	return &locales{list: list, matcher: language.NewMatcher(tags)}, nil
+}
+
+func sameKeys(ref, got map[string]string) error {
+	for _, k := range slices.Sorted(maps.Keys(ref)) {
+		if _, ok := got[k]; !ok {
+			return fmt.Errorf("missing key %q", k)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(got)) {
+		if _, ok := ref[k]; !ok {
+			return fmt.Errorf("unexpected key %q", k)
+		}
+	}
+	return nil
+}
+
+// match picks the catalog that best fits an Accept-Language header, English
+// when none does or the header is invalid.
+func (ls *locales) match(acceptLanguage string) *locale {
+	tags, _, err := language.ParseAcceptLanguage(acceptLanguage)
+	if err != nil || len(tags) == 0 {
+		return ls.list[0]
+	}
+	_, i, _ := ls.matcher.Match(tags...)
+	return ls.list[i]
+}
