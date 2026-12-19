@@ -1,93 +1,93 @@
 # EPUB Readeck généré par reader-hub, images allégées (reader-xteink issue 60)
 
 Origine : [reader-xteink#60](https://github.com/Crocmagnon/reader-xteink/issues/60), « image display is sometimes
-slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub` (depuis `origin/main` 937966b), rien de commité.
-Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (traduction de l'UI, #120) clos.
-
-## Diagnostic (fait, 2026-12-19)
-
-- EPUB de l'issue (export Readeck) : `dev/stack/.cache/issue60.epub` (ignoré par git). Image lente :
-  `OEBPS/Images/L3gDnXDqUfrpxaNtRWGYWz.png`, 1500×1560 RGBA, 3,1 Mo, alpha entièrement opaque, photographique.
-  En JPEG : q85 370 Ko, q90 485 Ko.
-- Sur la liseuse X4 Pro, premier affichage : extraction de l'image du zip vers la SD, décodage PNG complet
-  (~9,4 Mo RGBA décompressés), réduction + tramage, cache `.pxc`. Le RGBA coupe en plus le chemin accéléré.
-  Le JPEG se décode directement à 1/2, 1/4, 1/8 (bien plus rapide). La liseuse choisit le décodeur par
-  l'extension du fichier : un JPEG doit s'appeler `.jpg`.
-- Aujourd'hui : Readeck `File` (`internal/adapters/readeck/client.go`) transmet `/article.epub` tel quel ;
-  Miniflux construit son EPUB (`internal/adapters/miniflux/book.go`, générateur `miniflux/epub` adapté de Readeck
-  0.23.6, images via `images.go`, plafond 2 Mo par image, budget total par entrée).
-- Le `FileTag` Readeck est vide : un article déjà stocké n'est jamais retéléchargé, le changement ne touche que les
-  nouveaux articles. Les positions poussées à Readeck n'utilisent pas le HTML (`read_anchor` toujours vidé,
-  pourcentage seul, `readeck/translate.go`).
-
-## Decisions (Gabriel, 2026-12-19)
-
-- Confirmé après le constat sur le post-traitement : on garde la génération. Le rendu EPUB sort de `miniflux` dans
-  un package commun `internal/lib/articlebook`, étoffé (description, auteurs, temps de lecture en anglais),
-  branché sur Miniflux et Readeck avec une entrée commune.
-- Plan approuvé, exécution subagent-driven (Gabriel, 2026-12-19).
-- Spec approuvée par Gabriel le 2026-12-19 (artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R).
-- Limites d'images par source (option a) : Miniflux garde les siennes, Readeck sans plafond ni budget.
-
-- Corriger côté reader-hub, pas dans le firmware pour l'instant.
-- reader-hub génère lui-même l'EPUB Readeck avec le générateur déjà utilisé pour Miniflux : un seul chemin pour les
-  articles, traitement des images à leur téléchargement.
-- BookOrbit exclu (livres d'éditeur, réécrire leur fichier serait un post-traitement générique d'EPUB ; à faire
-  seulement si un livre lent se présente).
-- Critère proposé (à confirmer dans la spec) : réencoder en JPEG q90 un PNG de plus de 256 Ko, entièrement opaque,
-  dont le JPEG fait au plus la moitié ; même taille en pixels (qualité Kobo préservée), fichier renommé `.jpg`.
-  Bibliothèque standard Go seulement (`image/png`, `image/jpeg`). Le plafond de 2 Mo s'applique après réencodage.
-
-## Vérifié sur la stack locale (Readeck 0.23.6, 2026-12-19)
-
-- `GET /api/bookmarks/{id}/article` (jeton) : fragment HTML (`<section><article>…`), images en URLs absolues
-  `<hôte de la requête>/bm/<xx>/<id>/_resources/<nom>.<ext>` ; l'hôte suit l'en-tête `Host` (donc l'URL configurée
-  dans reader-hub). Ces URLs répondent 200 sans jeton. Readeck archive toutes les images : seul son hôte sert.
-- L'export Readeck a en plus du gabarit Miniflux : description (`p.desc`), « By <auteurs> », temps de lecture
-  localisé (`About 1 minute read`), `<main class="content">`. Même CSS (celui de reader-hub = celui de Readeck +
-  en-tête de licence). L'API donne `description`, `authors`, `lang`, `word_count`, `reading_time`.
-- Règle du dépôt : les adapters ne s'importent pas ; le générateur (`miniflux/epub`, `xhtml.go`, gabarit, CSS) doit
-  sortir de `miniflux` pour servir aussi à `readeck`.
-- Constat : réencoder les images dans l'EPUB exporté par Readeck (post-traitement du zip) serait bien plus court
-  et garderait son rendu à l'identique ; question posée à Gabriel (voir ci-dessous).
+slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR brouillon
+[#123](https://github.com/Crocmagnon/reader-hub/pull/123). Spec `docs/plans/2026-12-19-readeck-epub-design.md`
+(artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R), plan `docs/plans/2026-12-19-readeck-epub-plan.md`
+(ses cases ; artefact https://claude.ai/artifact/V73xDU3zt5NMryk7WYQREX).
 
 ## Next step
 
-Exécution subagent-driven du plan (cases dans le plan). PR brouillon
-[#123](https://github.com/Crocmagnon/reader-hub/pull/123). Tâche 1 faite (e2ed2c0..7bc1ee6, relecture propre). Tâche 2 faite (5529c75..d700f8d, relecture propre).
-Tâche 3 (réencodage PNG → JPEG) en cours. Briefs et rapports : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git).
+Tâche 3 (réencodage PNG → JPEG), correction 1/5 : attendre l'implémenteur repris (voir « En cours »), puis
+re-relecture ciblée, puis cocher la tâche 3 dans le plan et lancer la tâche 4 (Readeck construit son EPUB), puis la
+tâche 5 (essai réel sur la stack locale), puis relecture finale de toute la branche (`references/final-review.md`
+du skill subagent-driven-development), CI verte, merge selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
+
+Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
+Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
+`reviewer-instructions.md` (gabarit du relecteur de tâche) et `constraints.md` (contraintes globales) réutilisés à
+chaque relecture. Brief d'une tâche : `bash <skill>/scripts/task-brief <plan> N` ; paquet :
+`bash <skill>/scripts/review-package <plan> BASE HEAD` (skill dans
+`~/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/skills/subagent-driven-development`). Les
+implémenteurs ne stagent que leurs fichiers ; je commite `state.md` et le plan moi-même avant chaque envoi.
+
+Avancement :
+- [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
+- [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
+- [ ] Tâche 3, réencodage : a0a9c4e (BASE 1402a4a), relecture « Needs fixes », correction 1/5 en cours.
+- [ ] Tâche 4, Readeck. Vérifier que son fetcher lit au plus 16 Mo bruts (⚠️ de la relecture 3).
+- [ ] Tâche 5, essai réel.
+
+Mineurs reportés (à montrer à la relecture finale) :
+- Tâche 1 : helpers de test `unzip`/`keys` dupliqués entre `miniflux` et `articlebook` (tolérable).
+- Tâche 3 : réencodage insensible au contexte (ajouté au « Plus tard » de la spec).
 
 Rulings :
 - Une seule PR pour tout le plan (les tâches ne sont pas des phases livrables séparément) — coût si faux : PR plus
   grosse à relire.
-- Tâche 3, `TestBuild_CapAppliesAfterReencode` : du bruit pur ne se compresse pas en JPEG sous 2 Mo ; l'implémenteur
-  utilise une image photographique synthétique (dégradés + bruit faible) et le test vérifie ses préconditions
-  (PNG > 2 Mo, JPEG ≤ 2 Mo).
+- Tâche 3 : images de test photographiques synthétiques avec préconditions de taille vérifiées (le bruit pur ne
+  passe pas sous 2 Mo en JPEG).
+- Mineurs des relectures 1 et 2 confiés à la tâche suivante (journal `url`, commentaire du gabarit, `unzip`,
+  auteurs vides) : faits.
 
-Pré-vol : T1→T2 (`{{.Author}}` remplacé par la liste, rendu Miniflux change en « By Jane Doe », voulu par la spec) ;
-T1→T3 (plafond par image dans `Build`, fetcher Miniflux à 2 Mo jusqu'à T3) ; T3→T4 (`ImageExt` + svg, le fetcher
-Miniflux ne détecte jamais de svg) ; rien d'autre.
+## Decisions
+
+- Gabriel, 2026-12-19 : corriger dans reader-hub, pas dans le firmware ; reader-hub génère l'EPUB Readeck avec le
+  générateur de Miniflux (confirmé après mon constat qu'un post-traitement du zip Readeck serait plus court),
+  déplacé dans `internal/lib/articlebook` (son choix de nom), interface commune `Article` ; temps de lecture
+  gardé, langue indifférente (anglais) ; limites d'images par source (Miniflux garde les siennes, Readeck sans
+  plafond ni budget, garde-fou 16 Mo) ; BookOrbit exclu ; spec et plan approuvés, exécution par sous-agents.
+- Mes choix, écrits dans la spec : images Readeck = tout chemin `/bm/` téléchargé depuis l'URL configurée, quel que
+  soit l'hôte ; seuil 256 Ko / opaque / q90 / ≤ moitié ; garde 40 Mpx ; ID `urn:reader-hub:readeck:<id>` ; date =
+  `published` si connue.
+- Merge : `CLAUDE.md` autorise la session principale à merger ses PR après relecture indépendante, CI verte et
+  essai réel concluant.
 
 ## En cours
 
-- Implémenteur tâche 3 (Sonnet, en fond), BASE = commit d'état suivant d700f8d. Retour → review-package,
-  relecteur Opus. Mineur de la tâche 2 confié à la tâche 3 : `Build` ignore les auteurs vides (`By , Bob`).
+- Implémenteur de la tâche 3 (Sonnet, agent `a2211037d5cf7aeaf`), repris pour la correction 1/5 : rendre
+  `TestReencode_HugeDimensionsNotDecoded` capable d'échouer sans le garde 40 Mpx (IDAT valide + mesure d'allocation,
+  ou fonction de vérification testée directement), renvoyer les dimensions depuis `reencode` (supprimer le
+  redécodage et l'import `image/jpeg` dans `Build`), ajouter `url` au journal « image reencoded ». Il ajoute un
+  rapport de correction à `task-3-report.md`. À son retour : vérifier que le rapport contient tests, commande,
+  sortie ; `review-package` a0a9c4e..HEAD ; re-relecture ciblée Opus avec `re-review-prompt.md` du skill, la liste
+  des trois constats, le brief, le rapport et le paquet. S'il n'est plus listé (`ListAgents`) sans avoir rendu,
+  relancer un implémenteur neuf avec le brief `task-3-brief.md`, le rapport et ces constats.
+
+## Diagnostic (fait, 2026-12-19)
+
+- EPUB de l'issue : `dev/stack/.cache/issue60.epub` (ignoré par git). Image lente 1500×1560 RGBA, 3,1 Mo, opaque,
+  photographique ; JPEG q90 485 Ko. La X4 Pro décode un PNG en entier (~9,4 Mo RGBA), un JPEG directement à 1/2,
+  1/4, 1/8 ; elle choisit le décodeur par l'extension (`.jpg`).
+- `FileTag` Readeck vide : seuls les nouveaux articles sont concernés. Positions vers Readeck en pourcentage seul.
+- Stack locale (Readeck 0.23.6) : `/api/bookmarks/{id}/article` donne le HTML, images `/bm/…/_resources/…` sur
+  l'hôte de la requête, accessibles sans jeton ; l'export Readeck ajoute description, « By », temps de lecture.
 
 ## Plus tard
 
-- EPUB déposés sur la SD hors reader-hub : pré-décodage firmware des images de la page suivante, ou décodage
-  interruptible par un changement de page (reader-xteink).
-- WebP non traité. BookOrbit (voir Decisions).
+- EPUB déposés sur la SD hors reader-hub : pré-décodage firmware ou décodage interruptible (reader-xteink).
+- WebP, BookOrbit. Voir aussi le « Plus tard » de la spec.
 
 ## Coordination
 
-- Session « Issue 62 » (reader-xteink, popup de notes) : ne touche pas reader-hub ; prévenue que l'issue 60 ne
-  touche plus reader-xteink. Le worktree reader-xteink `../reader-xteink-60` (branche `fix/60-slow-image-render`,
-  sans commit) n'a servi qu'au diagnostic : à supprimer.
+- Session « Issue 62 » (reader-xteink) : ne touche pas reader-hub. Le worktree reader-xteink `../reader-xteink-60`
+  (branche `fix/60-slow-image-render`, sans commit) n'a servi qu'au diagnostic : à supprimer.
 
 ## Pour l'utilisateur, non lu
 
-
+- Dernière réponse : la relecture de la tâche 3 a trouvé que le test du garde-fou 40 Mpx passait même sans le
+  garde ; correction renvoyée à l'implémenteur, avec deux retouches mineures ; le réencodage insensible au délai
+  est noté dans le « Plus tard » de la spec.
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.

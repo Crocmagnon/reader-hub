@@ -213,3 +213,4 @@ reconnaît pas le SVG). Il est accepté s'il figure dans `imageExt`, SVG compris
 - WebP, BookOrbit.
 - Réduire la taille en pixels des très grandes images, si le JPEG pleine taille reste lent.
 - Les articles Readeck stockés avant le déploiement gardent l'export Readeck : pas de retéléchargement.
+- Le réencodage d'une image (jusqu'à 40 Mpx) ignore le contexte : `Limits.Timeout` ne l'interrompt pas.
