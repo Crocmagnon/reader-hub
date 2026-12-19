@@ -8,7 +8,7 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 4 (Readeck construit son EPUB) : implémentée (e34f3f3), relecture « Needs fixes », correction 1/5 en cours (voir « En cours »), puis tâche 5 (essai réel sur la stack locale), relecture
+Tâche 4 (Readeck construit son EPUB) : implémentée (e34f3f3), relecture « Needs fixes », correction 1/5 faite (6b823a8), re-relecture en cours (voir « En cours »), puis tâche 5 (essai réel sur la stack locale), relecture
 finale de toute la branche (`references/final-review.md` du skill subagent-driven-development), CI verte, merge
 selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
@@ -24,7 +24,7 @@ Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
 - [x] Tâche 3, réencodage : a0a9c4e..d16f23a, deux corrections, re-relecture propre (2026-12-19).
-- [ ] Tâche 4, Readeck : e34f3f3 (BASE db5e34b), relecture « Needs fixes », correction 1/5 en cours.
+- [ ] Tâche 4, Readeck : e34f3f3 (BASE db5e34b), relecture « Needs fixes », correction 1/5 en 6b823a8, re-relecture en cours.
 - [ ] Tâche 5, essai réel.
 
 Mineurs reportés (à montrer à la relecture finale) :
@@ -59,12 +59,11 @@ Rulings :
 
 ## En cours
 
-- Implémenteur de la tâche 4 (`a2f1950ca706c1227`) repris pour la correction 1/5 : garde `/bm/` contournable par
-  `..` et `%2e%2e`/`..%2f` (prouvé par la relecture : GET avec jeton vers `/api/…`), exiger chemin propre et non
-  encodé ; test de la limite exacte 16 Mo. Commit séparé, rapport « Fix round 1 ». À son retour : `review-package`
-  e34f3f3..HEAD, re-relecture Opus (`re-review-prompt.md`) de ces deux constats. Puis cocher la tâche 4 et lancer la
-  tâche 5. S'il n'est plus listé sans avoir rendu, implémenteur neuf avec `task-4-brief.md`, le rapport et ces
-  constats.
+- Re-relecture Opus de la correction 1/5 de la tâche 4 (agent `ac51f3a686e25b8a2`), e34f3f3..6b823a8, paquet
+  `review-e34f3f3..6b823a8.diff` : garde `/bm/` (préfixe + chemin non encodé + `path.Clean`), test de la limite exacte,
+  deux lignes « Plus tard » de la spec. Propre : cocher la tâche 4 (e34f3f3..6b823a8), lancer la tâche 5 (essai réel
+  sur la stack locale). Sinon correction 2/5 via l'implémenteur `a2f1950ca706c1227`. S'il n'est plus listé sans avoir
+  rendu, relancer avec `re-review-prompt.md` et ces constats.
 
 ## Diagnostic (fait, 2026-12-19)
 
