@@ -9,7 +9,7 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 ## Next step
 
 Tâche 3 (réencodage PNG → JPEG), correction 1/5 (8b7e750) re-relue : constats 1 et 2 adressés, reste le mineur 3
-(journal : `url` = URL de l'article, pas `src` de l'image). Correction 2/5 en cours (voir « En cours »), puis cocher la tâche 3 dans le plan et lancer la tâche 4 (Readeck construit son EPUB), puis la
+(journal : `url` = URL de l'article, pas `src` de l'image). Correction 2/5 faite (d16f23a), re-relecture en cours (voir « En cours »), puis cocher la tâche 3 dans le plan et lancer la tâche 4 (Readeck construit son EPUB), puis la
 tâche 5 (essai réel sur la stack locale), puis relecture finale de toute la branche (`references/final-review.md`
 du skill subagent-driven-development), CI verte, merge selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
@@ -24,7 +24,7 @@ implémenteurs ne stagent que leurs fichiers ; je commite `state.md` et le plan 
 Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
-- [ ] Tâche 3, réencodage : a0a9c4e (BASE 1402a4a), relecture « Needs fixes », correction 1/5 en 8b7e750 (re-relue, un mineur ouvert), correction 2/5 en cours.
+- [ ] Tâche 3, réencodage : a0a9c4e (BASE 1402a4a), relecture « Needs fixes », correction 1/5 en 8b7e750 (re-relue, un mineur ouvert), correction 2/5 en d16f23a, re-relecture en cours.
 - [ ] Tâche 4, Readeck. Vérifier que son fetcher lit au plus 16 Mo bruts (⚠️ de la relecture 3).
 - [ ] Tâche 5, essai réel.
 
@@ -55,13 +55,11 @@ Rulings :
 
 ## En cours
 
-- Implémenteur de la tâche 3 (`a2211037d5cf7aeaf`), repris pour la correction 2/5 : ajouter `"src", src` aux journaux
-  « image reencoded » et « image dropped » de `book.go` (abrégé si un `data:` peut arriver), commit séparé, poussé,
-  rapport « Fix round 2 ». À son retour : `review-package` 8b7e750..HEAD, re-relecture Opus du seul constat 3
-  (`re-review-prompt.md`). Ensuite cocher la tâche 3 et lancer la tâche 4. S'il n'est plus listé sans avoir rendu,
-  faire la correction via un implémenteur neuf.
-- Hors périmètre noté par la re-relecture : la ligne ajoutée au design (df02904, « Plus tard ») sera vue par la
-  relecture finale.
+- Re-relecture Opus de la correction 2/5 de la tâche 3 (agent `adf3df1289d33202e`), 8b7e750..d16f23a, paquet
+  `review-8b7e750..d16f23a.diff` : constat 3 (`src` de l'image dans les journaux, abrégé à 64 octets par `shorten`)
+  et la ligne « Plus tard » du design. Si adressé sans casse Important+ : cocher la tâche 3 (a0a9c4e..d16f23a) dans
+  le plan, lancer la tâche 4 (brief via `task-brief`, implémenteur Sonnet neuf). Sinon correction 3/5 via
+  l'implémenteur `a2211037d5cf7aeaf`. S'il n'est plus listé sans avoir rendu, relancer avec `re-review-prompt.md`.
 
 ## Diagnostic (fait, 2026-12-19)
 
