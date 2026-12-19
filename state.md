@@ -18,7 +18,7 @@ relecture finale Opus, une seule PR.
 - [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
 - [ ] Relecture finale de la branche, CI verte, fusion
 
-**Next step** : tâche 1 (implémenteur Sonnet), base dccd2ed + correctif du plan.
+**Next step** : attendre l'implémenteur de la tâche 1, puis sa relecture.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
@@ -29,7 +29,10 @@ Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérif
 
 ## En cours
 
-(rien)
+- Implémenteur Sonnet de la tâche 1 (base 5e2f93f), rapport attendu dans
+  `.superpowers/sdd/2026-12-19-i18n-plan/task-1-report.md` ; il ouvre la PR brouillon. À son retour :
+  paquet de relecture (`scripts/review-package` base 5e2f93f) et relecteur de tâche. Relance :
+  `ListAgents` ; s'il n'est plus listé et n'a rien rapporté, relancer la tâche 1 depuis 5e2f93f.
 
 ## Pour l'utilisateur, non lu
 
