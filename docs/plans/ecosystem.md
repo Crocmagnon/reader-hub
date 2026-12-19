@@ -23,9 +23,9 @@ par `ssh srv-1 bash -s < script`).
 
 - **reader-hub `d718cf3`** (nixos-config #109, déployée le 19/12 à 21 h, binaire vérifié sur srv-1 ;
   l'auto-upgrade nocturne applique `main` de nixos-config, où reader-hub est épinglé par le
-  `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite v8. Les EPUB Readeck sont
-  construits par reader-hub (reader-hub #123, gros PNG réencodés en JPEG ; essai sur liseuse :
-  reader-hub #124). Avant elle : `37ce901` (interface web traduite, nixos-config #108).
+  `flake.lock` : fusionner reader-hub ne déploie rien), schéma SQLite v8. Les EPUB des nouveaux
+  articles Readeck sont construits par reader-hub (reader-hub #123, gros PNG réencodés en JPEG ; essai
+  sur liseuse : reader-hub #124) ; les articles déjà stockés gardent l'export de Readeck. Avant elle : `37ce901` (interface web traduite, nixos-config #108).
   - srv-1 est en NixOS 26.11 depuis le 11/12 (nixos-config #95, qui retire aussi l'entrée flake
     `nixpkgs-bookorbit`). Les derniers `TODO(26.11)` sont retirés le 12/12 (#100).
   - API des liseuses, publique : `https://reader-hub.srv-1-pub.augendre.info`. Caddy y sert un
@@ -54,7 +54,7 @@ par `ssh srv-1 bash -s < script`).
   - Import Adobe : `.acsm` / EPUB-PDF Adobe → libgourou → BookOrbit. Activation ByteBooks dans agenix
     et Bitwarden, copie de travail `/var/lib/private/reader-hub/adobe/`.
   - Sauvegardes de la base avant chaque migration : `/var/lib/private/reader-hub/reader-hub.db.*`
-    (`slice1` … `slice-adobe`). `files/` pesait 713 Mo le 30/11.
+    (`slice1` … `slice-adobe`, `excluded-series`). `files/` pesait 713 Mo le 30/11.
   - Un poll sans changement écrit ~144 Ko (3 commits d'une page × amplification btrfs) : analysé,
     ≈1 % des écritures de srv-1, rien à faire sauf demande.
 - **BookOrbit 3.9.0** : `https://bookorbit.srv-1.augendre.info` (tailnet, OIDC Authelia validé par
