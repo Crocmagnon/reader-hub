@@ -16,8 +16,8 @@ import (
 	"github.com/Crocmagnon/reader-hub/internal/lib/articlebook"
 )
 
-// maxImageBytes caps one image read.
-const maxImageBytes = 2 << 20
+// maxFetchBytes caps the raw size of one image: Build reencodes before applying its own caps.
+const maxFetchBytes = 16 << 20
 
 var errLocalAddress = errors.New("refusing to dial a local address")
 
@@ -76,12 +76,12 @@ func newImageFetcher(timeout time.Duration, apiURL, publicURL string) articleboo
 		if resp.StatusCode != http.StatusOK {
 			return nil, "", fmt.Errorf("image %s: status %d", u.Redacted(), resp.StatusCode)
 		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes+1))
 		if err != nil {
 			return nil, "", err
 		}
-		if len(data) > maxImageBytes {
-			return nil, "", fmt.Errorf("image %s: larger than %d bytes", u.Redacted(), maxImageBytes)
+		if len(data) > maxFetchBytes {
+			return nil, "", fmt.Errorf("image %s: larger than %d bytes", u.Redacted(), maxFetchBytes)
 		}
 		mt := http.DetectContentType(data)
 		if _, ok := articlebook.ImageExt[mt]; !ok {

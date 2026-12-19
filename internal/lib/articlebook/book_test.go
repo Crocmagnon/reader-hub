@@ -246,7 +246,7 @@ func TestBuild_ZeroLimitsBoundNothing(t *testing.T) {
 func TestBuild_Header(t *testing.T) {
 	a := testArticle("x")
 	a.Description = "A short summary."
-	a.Authors = []string{"Ada", "Bob"}
+	a.Authors = []string{"", "Ada", "Bob"}
 	a.ReadingTime = 1
 	chapter := build(t, a, noImages)["OEBPS/Text/entry.xhtml"]
 	parseStrict(t, chapter)
@@ -276,4 +276,39 @@ func TestBuild_HeaderEmptyFields(t *testing.T) {
 			t.Errorf("chapter contains %q:\n%s", unwanted, chapter)
 		}
 	}
+}
+
+func TestBuild_ReencodedImage(t *testing.T) {
+	src := encodePNG(t, photoLike(500, 500, 0xff))
+	fetch := func(context.Context, string) ([]byte, string, error) { return src, "image/png", nil }
+	files := build(t, testArticle(`<img src="u1"><img src="u1">`), fetch)
+
+	if _, ok := files["OEBPS/Images/img-1.jpg"]; !ok {
+		t.Fatalf("no img-1.jpg: %v", keys(files))
+	}
+	opf := files["OEBPS/content.opf"]
+	if !strings.Contains(opf, `href="Images/img-1.jpg" media-type="image/jpeg"`) || strings.Contains(opf, ".png") {
+		t.Errorf("manifest:\n%s", opf)
+	}
+	chapter := files["OEBPS/Text/entry.xhtml"]
+	if strings.Count(chapter, `src="../Images/img-1.jpg"`) != 2 || strings.Contains(chapter, ".png") {
+		t.Errorf("chapter:\n%s", chapter)
+	}
+}
+
+func TestBuild_CapAppliesAfterReencode(t *testing.T) {
+	src := encodePNG(t, photoLike(1300, 1300, 0xff))
+	if len(src) <= 2<<20 {
+		t.Fatalf("precondition: PNG is %d bytes, want > 2 MiB", len(src))
+	}
+	fetch := func(context.Context, string) ([]byte, string, error) { return src, "image/png", nil }
+	files := build(t, testArticle(`<img src="a">`), fetch)
+	jpg, ok := files["OEBPS/Images/img-1.jpg"]
+	if !ok {
+		t.Fatalf("not embedded as JPEG: %v", keys(files))
+	}
+	if len(jpg) > 2<<20 {
+		t.Fatalf("precondition: JPEG is %d bytes, want <= 2 MiB", len(jpg))
+	}
+	t.Logf("PNG %d bytes, JPEG %d bytes", len(src), len(jpg))
 }

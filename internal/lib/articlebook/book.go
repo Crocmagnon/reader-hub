@@ -8,6 +8,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html/template"
+	"image"
+	_ "image/jpeg"
 	"log/slog"
 	"net/url"
 	"strconv"
@@ -55,7 +57,7 @@ var (
 	chapterTmpl   = template.Must(template.New("chapter").Parse(chapterSource))
 )
 
-type image struct {
+type embedded struct {
 	name, mediaType string
 	data            []byte
 }
@@ -70,7 +72,7 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 		defer cancel()
 	}
 
-	var images []image
+	var images []embedded
 	local := map[string]string{} // src → path from the chapter; "" when dropped
 	total := 0
 	content, truncated := toXHTML(a.HTML, func(src string) (string, bool) {
@@ -82,18 +84,23 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 			return "", false
 		}
 		data, mediaType, err := fetch(ctx, src)
-		ext, isImage := ImageExt[mediaType]
 		if err != nil {
 			slog.Warn("articlebook: image dropped", "article", a.ID, "url", a.URL, "err", err)
 			return "", false
 		}
+		if jpg, mt := reencode(data, mediaType); mt != mediaType {
+			cfg, _, _ := image.DecodeConfig(bytes.NewReader(jpg))
+			slog.Info("articlebook: image reencoded", "article", a.ID, "from", len(data), "to", len(jpg), "width", cfg.Width, "height", cfg.Height)
+			data, mediaType = jpg, mt
+		}
+		ext, isImage := ImageExt[mediaType]
 		if !isImage || (lim.ImageBytes > 0 && len(data) > lim.ImageBytes) ||
 			(lim.TotalBytes > 0 && total+len(data) > lim.TotalBytes) {
 			return "", false
 		}
 		total += len(data)
 		name := fmt.Sprintf("Images/img-%d.%s", len(images)+1, ext)
-		images = append(images, image{name: name, mediaType: mediaType, data: data})
+		images = append(images, embedded{name: name, mediaType: mediaType, data: data})
 		local[src] = "../" + name
 		return local[src], true
 	})
@@ -104,9 +111,11 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 	// Text XML cannot carry would make the chapter unreadable.
 	a.Title, a.Site, a.URL, a.Lang = xmlChars(a.Title), xmlChars(a.Site), xmlChars(a.URL), xmlChars(a.Lang)
 	a.Description = xmlChars(a.Description)
-	authors := make([]string, len(a.Authors))
-	for i, name := range a.Authors {
-		authors[i] = xmlChars(name)
+	authors := make([]string, 0, len(a.Authors))
+	for _, name := range a.Authors {
+		if name != "" {
+			authors = append(authors, xmlChars(name))
+		}
 	}
 	lang := a.Lang
 	if lang == "" {
