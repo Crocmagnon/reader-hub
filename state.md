@@ -17,7 +17,7 @@ relecture finale Opus, une seule PR.
 - [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
 - [ ] Relecture finale de la branche, CI verte, fusion
 
-**Next step** : attendre l'implémenteur de la tâche 2.
+**Next step** : attendre la relecture de la tâche 2.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
@@ -28,10 +28,9 @@ Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérif
 
 ## En cours
 
-- Implémenteur Sonnet de la tâche 2 (base 87e34b0 + ce commit), rapport attendu dans
-  `.superpowers/sdd/2026-12-19-i18n-plan/task-2-report.md`. À son retour : paquet de relecture
-  depuis cette base, relecteur Opus. Relance : `ListAgents` ; s'il n'est plus listé sans rapport,
-  relancer la tâche 2 depuis la base.
+- Relecteur Opus de la tâche 2 (9a6328f..f4ccabe). À son retour : correctifs (reprendre
+  l'implémenteur de la tâche 2, commits séparés) ou cocher la tâche 2 et lancer la tâche 3. Relance :
+  paquet `.superpowers/sdd/2026-12-19-i18n-plan/review-9a6328f..f4ccabe.diff`.
 
 **Différé à la relecture finale** : arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
 (i18n.go:37). Si go.mod change encore, refaire le vendorHash de flake.nix.
