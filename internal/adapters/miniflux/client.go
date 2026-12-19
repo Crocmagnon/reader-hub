@@ -15,6 +15,7 @@ import (
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
+	"github.com/Crocmagnon/reader-hub/internal/lib/articlebook"
 )
 
 var (
@@ -33,7 +34,7 @@ type Client struct {
 	Translator
 	base, token string
 	hc          *http.Client
-	fetch       fetchImage
+	fetch       articlebook.FetchImage
 }
 
 // New returns a client for the Miniflux API at baseURL. publicURL is Miniflux's
@@ -180,7 +181,7 @@ func (c *Client) File(ctx context.Context, id string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := buildEPUB(ctx, e, c.fetch)
+	b, err := articlebook.Build(ctx, e.article(), c.fetch, limits)
 	if err != nil {
 		return nil, err
 	}

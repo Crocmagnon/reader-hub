@@ -119,6 +119,8 @@ func TestFetchImage_SizeAndType(t *testing.T) {
 	srv, _ := imageServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/big":
+			_, _ = w.Write(append(pngBytes, make([]byte, maxFetchBytes)...))
+		case "/medium":
 			_, _ = w.Write(append(pngBytes, make([]byte, 3<<20)...))
 		case "/html":
 			_, _ = w.Write([]byte("<!DOCTYPE html><html><body>hi</body></html>"))
@@ -127,6 +129,9 @@ func TestFetchImage_SizeAndType(t *testing.T) {
 		}
 	})
 	fetch := newImageFetcher(5*time.Second, srv.URL, "")
+	if data, mt, err := fetch(context.Background(), srv.URL+"/medium"); err != nil || mt != "image/png" || len(data) < 3<<20 {
+		t.Errorf("3 MB image: %d bytes, %q, err %v", len(data), mt, err)
+	}
 	for _, u := range []string{srv.URL + "/big", srv.URL + "/html", srv.URL + "/404", "ftp://" + srv.Listener.Addr().String() + "/a.png"} {
 		if data, mt, err := fetch(context.Background(), u); err == nil {
 			t.Errorf("%s: got %d bytes, %q, want an error", u, len(data), mt)

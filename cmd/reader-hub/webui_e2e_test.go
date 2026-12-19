@@ -276,7 +276,7 @@ func libForm(name, label string) url.Values {
 }
 
 func (e *env) addLabelled(id, label string) string {
-	e.rd.add(id, "Bookmark "+id, epub(id))
+	e.rd.add(id, "Bookmark "+id, id)
 	e.rd.change(id, func(b *fakeBookmark) { b.Labels = []string{label} })
 	return docID("readeck", id)
 }
@@ -362,7 +362,7 @@ func TestE2E_RevokedDeviceRefused(t *testing.T) {
 func TestE2E_EditDoesNotTouchOtherUser(t *testing.T) {
 	e := newEnvOpts(t, envOpts{web: true, claire: true})
 	e.addLabelled("b1", "tech")
-	e.claireRd.add("c1", "Claire's", epub("c1"))
+	e.claireRd.add("c1", "Claire's", "c1")
 	e.claireRd.change("c1", func(b *fakeBookmark) { b.Labels = []string{"tech"} })
 	e.poll()
 

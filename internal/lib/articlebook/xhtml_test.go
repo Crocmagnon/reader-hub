@@ -1,4 +1,4 @@
-package miniflux
+package articlebook
 
 import (
 	"encoding/xml"

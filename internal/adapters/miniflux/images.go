@@ -12,18 +12,12 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/lib/articlebook"
 )
 
-// maxImageBytes caps one image; the per-entry budget is the EPUB builder's.
-const maxImageBytes = 2 << 20
-
-// imageExt maps the media types an EPUB may embed to their file extension.
-var imageExt = map[string]string{
-	"image/jpeg": "jpg",
-	"image/png":  "png",
-	"image/gif":  "gif",
-	"image/webp": "webp",
-}
+// maxFetchBytes caps the raw size of one image: Build reencodes before applying its own caps.
+const maxFetchBytes = 16 << 20
 
 var errLocalAddress = errors.New("refusing to dial a local address")
 
@@ -45,7 +39,7 @@ var refusedPrefixes = []netip.Prefix{
 // newImageFetcher fetches entry images from the Internet and from Miniflux at
 // apiURL, never from any other local address. Image URLs under publicURL
 // (Miniflux's BASE_URL, empty when none) are fetched from apiURL instead.
-func newImageFetcher(timeout time.Duration, apiURL, publicURL string) fetchImage {
+func newImageFetcher(timeout time.Duration, apiURL, publicURL string) articlebook.FetchImage {
 	allowed := allowedHostPort(apiURL)
 	plain := &net.Dialer{}
 	guarded := &net.Dialer{Control: refuseLocal}
@@ -82,15 +76,15 @@ func newImageFetcher(timeout time.Duration, apiURL, publicURL string) fetchImage
 		if resp.StatusCode != http.StatusOK {
 			return nil, "", fmt.Errorf("image %s: status %d", u.Redacted(), resp.StatusCode)
 		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes+1))
 		if err != nil {
 			return nil, "", err
 		}
-		if len(data) > maxImageBytes {
-			return nil, "", fmt.Errorf("image %s: larger than %d bytes", u.Redacted(), maxImageBytes)
+		if len(data) > maxFetchBytes {
+			return nil, "", fmt.Errorf("image %s: larger than %d bytes", u.Redacted(), maxFetchBytes)
 		}
 		mt := http.DetectContentType(data)
-		if _, ok := imageExt[mt]; !ok {
+		if _, ok := articlebook.ImageExt[mt]; !ok {
 			return nil, "", fmt.Errorf("image %s: media type %q not allowed", u.Redacted(), mt)
 		}
 		return data, mt, nil

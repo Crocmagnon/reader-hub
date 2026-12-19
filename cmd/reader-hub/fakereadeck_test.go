@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// fakeReadeck serves the five Readeck routes reader-hub uses, from memory.
+// fakeReadeck serves the Readeck routes reader-hub uses, from memory.
 // Its clock moves one second on each change, and further with advance.
 type fakeReadeck struct {
 	t     *testing.T
@@ -42,7 +42,7 @@ type fakeBookmark struct {
 	Description  string    `json:"description"`
 	Labels       []string  `json:"labels"`
 
-	epub    []byte
+	body    string // marker in the article HTML
 	deleted bool
 }
 
@@ -57,7 +57,7 @@ func newFakeReadeck(t *testing.T) *fakeReadeck {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bookmarks/sync", f.handleSync)
 	mux.HandleFunc("GET /api/bookmarks/{id}", f.handleGet)
-	mux.HandleFunc("GET /api/bookmarks/{id}/article.epub", f.handleEPUB)
+	mux.HandleFunc("GET /api/bookmarks/{id}/article", f.handleArticle)
 	mux.HandleFunc("PATCH /api/bookmarks/{id}", f.handlePatch)
 	mux.HandleFunc("POST /api/bookmarks", f.handleCreate)
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,9 +95,9 @@ func (f *fakeReadeck) change(id string, fn func(b *fakeBookmark)) {
 	b.Updated = f.now
 }
 
-func (f *fakeReadeck) add(id, title string, epub []byte) {
+func (f *fakeReadeck) add(id, title, body string) {
 	f.mu.Lock()
-	f.bookmarks[id] = &fakeBookmark{ID: id, Title: title, Created: f.now, Loaded: true, HasArticle: true, epub: epub}
+	f.bookmarks[id] = &fakeBookmark{ID: id, Title: title, Created: f.now, Loaded: true, HasArticle: true, body: body}
 	f.mu.Unlock()
 	f.change(id, func(*fakeBookmark) {})
 }
@@ -207,10 +207,10 @@ func (f *fakeReadeck) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (f *fakeReadeck) handleEPUB(w http.ResponseWriter, r *http.Request) {
+func (f *fakeReadeck) handleArticle(w http.ResponseWriter, r *http.Request) {
 	if b := f.find(w, r); b != nil {
-		w.Header().Set("Content-Type", "application/epub+zip")
-		_, _ = w.Write(b.epub)
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprintf(w, "<section><p>%s</p></section>", b.body)
 	}
 }
 
