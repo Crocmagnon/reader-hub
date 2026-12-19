@@ -52,7 +52,8 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 
 ## Next step
 
-Plan `docs/plans/2026-12-19-readeck-epub-plan.md` (ses cases) à faire relire à Gabriel (artefact), avec le choix
+Plan `docs/plans/2026-12-19-readeck-epub-plan.md` (ses cases) en relecture par Gabriel
+(artefact https://claude.ai/artifact/V73xDU3zt5NMryk7WYQREX), avec le choix
 du mode d'exécution (recommandé : subagent-driven, implémenteurs Sonnet), puis exécution.
 
 ## Plus tard
@@ -68,6 +69,9 @@ du mode d'exécution (recommandé : subagent-driven, implémenteurs Sonnet), pui
   sans commit) n'a servi qu'au diagnostic : à supprimer.
 
 ## Pour l'utilisateur, non lu
+
+- Plan à relire : https://claude.ai/artifact/V73xDU3zt5NMryk7WYQREX ; question : mode d'exécution (subagent-driven
+  recommandé, ou en ligne dans la session).
 
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
