@@ -1,28 +1,28 @@
 {{define "head"}}<script src="{{htmxURL}}" defer></script>
 {{if .Poll.Running}}<noscript><meta http-equiv="refresh" content="3"></noscript>{{end}}{{/* never in the fragment: htmx parses it without scripting, which would make the refresh live */}}{{end}}
 {{define "content"}}
-<h1>Configuration</h1>
+<h1>{{t "config.title"}}</h1>
 <section class="card">
-<div class="card-head"><h2>Liseuses</h2> <a class="button primary small" href="/web/devices/new">Ajouter une liseuse</a></div>
+<div class="card-head"><h2>{{t "config.devices"}}</h2> <a class="button primary small" href="/web/devices/new">{{t "devices.add"}}</a></div>
 {{with .Devices}}<ul class="items">
-{{range .}}<li class="line"><span class="name">{{.Name}}</span> <a class="edit danger-link" href="/web/devices/{{.ID}}/revoke" aria-label="Révoquer « {{.Name}} »">Révoquer</a>
-<span class="brief">{{.Client}} · dernière synchronisation {{date .LastSync "jamais"}}{{if not .Added.IsZero}} · ajoutée le {{date .Added ""}}{{end}}</span></li>
-{{end}}</ul>{{else}}<p class="empty">Aucune liseuse.</p>{{end}}
+{{range .}}<li class="line"><span class="name">{{.Name}}</span> <a class="edit danger-link" href="/web/devices/{{.ID}}/revoke" aria-label="{{t "devices.revoke_label" .Name}}">{{t "action.revoke"}}</a>
+<span class="brief">{{.Client}} · {{t "devices.last_sync" (date .LastSync (t "date.never"))}}{{if not .Added.IsZero}} · {{t "devices.added_on" (date .Added "")}}{{end}}</span></li>
+{{end}}</ul>{{else}}<p class="empty">{{t "devices.none"}}</p>{{end}}
 </section>
 {{template "sources" .}}
 {{end}}
 
 {{define "sources"}}
 <section class="card" id="sources"{{if .Poll.Running}} hx-get="/web/poll" hx-trigger="every 2s" hx-swap="outerHTML"{{else if not .Poll.Finished.IsZero}} hx-get="/web/poll" hx-trigger="every 60s" hx-swap="outerHTML"{{end}}>
-<div class="card-head"><h2>Sources</h2>
-{{if .Sources}}<form method="post" action="/web/poll" hx-post="/web/poll" hx-target="#sources" hx-swap="outerHTML"><button type="submit" class="button small"{{if .Poll.Running}} disabled{{end}}>Interroger maintenant</button></form>{{end}}</div>
-<div class="poll-state" role="status">{{with .Poll}}{{if .Running}}<p>Interrogation manuelle en cours depuis {{date .Started ""}}…</p>
-{{else if .Err}}<p class="error">Échec de l'interrogation manuelle du {{date .Finished ""}} :</p><code class="error-message">{{.Err}}</code>
-{{else if not .Finished.IsZero}}<p>Interrogation manuelle terminée le {{date .Finished ""}}.</p>{{end}}{{end}}</div>
+<div class="card-head"><h2>{{t "config.sources"}}</h2>
+{{if .Sources}}<form method="post" action="/web/poll" hx-post="/web/poll" hx-target="#sources" hx-swap="outerHTML"><button type="submit" class="button small"{{if .Poll.Running}} disabled{{end}}>{{t "poll.now"}}</button></form>{{end}}</div>
+<div class="poll-state" role="status">{{with .Poll}}{{if .Running}}<p>{{t "poll.running" (date .Started "")}}</p>
+{{else if .Err}}<p class="error">{{t "poll.failed" (date .Finished "")}}</p><code class="error-message">{{.Err}}</code>
+{{else if not .Finished.IsZero}}<p>{{t "poll.finished" (date .Finished "")}}</p>{{end}}{{end}}</div>
 {{with .Sources}}<ul class="items">
-{{range .}}<li class="line"><span class="name">{{.Source}}</span> <span class="count">{{if .Error}}<span class="pill pill-error">Erreur</span>{{else if .LastSuccess.IsZero}}<span class="pill">Jamais interrogée</span>{{else}}<span class="pill pill-ok">OK</span>{{end}}</span>
-{{if or .Error (not .LastSuccess.IsZero)}}<span class="brief">{{if .Error}}en erreur depuis {{date .ErrorSince "—"}} · {{end}}dernier passage réussi {{date .LastSuccess "jamais"}}</span>{{end}}
+{{range .}}<li class="line"><span class="name">{{.Source}}</span> <span class="count">{{if .Error}}<span class="pill pill-error">{{t "poll.error"}}</span>{{else if .LastSuccess.IsZero}}<span class="pill">{{t "poll.never"}}</span>{{else}}<span class="pill pill-ok">OK</span>{{end}}</span>
+{{if or .Error (not .LastSuccess.IsZero)}}<span class="brief">{{if .Error}}{{t "poll.error_since" (date .ErrorSince "—")}} · {{end}}{{t "poll.last_success" (date .LastSuccess (t "date.never"))}}</span>{{end}}
 {{with .Error}}<code class="error-message">{{.}}</code>{{end}}</li>
-{{end}}</ul>{{else}}<p class="empty">Aucune source configurée.</p>{{end}}
+{{end}}</ul>{{else}}<p class="empty">{{t "sources.none"}}</p>{{end}}
 </section>
 {{end}}

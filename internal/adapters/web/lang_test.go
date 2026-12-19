@@ -1,10 +1,15 @@
 package web_test
 
 import (
+	"errors"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 )
 
 func langHarness(t *testing.T, lang string) *harness {
@@ -126,4 +131,32 @@ func newGet(t *testing.T, target, acceptLanguage string) *http.Request {
 	}
 	req.Header.Set("Accept-Language", acceptLanguage)
 	return req
+}
+
+func TestLang_ConfigEnglish(t *testing.T) {
+	h := langHarness(t, "en")
+	if err := h.store.PutDevice(t.Context(), "alice", "old", "Libra", hub.Kobo, "h1", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.get("/web/config")
+	wantBody(t, r, "last sync never", "Revoke", "Poll now")
+	if strings.Contains(r.body, "jamais") {
+		t.Errorf("English page shows French:\n%s", r.body)
+	}
+}
+
+func TestLang_AddDeviceErrorEnglish(t *testing.T) {
+	r := langHarness(t, "en").post("/web/devices", url.Values{"name": {"Libra"}})
+	wantStatus(t, r, http.StatusUnprocessableEntity)
+	wantBody(t, r, "Choose a client.")
+}
+
+func TestLang_ImportEnglish(t *testing.T) {
+	h, shelf, _ := importHarness(t)
+	h.lang = "en"
+	shelf.err = errors.New("HTTP 502")
+	r := h.upload("Dune.epub", strings.NewReader("book"))
+	wantStatus(t, r, http.StatusBadGateway)
+	wantBody(t, r, "Upload to BookOrbit: failed.", "HTTP 502", "Import failed", html.EscapeString("The protected file is kept: you can retry from the import page."))
+	wantBody(t, h.get("/web/import"), "Pending imports", "Retry")
 }

@@ -208,6 +208,9 @@ func TestCatalog_KeysUsed(t *testing.T) {
 	for _, o := range statusOptions {
 		check("statusOptions", "t", o.label)
 	}
+	for _, key := range stepNames {
+		check("stepNames", "t", key)
+	}
 }
 
 func TestPlural(t *testing.T) {

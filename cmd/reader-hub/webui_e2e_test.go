@@ -154,6 +154,7 @@ func (e *env) browserAs(login string) *browser {
 
 func (b *browser) do(req *http.Request) webPage {
 	b.e.t.Helper()
+	req.Header.Set("Accept-Language", "fr")
 	resp, err := b.c.Do(req)
 	if err != nil {
 		b.e.t.Fatal(err)
