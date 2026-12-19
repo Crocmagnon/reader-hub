@@ -17,7 +17,7 @@ relecture finale Opus, une seule PR.
 - [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
 - [ ] Relecture finale de la branche, CI verte, fusion
 
-**Next step** : attendre l'implémenteur de la tâche 3.
+**Next step** : attendre la relecture de la tâche 3.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
@@ -28,10 +28,11 @@ Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérif
 
 ## En cours
 
-- Implémenteur Sonnet de la tâche 3 (base : ce commit), rapport attendu dans
-  `.superpowers/sdd/2026-12-19-i18n-plan/task-3-report.md` ; il traite aussi, en commit séparé, deux
-  mineurs de la relecture de la tâche 2 (test HTTP de `*` / en-tête invalide sans log d'erreur ; clé
-  `config.title` distincte de `nav.config`). À son retour : relecteur Opus. Relance : `ListAgents`.
+- Relecteur Opus de la tâche 3 (cc54c3b..ae9691e). L'implémenteur a ajouté des pluriels via
+  `golang.org/x/text/feature/plural` (même module, pas de nouvelle dépendance), contraire à la spec
+  et à l'ADR (« formuler sans pluriel ») : à trancher avec la relecture, puis mettre spec et ADR en
+  accord et le dire à Gabriel. À son retour : correctifs ou tâche 4. Relance : paquet
+  `.superpowers/sdd/2026-12-19-i18n-plan/review-cc54c3b..ae9691e.diff`.
 
 **Différé à la relecture finale** : arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
 (i18n.go:37). Si go.mod change encore, refaire le vendorHash de flake.nix.
