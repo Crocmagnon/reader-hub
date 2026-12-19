@@ -2,8 +2,7 @@
 
 Plan : `docs/plans/2026-12-19-i18n-plan.md` (ses cases) · spec : `docs/plans/2026-12-19-i18n-design.md`
 · ADR : `docs/decisions/2026-12-19-i18n-x-text.md`.
-Branche `feat/i18n`, worktree `../reader-hub-i18n`. PR : ouverte en brouillon par l'implémenteur de
-la tâche 1. Artefacts : spec https://claude.ai/artifact/1zqhZKqeDjktSBhNuNJ1ZX, plan
+Branche `feat/i18n`, worktree `../reader-hub-i18n`. PR brouillon : https://github.com/Crocmagnon/reader-hub/pull/122. Artefacts : spec https://claude.ai/artifact/1zqhZKqeDjktSBhNuNJ1ZX, plan
 https://claude.ai/artifact/LMjf1GVNgusS5TbM3NJYHy.
 Espace SDD (briefs, rapports, paquets de relecture, ignoré par git) :
 `.superpowers/sdd/2026-12-19-i18n-plan/`.
@@ -18,7 +17,7 @@ relecture finale Opus, une seule PR.
 - [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
 - [ ] Relecture finale de la branche, CI verte, fusion
 
-**Next step** : attendre l'implémenteur de la tâche 1, puis sa relecture.
+**Next step** : attendre la relecture de la tâche 1.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
@@ -29,10 +28,10 @@ Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérif
 
 ## En cours
 
-- Implémenteur Sonnet de la tâche 1 (base 5e2f93f), rapport attendu dans
-  `.superpowers/sdd/2026-12-19-i18n-plan/task-1-report.md` ; il ouvre la PR brouillon. À son retour :
-  paquet de relecture (`scripts/review-package` base 5e2f93f) et relecteur de tâche. Relance :
-  `ListAgents` ; s'il n'est plus listé et n'a rien rapporté, relancer la tâche 1 depuis 5e2f93f.
+- Relecteur Opus de la tâche 1 (5e2f93f..2d61630). À son retour : boucle de correctifs si besoin
+  (reprendre l'implémenteur, commits séparés), sinon cocher la tâche 1 et lancer la tâche 2. Relance :
+  `ListAgents` ; s'il n'est plus listé sans rapport, relancer la relecture avec
+  `.superpowers/sdd/2026-12-19-i18n-plan/review-5e2f93f..2d61630.diff`.
 
 ## Pour l'utilisateur, non lu
 
