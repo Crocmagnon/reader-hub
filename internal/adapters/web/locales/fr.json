@@ -71,7 +71,7 @@
   "filters.then": "puis",
   "filters.title": "Filtres",
   "format.date": "02/01/2006 15:04",
-  "format.percent": "%d %%",
+  "format.percent": "%d\u202f%%",
   "group.card": "Groupe",
   "group.delete.text": "Ses collections faites à la main restent, sans groupe. Les collections générées disparaissent des liseuses à leur prochaine synchronisation.",
   "group.delete.title": "Supprimer un groupe",
