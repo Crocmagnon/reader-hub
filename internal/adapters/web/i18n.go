@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -118,4 +119,9 @@ func (ls *locales) match(acceptLanguage string) *locale {
 	}
 	_, i, _ := ls.matcher.Match(tags...)
 	return ls.list[i]
+}
+
+// percent formats a fraction from 0 to 1, rounded down: 0.996 is not done yet.
+func (l *locale) percent(f float64) string {
+	return l.t("format.percent", int(math.Floor(f*100+1e-9))) // 1e-9: 0.29*100 is 28.999…
 }

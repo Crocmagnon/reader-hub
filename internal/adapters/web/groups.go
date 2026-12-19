@@ -39,7 +39,7 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 	if id != "" {
 		g, err := s.manage.Group(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
-			s.notFound(w, user)
+			s.notFound(w, r, user)
 			return
 		} else if err != nil {
 			s.fail(w, r, "group", err)
@@ -53,14 +53,14 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 	f.page = page{User: user, Title: title}
 	if r.Method != http.MethodPost {
 		f.Suggestions = s.suggest(r, user)
-		s.render(w, http.StatusOK, "group_form", f)
+		s.render(w, r, http.StatusOK, "group_form", f)
 		return
 	}
 
 	g, ok := parseGroupForm(r, &f, configured)
 	if !ok {
 		f.Suggestions = s.suggest(r, user)
-		s.render(w, http.StatusUnprocessableEntity, "group_form", f)
+		s.render(w, r, http.StatusUnprocessableEntity, "group_form", f)
 		return
 	}
 	var err error
@@ -79,14 +79,14 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 		return
 	}
 	if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 		return
 	} else if err != nil {
 		s.fail(w, r, "save group", err)
 		return
 	}
 	f.Suggestions = s.suggest(r, user)
-	s.render(w, http.StatusUnprocessableEntity, "group_form", f)
+	s.render(w, r, http.StatusUnprocessableEntity, "group_form", f)
 }
 
 // parseGroupForm reads the posted form into f and returns the group, or false
@@ -126,7 +126,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 	if ok {
 		if err := s.manage.CheckGroup(r.Context(), user, g); err != nil {
 			if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
-				s.notFound(w, user)
+				s.notFound(w, r, user)
 				return
 			} else if err != nil {
 				s.fail(w, r, "check group", err)
@@ -140,7 +140,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 		FormError   string
 	}{Errors: f.Errors, FormError: f.FormError}
 	if len(f.Errors) > 0 || f.FormError != "" {
-		s.renderPart(w, http.StatusUnprocessableEntity, "group_form", "group_live", data)
+		s.renderPart(w, r, http.StatusUnprocessableEntity, "group_form", "group_live", data)
 		return
 	}
 	var err error
@@ -148,7 +148,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 		s.fail(w, r, "group preview", err)
 		return
 	}
-	s.renderPart(w, http.StatusOK, "group_form", "group_live", data)
+	s.renderPart(w, r, http.StatusOK, "group_form", "group_live", data)
 }
 
 // blocker describes err, a *hub.GroupError or *hub.LibraryError about a
@@ -179,7 +179,7 @@ func (s *server) blocker(r *http.Request, user reading.UserID, err error) (msg, 
 func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	g, err := s.manage.Group(r.Context(), user, hub.GroupID(r.PathValue("id")))
 	if errors.Is(err, hub.ErrNotFound) {
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 		return
 	} else if err != nil {
 		s.fail(w, r, "group", err)
@@ -190,7 +190,7 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 		Name, Error, OtherURL string
 	}{page: page{User: user, Title: "Supprimer un groupe"}, Name: g.Name}
 	if r.Method != http.MethodPost {
-		s.render(w, http.StatusOK, "group_delete", data)
+		s.render(w, r, http.StatusOK, "group_delete", data)
 		return
 	}
 	switch err := s.manage.DeleteGroup(r.Context(), user, g.ID); {
@@ -198,14 +198,14 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 		s.log.Info("group deleted", "user", user, "group", g.ID, "name", g.Name)
 		http.Redirect(w, r, "/web/", http.StatusSeeOther)
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 	default:
 		// Another stored group or collection is invalid: a source left the configuration.
 		if data.Error, data.OtherURL, err = s.blocker(r, user, err); err != nil {
 			s.fail(w, r, "delete group", err)
 			return
 		}
-		s.render(w, http.StatusUnprocessableEntity, "group_delete", data)
+		s.render(w, r, http.StatusUnprocessableEntity, "group_delete", data)
 	}
 }
 

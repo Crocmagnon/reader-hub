@@ -16,8 +16,8 @@ type deviceForm struct {
 	Errors       map[string]string
 }
 
-func (s *server) handleNewDevice(w http.ResponseWriter, _ *http.Request, user reading.UserID) {
-	s.render(w, http.StatusOK, "devices_new", deviceForm{page: page{User: user, Title: "Ajouter une liseuse", Config: true}})
+func (s *server) handleNewDevice(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	s.render(w, r, http.StatusOK, "devices_new", deviceForm{page: page{User: user, Title: "Ajouter une liseuse", Config: true}})
 }
 
 func (s *server) handleAddDevice(w http.ResponseWriter, r *http.Request, user reading.UserID) {
@@ -36,14 +36,14 @@ func (s *server) handleAddDevice(w http.ResponseWriter, r *http.Request, user re
 			return
 		default:
 			s.log.Info("device added", "user", user, "device", id, "name", f.Name)
-			s.render(w, http.StatusOK, "device_token", struct {
+			s.render(w, r, http.StatusOK, "device_token", struct {
 				page
 				Name, Token, DeviceURL string
 			}{page{User: user, Title: "Liseuse ajoutée", Config: true}, f.Name, token, s.cfg.DeviceURL})
 			return
 		}
 	}
-	s.render(w, http.StatusUnprocessableEntity, "devices_new", f)
+	s.render(w, r, http.StatusUnprocessableEntity, "devices_new", f)
 }
 
 // handleRevokeDevice shows the confirmation on GET and revokes on POST.
@@ -55,12 +55,12 @@ func (s *server) handleRevokeDevice(w http.ResponseWriter, r *http.Request, user
 	}
 	i := slices.IndexFunc(devs, func(d hub.DeviceInfo) bool { return string(d.ID) == r.PathValue("id") })
 	if i < 0 {
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 		return
 	}
 	dev := devs[i]
 	if r.Method != http.MethodPost {
-		s.render(w, http.StatusOK, "device_revoke", struct {
+		s.render(w, r, http.StatusOK, "device_revoke", struct {
 			page
 			Name string
 		}{page{User: user, Title: "Révoquer une liseuse", Config: true}, dev.Name})
@@ -68,7 +68,7 @@ func (s *server) handleRevokeDevice(w http.ResponseWriter, r *http.Request, user
 	}
 	switch err := s.manage.RevokeDevice(r.Context(), user, dev.ID); {
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 	case err != nil:
 		s.fail(w, r, "revoke device", err)
 	default:

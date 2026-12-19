@@ -29,7 +29,7 @@ func (s *server) canImport(user reading.UserID) bool {
 func (s *server) importing(h func(http.ResponseWriter, *http.Request, reading.UserID)) func(http.ResponseWriter, *http.Request, reading.UserID) {
 	return func(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 		if !s.canImport(user) {
-			s.notFound(w, user)
+			s.notFound(w, r, user)
 			return
 		}
 		h(w, r, user)
@@ -48,7 +48,7 @@ func (s *server) handleImportPage(w http.ResponseWriter, r *http.Request, user r
 		s.fail(w, r, "pending imports", err)
 		return
 	}
-	s.render(w, http.StatusOK, "import", struct {
+	s.render(w, r, http.StatusOK, "import", struct {
 		page
 		Libraries []importing.Library
 		LibErr    string
@@ -60,28 +60,28 @@ func (s *server) handleImport(w http.ResponseWriter, r *http.Request, user readi
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	if err := r.ParseMultipartForm(1 << 20); err != nil { // beyond 1 MB, parts go to temporary files
 		if mbe := new(http.MaxBytesError); errors.As(err, &mbe) {
-			s.importMessage(w, user, http.StatusRequestEntityTooLarge, "Fichier trop gros (200 Mo maximum)")
+			s.importMessage(w, r, user, http.StatusRequestEntityTooLarge, "Fichier trop gros (200 Mo maximum)")
 			return
 		}
-		s.importMessage(w, user, http.StatusBadRequest, "Formulaire invalide : "+err.Error())
+		s.importMessage(w, r, user, http.StatusBadRequest, "Formulaire invalide : "+err.Error())
 		return
 	}
 	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		s.importMessage(w, user, http.StatusBadRequest, "Aucun fichier reçu.")
+		s.importMessage(w, r, user, http.StatusBadRequest, "Aucun fichier reçu.")
 		return
 	}
 	defer func() { _ = file.Close() }()
 	id, _ := strconv.ParseInt(r.FormValue("library"), 10, 64)
 	libs, err := s.imp.Libraries(r.Context(), user)
 	if err != nil {
-		s.importMessage(w, user, http.StatusBadGateway, "BookOrbit est injoignable : "+err.Error())
+		s.importMessage(w, r, user, http.StatusBadGateway, "BookOrbit est injoignable : "+err.Error())
 		return
 	}
 	i := slices.IndexFunc(libs, func(l importing.Library) bool { return l.ID == importing.LibraryID(id) })
 	if i < 0 {
-		s.importMessage(w, user, http.StatusUnprocessableEntity, "Bibliothèque inconnue.")
+		s.importMessage(w, r, user, http.StatusUnprocessableEntity, "Bibliothèque inconnue.")
 		return
 	}
 	// Not cancelled with the request: an interrupted fulfillment may burn the loan.
@@ -117,7 +117,7 @@ func (s *server) handleDeleteImport(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	if r.Method != http.MethodPost {
-		s.render(w, http.StatusOK, "import_delete", struct {
+		s.render(w, r, http.StatusOK, "import_delete", struct {
 			page
 			Name string
 		}{page{User: user, Title: "Supprimer un import", Import: true}, p.Name})
@@ -128,7 +128,7 @@ func (s *server) handleDeleteImport(w http.ResponseWriter, r *http.Request, user
 		s.log.Info("pending import deleted", "user", user, "import", p.ID, "name", p.Name)
 		http.Redirect(w, r, "/web/import", http.StatusSeeOther)
 	case errors.Is(err, importing.ErrNotFound):
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 	default:
 		s.fail(w, r, "discard import", err)
 	}
@@ -141,7 +141,7 @@ func (s *server) pendingImport(w http.ResponseWriter, r *http.Request, user read
 	case err == nil:
 		return p, true
 	case errors.Is(err, importing.ErrNotFound):
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 	default:
 		s.fail(w, r, "pending import", err)
 	}
@@ -153,30 +153,30 @@ func (s *server) importResult(w http.ResponseWriter, r *http.Request, user readi
 	switch {
 	case err == nil:
 		s.log.Info("book imported", "user", user, "name", name, "library", lib)
-		s.render(w, http.StatusOK, "message", page{User: user, Import: true, Title: "Livre importé", Text: "« " + name + " » ajouté à « " + lib + " »."})
+		s.render(w, r, http.StatusOK, "message", page{User: user, Import: true, Title: "Livre importé", Text: "« " + name + " » ajouté à « " + lib + " »."})
 	case errors.Is(err, importing.ErrUnsupported):
-		s.importMessage(w, user, http.StatusUnprocessableEntity, "Format non pris en charge : un fichier .acsm, .epub ou .pdf est attendu.")
+		s.importMessage(w, r, user, http.StatusUnprocessableEntity, "Format non pris en charge : un fichier .acsm, .epub ou .pdf est attendu.")
 	case errors.Is(err, importing.ErrNotFound):
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 	case errors.As(err, &se):
 		s.log.Warn("import failed", "user", user, "name", name, "err", err, "dir", se.Dir)
 		if se.Dir != "" {
-			s.importMessage(w, user, http.StatusInternalServerError, "« "+name+" » a été téléchargé mais n'a pas pu être enregistré : le livre est conservé côté serveur, contacte l'administrateur.")
+			s.importMessage(w, r, user, http.StatusInternalServerError, "« "+name+" » a été téléchargé mais n'a pas pu être enregistré : le livre est conservé côté serveur, contacte l'administrateur.")
 			return
 		}
 		text := stepNames[se.Step] + " : échec. " + se.Err.Error()
 		if se.Kept {
 			text += " Le fichier protégé est conservé : tu peux réessayer depuis la page d'import."
 		}
-		s.importMessage(w, user, http.StatusBadGateway, text)
+		s.importMessage(w, r, user, http.StatusBadGateway, text)
 	case errors.Is(err, importing.ErrUploaded):
 		s.log.Error("import cleanup failed", "user", user, "name", name, "err", err)
-		s.importMessage(w, user, http.StatusInternalServerError, "« "+name+" » a été envoyé à BookOrbit, mais l'import en attente n'a pas pu être retiré : supprime-le sans le réessayer.")
+		s.importMessage(w, r, user, http.StatusInternalServerError, "« "+name+" » a été envoyé à BookOrbit, mais l'import en attente n'a pas pu être retiré : supprime-le sans le réessayer.")
 	default:
 		s.fail(w, r, "import", err)
 	}
 }
 
-func (s *server) importMessage(w http.ResponseWriter, user reading.UserID, status int, text string) {
-	s.render(w, status, "message", page{User: user, Import: true, Title: "Import échoué", Text: text})
+func (s *server) importMessage(w http.ResponseWriter, r *http.Request, user reading.UserID, status int, text string) {
+	s.render(w, r, status, "message", page{User: user, Import: true, Title: "Import échoué", Text: text})
 }

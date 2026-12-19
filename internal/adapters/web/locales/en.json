@@ -1,5 +1,26 @@
 {
+  "error.internal.title": "Internal error",
+  "error.not_found.text": "This page does not exist.",
+  "error.not_found.title": "Not found",
   "format.date": "2006-01-02 15:04",
   "format.percent": "%d%%",
-  "lang.name": "English"
+  "lang.name": "English",
+  "login.failed.title": "Login failed",
+  "login.invalid_session.text": "The login session is invalid or has expired.",
+  "login.issuer_down.text": "The authentication server is not responding.",
+  "login.issuer_down.title": "Authelia unreachable",
+  "login.no_access.text": "This Authelia account has no access to reader-hub.",
+  "login.no_access.title": "Access denied",
+  "login.refused.title": "Login refused",
+  "login.unverified.text": "Authelia's response could not be verified.",
+  "logout.done.title": "Logged out",
+  "message.login": "Log in",
+  "nav.collections": "Collections",
+  "nav.config": "Configuration",
+  "nav.import": "Import a book",
+  "nav.logout": "Log out",
+  "nav.main": "Main",
+  "session.expired.text": "Nothing was changed.",
+  "session.expired.title": "Session expired",
+  "session.reconnect": "log in again"
 }

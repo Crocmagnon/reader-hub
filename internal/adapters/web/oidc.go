@@ -54,15 +54,16 @@ func (s *server) oauth(p *oidc.Provider) *oauth2.Config {
 	}
 }
 
-func (s *server) issuerDown(w http.ResponseWriter, err error) {
+func (s *server) issuerDown(w http.ResponseWriter, r *http.Request, err error) {
 	s.log.Error("oidc discovery", "err", err)
-	s.message(w, http.StatusBadGateway, "Authelia injoignable", "Le serveur d'authentification ne répond pas.", true)
+	l := s.locale(r)
+	s.message(w, r, http.StatusBadGateway, l.t("login.issuer_down.title"), l.t("login.issuer_down.text"), true)
 }
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	p, err := s.provider()
 	if err != nil {
-		s.issuerDown(w, err)
+		s.issuerDown(w, r, err)
 		return
 	}
 	state, nonce, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
@@ -72,6 +73,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	setCookie(w, loginCookie, "", -1) // cleared on every outcome
+	l := s.locale(r)
 	q := r.URL.Query()
 	var saved []string
 	if c, err := r.Cookie(loginCookie); err == nil {
@@ -79,23 +81,23 @@ func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(saved) != 3 || slices.Contains(saved, "") || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(saved[0])) != 1 {
 		s.log.Warn("login failed", "err", "state missing or mismatched")
-		s.message(w, http.StatusBadRequest, "Connexion échouée", "Session de connexion invalide ou expirée.", true)
+		s.message(w, r, http.StatusBadRequest, l.t("login.failed.title"), l.t("login.invalid_session.text"), true)
 		return
 	}
 	if e := q.Get("error"); e != "" {
 		s.log.Warn("login failed", "err", "issuer answered an error", "error", e)
-		s.message(w, http.StatusBadRequest, "Connexion refusée", q.Get("error_description"), true)
+		s.message(w, r, http.StatusBadRequest, l.t("login.refused.title"), q.Get("error_description"), true)
 		return
 	}
 	p, err := s.provider()
 	if err != nil {
-		s.issuerDown(w, err)
+		s.issuerDown(w, r, err)
 		return
 	}
 	login, err := s.authenticate(r.Context(), p, q.Get("code"), saved[1], saved[2])
 	if err != nil {
 		s.log.Warn("login failed", "err", err)
-		s.message(w, http.StatusBadRequest, "Connexion échouée", "La réponse d'Authelia n'a pas pu être vérifiée.", true)
+		s.message(w, r, http.StatusBadRequest, l.t("login.failed.title"), l.t("login.unverified.text"), true)
 		return
 	}
 	var previous string
@@ -105,7 +107,7 @@ func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	token, user, err := s.manage.Login(r.Context(), login, previous)
 	if errors.Is(err, hub.ErrUnknownLogin) {
 		s.log.Warn("login refused: unknown login", "login", login)
-		s.message(w, http.StatusForbidden, "Accès refusé", "Ce compte Authelia n'a pas d'accès à reader-hub.", false)
+		s.message(w, r, http.StatusForbidden, l.t("login.no_access.title"), l.t("login.no_access.text"), false)
 		return
 	}
 	if err != nil {
@@ -171,7 +173,7 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	setCookie(w, sessionCookie, "", -1)
-	s.message(w, http.StatusOK, "Déconnecté", "", true)
+	s.message(w, r, http.StatusOK, s.locale(r).t("logout.done.title"), "", true)
 }
 
 // withoutBody drops the response body go-oidc appends to a non-200 userinfo

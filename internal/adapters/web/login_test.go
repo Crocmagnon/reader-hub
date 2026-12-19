@@ -65,6 +65,8 @@ type harness struct {
 	// what pollDone receives.
 	polled   chan reading.UserID
 	pollDone chan error
+	// lang is sent as Accept-Language on requests that set none; "" sends nothing.
+	lang string
 }
 
 func newHarness(t *testing.T) *harness { t.Helper(); return newHarnessWith(t, nil) }
@@ -120,7 +122,7 @@ func newHarnessWith(t *testing.T, imp *importing.Service) *harness {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &harness{t: t, issuer: f, ui: ui, client: client, logs: logs, store: store,
-		polls: polls, polled: polled, pollDone: pollDone}
+		polls: polls, polled: polled, pollDone: pollDone, lang: "fr"}
 }
 
 type result struct {
@@ -142,6 +144,9 @@ func (h *harness) do(method, target string) result {
 
 func (h *harness) send(req *http.Request) result {
 	h.t.Helper()
+	if h.lang != "" && req.Header.Get("Accept-Language") == "" {
+		req.Header.Set("Accept-Language", h.lang)
+	}
 	resp, err := h.client.Do(req)
 	if err != nil {
 		h.t.Fatal(err)

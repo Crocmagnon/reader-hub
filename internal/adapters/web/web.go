@@ -7,12 +7,12 @@ import (
 	"embed"
 	"encoding/hex"
 	"errors"
+	"html"
 	"html/template"
 	"io"
+	"io/fs"
 	"log/slog"
-	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -67,13 +67,14 @@ type Config struct {
 }
 
 type server struct {
-	cfg    Config
-	manage *hub.ManageService
-	imp    *importing.Service // nil: no Adobe import
-	polls  *hub.ManualPolls
-	log    *slog.Logger
-	pages  map[string]*template.Template
-	paris  *time.Location
+	cfg     Config
+	manage  *hub.ManageService
+	imp     *importing.Service // nil: no Adobe import
+	polls   *hub.ManualPolls
+	log     *slog.Logger
+	locales *locales
+	pages   map[*locale]map[string]*template.Template
+	paris   *time.Location
 
 	mu   sync.Mutex
 	prov *oidc.Provider // built on the first successful discovery
@@ -88,10 +89,27 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *h
 	if err != nil {
 		panic(err) // cmd imports time/tzdata
 	}
-	s := &server{cfg: cfg, manage: manage, imp: imp, polls: polls, log: log, pages: map[string]*template.Template{}, paris: paris}
-	funcs := template.FuncMap{"date": s.date, "styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL }, "percent": percent, "join": join, "statusText": statusText, "canImport": s.canImport}
-	for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "group_form", "group_delete", "order", "config", "import", "import_delete"} {
-		s.pages[name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
+	catalogs, err := fs.Sub(localeFS, "locales")
+	if err != nil {
+		return nil, err
+	}
+	ls, err := loadLocales(catalogs)
+	if err != nil {
+		return nil, err
+	}
+	s := &server{cfg: cfg, manage: manage, imp: imp, polls: polls, log: log, locales: ls, pages: map[*locale]map[string]*template.Template{}, paris: paris}
+	for _, l := range ls.list {
+		funcs := template.FuncMap{
+			"t":        l.t,
+			"lang":     l.lang,
+			"date":     func(t time.Time, unknown string) string { return s.date(l, t, unknown) },
+			"styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL },
+			"percent": l.percent, "join": join, "statusText": statusText, "canImport": s.canImport,
+		}
+		s.pages[l] = map[string]*template.Template{}
+		for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "group_form", "group_delete", "order", "config", "import", "import_delete"} {
+			s.pages[l][name] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html"))
+		}
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /web", http.RedirectHandler("/web/", http.StatusSeeOther))
@@ -155,10 +173,11 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *h
 		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(faviconSVG)
 	})
-	mux.HandleFunc("/web/", func(w http.ResponseWriter, r *http.Request) { s.notFound(w, s.sessionUser(r)) }) // anything else under /web/
+	mux.HandleFunc("/web/", func(w http.ResponseWriter, r *http.Request) { s.notFound(w, r, s.sessionUser(r)) }) // anything else under /web/
 	protected := new(http.CrossOriginProtection).Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Add("Vary", "Accept-Language")
 		w.Header().Set("Cache-Control", "no-store")
 		protected.ServeHTTP(w, r)
 	}), nil
@@ -173,14 +192,19 @@ type page struct {
 	Import      bool // an import page, for the navigation; neither: a collections page
 }
 
-func (s *server) render(w http.ResponseWriter, status int, name string, data any) {
-	s.renderPart(w, status, name, "layout", data)
+// locale returns the catalog that best fits r's Accept-Language.
+func (s *server) locale(r *http.Request) *locale {
+	return s.locales.match(r.Header.Get("Accept-Language"))
+}
+
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	s.renderPart(w, r, status, name, "layout", data)
 }
 
 // renderPart renders the template part of page name: "layout" for the whole page.
-func (s *server) renderPart(w http.ResponseWriter, status int, name, part string, data any) {
+func (s *server) renderPart(w http.ResponseWriter, r *http.Request, status int, name, part string, data any) {
 	var buf bytes.Buffer
-	if err := s.pages[name].ExecuteTemplate(&buf, part, data); err != nil {
+	if err := s.pages[s.locale(r)][name].ExecuteTemplate(&buf, part, data); err != nil {
 		s.log.Error("render", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -190,13 +214,15 @@ func (s *server) renderPart(w http.ResponseWriter, status int, name, part string
 	_, _ = buf.WriteTo(w)
 }
 
-func (s *server) message(w http.ResponseWriter, status int, title, text string, loginLink bool) {
-	s.render(w, status, "message", page{Title: title, Text: text, LoginLink: loginLink})
+// message shows a page with a title and a text, both already translated.
+func (s *server) message(w http.ResponseWriter, r *http.Request, status int, title, text string, loginLink bool) {
+	s.render(w, r, status, "message", page{Title: title, Text: text, LoginLink: loginLink})
 }
 
 // notFound shows the not-found page, with the navigation when user is set.
-func (s *server) notFound(w http.ResponseWriter, user reading.UserID) {
-	s.render(w, http.StatusNotFound, "message", page{User: user, Title: "Introuvable", Text: "Cette page n'existe pas."})
+func (s *server) notFound(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	l := s.locale(r)
+	s.render(w, r, http.StatusNotFound, "message", page{User: user, Title: l.t("error.not_found.title"), Text: l.t("error.not_found.text")})
 }
 
 // sessionUser returns the user of r's session, or "" without a valid one.
@@ -210,21 +236,16 @@ func (s *server) sessionUser(r *http.Request) reading.UserID {
 }
 
 // date formats t in Europe/Paris, or returns unknown for a zero time.
-func (s *server) date(t time.Time, unknown string) string {
+func (s *server) date(l *locale, t time.Time, unknown string) string {
 	if t.IsZero() {
 		return unknown
 	}
-	return t.In(s.paris).Format("02/01/2006 15:04")
-}
-
-// percent formats a fraction from 0 to 1, rounded down: 0.996 is not done yet.
-func percent(f float64) string {
-	return strconv.Itoa(int(math.Floor(f*100+1e-9))) + "\u202f%" // 1e-9: 0.29*100 is 28.999…
+	return t.In(s.paris).Format(l.t("format.date"))
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	s.log.Error(what, "path", r.URL.Path, "err", err)
-	s.render(w, http.StatusInternalServerError, "message", page{User: s.sessionUser(r), Title: "Erreur interne"})
+	s.render(w, r, http.StatusInternalServerError, "message", page{User: s.sessionUser(r), Title: s.locale(r).t("error.internal.title")})
 }
 
 // authed passes the session's user to h. Without a valid session, a GET is
@@ -250,10 +271,12 @@ func (s *server) authed(h func(w http.ResponseWriter, r *http.Request, user read
 		if htmx { // swapped into a page: no second layout, and no redirect for the XHR to follow
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = io.WriteString(w, `<p>Session expirée — <a href="/web/login">se reconnecter</a></p>`)
+			l := s.locale(r)
+			_, _ = io.WriteString(w, `<p>`+html.EscapeString(l.t("session.expired.title"))+` — <a href="/web/login">`+html.EscapeString(l.t("session.reconnect"))+`</a></p>`)
 			return
 		}
-		s.message(w, http.StatusUnauthorized, "Session expirée", "Rien n'a été modifié.", true)
+		l := s.locale(r)
+		s.message(w, r, http.StatusUnauthorized, l.t("session.expired.title"), l.t("session.expired.text"), true)
 	}
 }
 
@@ -269,7 +292,7 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request, user reading
 		return
 	}
 	views, lone := groupViews(groups, libs)
-	s.render(w, http.StatusOK, "home", struct {
+	s.render(w, r, http.StatusOK, "home", struct {
 		page
 		Libraries []hub.LibraryInfo // without a group
 		Groups    []groupView
@@ -287,11 +310,11 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request, user readi
 		s.fail(w, r, "sources", err)
 		return
 	}
-	s.render(w, http.StatusOK, "config", struct {
+	s.render(w, r, http.StatusOK, "config", struct {
 		page
 		sourcesData
 		Devices []hub.DeviceInfo
-	}{page{User: user, Title: "Configuration", Config: true}, sources, devs})
+	}{page{User: user, Title: s.locale(r).t("nav.config"), Config: true}, sources, devs})
 }
 
 func join(s []string) string { return strings.Join(s, ", ") }

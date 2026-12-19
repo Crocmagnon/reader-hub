@@ -1,5 +1,26 @@
 {
+  "error.internal.title": "Erreur interne",
+  "error.not_found.text": "Cette page n'existe pas.",
+  "error.not_found.title": "Introuvable",
   "format.date": "02/01/2006 15:04",
   "format.percent": "%d\u202f%%",
-  "lang.name": "Français"
+  "lang.name": "Français",
+  "login.failed.title": "Connexion échouée",
+  "login.invalid_session.text": "Session de connexion invalide ou expirée.",
+  "login.issuer_down.text": "Le serveur d'authentification ne répond pas.",
+  "login.issuer_down.title": "Authelia injoignable",
+  "login.no_access.text": "Ce compte Authelia n'a pas d'accès à reader-hub.",
+  "login.no_access.title": "Accès refusé",
+  "login.refused.title": "Connexion refusée",
+  "login.unverified.text": "La réponse d'Authelia n'a pas pu être vérifiée.",
+  "logout.done.title": "Déconnecté",
+  "message.login": "Se connecter",
+  "nav.collections": "Collections",
+  "nav.config": "Configuration",
+  "nav.import": "Importer un livre",
+  "nav.logout": "Se déconnecter",
+  "nav.main": "Principale",
+  "session.expired.text": "Rien n'a été modifié.",
+  "session.expired.title": "Session expirée",
+  "session.reconnect": "se reconnecter"
 }

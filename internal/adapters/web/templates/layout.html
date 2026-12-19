@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="fr">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,8 +11,8 @@
 <body>
 <header>
 <a href="/web/">reader-hub</a>
-{{if .User}}<nav aria-label="Principale"><a href="/web/"{{if not (or .Config .Import)}} aria-current="page"{{end}}>Collections</a>{{if canImport .User}} <a href="/web/import"{{if .Import}} aria-current="page"{{end}}>Importer un livre</a>{{end}} <a href="/web/config"{{if .Config}} aria-current="page"{{end}}>Configuration</a></nav>
-<form method="post" action="/web/logout"><button type="submit">Se déconnecter</button></form>{{end}}
+{{if .User}}<nav aria-label="{{t "nav.main"}}"><a href="/web/"{{if not (or .Config .Import)}} aria-current="page"{{end}}>{{t "nav.collections"}}</a>{{if canImport .User}} <a href="/web/import"{{if .Import}} aria-current="page"{{end}}>{{t "nav.import"}}</a>{{end}} <a href="/web/config"{{if .Config}} aria-current="page"{{end}}>{{t "nav.config"}}</a></nav>
+<form method="post" action="/web/logout"><button type="submit">{{t "nav.logout"}}</button></form>{{end}}
 </header>
 <main>
 {{template "content" .}}
