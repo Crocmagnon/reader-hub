@@ -142,7 +142,7 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
   `func smallerEnough(jpegLen, pngLen int) bool` (`2*jpegLen <= pngLen`) ; `reencode` qui renvoie les octets et le type à
   embarquer (`image/jpeg` si réencodé, sinon l'entrée inchangée).
 
-- [ ] **Step 1: Tests** — les images sont générées dans les tests : un bruit pseudo-aléatoire déterministe
+- [x] **Step 1: Tests** — les images sont générées dans les tests : un bruit pseudo-aléatoire déterministe
   (`math/rand/v2` avec une graine fixe) donne un PNG photographique lourd.
   ```go
   func TestReencode_OpaqueLargePNG(t *testing.T)      // 800×800 opaque bruité (> 256 Ko) → "image/jpeg", len ≤ len(png)/2, mêmes dimensions (image.DecodeConfig)
@@ -164,18 +164,18 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
   ```
   Côté Miniflux : `TestFetchImage_SizeAndType` passe la limite à `16 << 20` (un fichier de 3 Mo est accepté, un de
   `16<<20 + 1` refusé).
-- [ ] **Step 2: Vérifier qu'ils échouent** — `go test ./internal/lib/articlebook ./internal/adapters/miniflux` :
+- [x] **Step 2: Vérifier qu'ils échouent** — `go test ./internal/lib/articlebook ./internal/adapters/miniflux` :
   FAIL (`reencode` non défini).
-- [ ] **Step 3: Implémenter `reencode`** dans l'ordre : type `image/png` et `len > 256<<10`, sinon retour ;
+- [x] **Step 3: Implémenter `reencode`** dans l'ordre : type `image/png` et `len > 256<<10`, sinon retour ;
   `image.DecodeConfig`, au-delà de 40 Mpx retour ; `png.Decode` ; opacité via `image.Image.At(...).RGBA()`
   (ou `Opaque()` si l'image l'implémente : `*image.NRGBA`, `*image.RGBA`, `*image.Gray`, `*image.Paletted`…) ;
   `jpeg.Encode` qualité 90 ; `smallerEnough`. Chaque image réencodée journalise
   `slog.Info("articlebook: image reencoded", "article", a.ID, "from", len(png), "to", len(jpg), "width", w, "height", h)`
   (l'appel de `slog` peut se faire dans `Build`, qui connaît l'article).
-- [ ] **Step 4: Brancher dans `Build`** juste après `fetch`, avant le plafond par image et le budget ; l'extension
+- [x] **Step 4: Brancher dans `Build`** juste après `fetch`, avant le plafond par image et le budget ; l'extension
   vient du type renvoyé.
-- [ ] **Step 5: Vérifier** — `mise run test` : PASS.
-- [ ] **Step 6: Commit** — `feat(articlebook): reencode large opaque PNGs as JPEG`
+- [x] **Step 5: Vérifier** — `mise run test` : PASS.
+- [x] **Step 6: Commit** — `feat(articlebook): reencode large opaque PNGs as JPEG`
 
 ### Task 4: Readeck construit son EPUB
 

@@ -8,10 +8,10 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 3 (réencodage PNG → JPEG), correction 1/5 (8b7e750) re-relue : constats 1 et 2 adressés, reste le mineur 3
-(journal : `url` = URL de l'article, pas `src` de l'image). Correction 2/5 faite (d16f23a), re-relecture en cours (voir « En cours »), puis cocher la tâche 3 dans le plan et lancer la tâche 4 (Readeck construit son EPUB), puis la
-tâche 5 (essai réel sur la stack locale), puis relecture finale de toute la branche (`references/final-review.md`
-du skill subagent-driven-development), CI verte, merge selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
+Tâche 4 (Readeck construit son EPUB) : attendre l'implémenteur (voir « En cours »), relecture de tâche Opus
+(`task-reviewer-prompt.md`, `reviewer-instructions.md`), puis tâche 5 (essai réel sur la stack locale), relecture
+finale de toute la branche (`references/final-review.md` du skill subagent-driven-development), CI verte, merge
+selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
 Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
 Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
@@ -24,13 +24,16 @@ implémenteurs ne stagent que leurs fichiers ; je commite `state.md` et le plan 
 Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
-- [ ] Tâche 3, réencodage : a0a9c4e (BASE 1402a4a), relecture « Needs fixes », correction 1/5 en 8b7e750 (re-relue, un mineur ouvert), correction 2/5 en d16f23a, re-relecture en cours.
+- [x] Tâche 3, réencodage : a0a9c4e..d16f23a, deux corrections, re-relecture propre (2026-12-19).
 - [ ] Tâche 4, Readeck. Vérifier que son fetcher lit au plus 16 Mo bruts (⚠️ de la relecture 3).
 - [ ] Tâche 5, essai réel.
 
 Mineurs reportés (à montrer à la relecture finale) :
 - Tâche 1 : helpers de test `unzip`/`keys` dupliqués entre `miniflux` et `articlebook` (tolérable).
 - Tâche 3 : réencodage insensible au contexte (ajouté au « Plus tard » de la spec).
+- Tâche 3 : `shorten` coupe `src` à l'octet 64, peut trancher un caractère UTF-8 (cosmétique, le journal l'échappe).
+- Tâche 3 : `src` loggué sans `Redacted()` ; accepté, une URL d'image d'article avec `user:pass@` est exotique et
+  déjà publique dans l'article.
 
 Rulings :
 - Une seule PR pour tout le plan (les tâches ne sont pas des phases livrables séparément) — coût si faux : PR plus
@@ -55,11 +58,11 @@ Rulings :
 
 ## En cours
 
-- Re-relecture Opus de la correction 2/5 de la tâche 3 (agent `adf3df1289d33202e`), 8b7e750..d16f23a, paquet
-  `review-8b7e750..d16f23a.diff` : constat 3 (`src` de l'image dans les journaux, abrégé à 64 octets par `shorten`)
-  et la ligne « Plus tard » du design. Si adressé sans casse Important+ : cocher la tâche 3 (a0a9c4e..d16f23a) dans
-  le plan, lancer la tâche 4 (brief via `task-brief`, implémenteur Sonnet neuf). Sinon correction 3/5 via
-  l'implémenteur `a2211037d5cf7aeaf`. S'il n'est plus listé sans avoir rendu, relancer avec `re-review-prompt.md`.
+- Implémenteur de la tâche 4 (Sonnet, brief `task-4-brief.md`, rapport `task-4-report.md`), BASE = le commit
+  `state` qui précède son travail. À son retour : vérifier rapport (RED/GREEN, commandes), `review-package` BASE..HEAD,
+  relecture Opus avec `task-reviewer-prompt.md` + `reviewer-instructions.md` + `constraints.md`, en lui demandant de
+  vérifier la limite de 16 Mo bruts du fetcher. S'il n'est plus listé sans avoir rendu, relancer un implémenteur
+  neuf avec le même brief.
 
 ## Diagnostic (fait, 2026-12-19)
 
@@ -82,8 +85,8 @@ Rulings :
 
 ## Pour l'utilisateur, non lu
 
-- La relecture de la tâche 3 avait trouvé que le test du garde-fou 40 Mpx passait même sans le garde ; corrigé
-  (8b7e750 : le test échoue sans le garde, « allocated 50104264 bytes »), re-relecture en cours.
+- Tâche 3 terminée (a0a9c4e..d16f23a) : garde-fou 40 Mpx testé pour de vrai, journaux avec le `src` de l'image ;
+  deux mineurs reportés à la relecture finale. Tâche 4 lancée.
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.
