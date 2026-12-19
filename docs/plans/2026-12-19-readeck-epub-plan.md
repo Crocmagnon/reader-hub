@@ -110,7 +110,7 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
 **Interfaces:**
 - Consumes: `Article`, `Build` (tâche 1).
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
   ```go
   func TestBuild_Header(t *testing.T)
   // Description "A short summary." → chapitre contient `<p class="desc">A short summary.</p>`, après le <h1>
@@ -120,13 +120,13 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
   // Description "", Authors nil, ReadingTime 0 → ni `class="desc"`, ni "By ", ni "minute"
   ```
   Le chapitre doit rester du XML valide (`parseStrict`).
-- [ ] **Step 2: Vérifier qu'ils échouent** — `go test ./internal/lib/articlebook -run TestBuild_Header` : FAIL.
-- [ ] **Step 3: Implémenter** dans le gabarit : `<p class="desc">` entre le `<h1>` et `<ul class="info">` ; dans la
+- [x] **Step 2: Vérifier qu'ils échouent** — `go test ./internal/lib/articlebook -run TestBuild_Header` : FAIL.
+- [x] **Step 3: Implémenter** dans le gabarit : `<p class="desc">` entre le `<h1>` et `<ul class="info">` ; dans la
   liste, après le site et la date : `By <auteurs joints par ", ">`, puis le lien, puis le temps de lecture. Les
   textes passent par `xmlChars`. Le `{{.Author}}` de la tâche 1 disparaît au profit de la liste.
-- [ ] **Step 4: Miniflux** — `TestEntry_Article` vérifie `ReadingTime` recopié depuis `reading_time`.
-- [ ] **Step 5: Vérifier** — `mise run test` : PASS.
-- [ ] **Step 6: Commit** — `feat(articlebook): description, authors and reading time in the article header`
+- [x] **Step 4: Miniflux** — `TestEntry_Article` vérifie `ReadingTime` recopié depuis `reading_time`.
+- [x] **Step 5: Vérifier** — `mise run test` : PASS.
+- [x] **Step 6: Commit** — `feat(articlebook): description, authors and reading time in the article header`
 
 ### Task 3: Réencodage des PNG opaques en JPEG
 
