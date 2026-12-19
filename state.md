@@ -8,7 +8,7 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 4 (Readeck construit son EPUB) : implémentée (e34f3f3), relecture « Needs fixes », correction 1/5 faite (6b823a8), re-relecture en cours (voir « En cours »), puis tâche 5 (essai réel sur la stack locale), relecture
+Tâche 5 (essai réel sur la stack locale), en cours (essai réel sur la stack locale), relecture
 finale de toute la branche (`references/final-review.md` du skill subagent-driven-development), CI verte, merge
 selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
@@ -24,7 +24,7 @@ Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
 - [x] Tâche 3, réencodage : a0a9c4e..d16f23a, deux corrections, re-relecture propre (2026-12-19).
-- [ ] Tâche 4, Readeck : e34f3f3 (BASE db5e34b), relecture « Needs fixes », correction 1/5 en 6b823a8, re-relecture en cours.
+- [x] Tâche 4, Readeck : e34f3f3..6b823a8, une correction (garde `/bm/` contournable par `..`), re-relecture propre (2026-12-19).
 - [ ] Tâche 5, essai réel.
 
 Mineurs reportés (à montrer à la relecture finale) :
@@ -59,11 +59,9 @@ Rulings :
 
 ## En cours
 
-- Re-relecture Opus de la correction 1/5 de la tâche 4 (agent `ac51f3a686e25b8a2`), e34f3f3..6b823a8, paquet
-  `review-e34f3f3..6b823a8.diff` : garde `/bm/` (préfixe + chemin non encodé + `path.Clean`), test de la limite exacte,
-  deux lignes « Plus tard » de la spec. Propre : cocher la tâche 4 (e34f3f3..6b823a8), lancer la tâche 5 (essai réel
-  sur la stack locale). Sinon correction 2/5 via l'implémenteur `a2f1950ca706c1227`. S'il n'est plus listé sans avoir
-  rendu, relancer avec `re-review-prompt.md` et ces constats.
+- Tâche 5 (essai réel) menée par moi : `dev/stack/up.sh` (pile `run/`), article avec la grosse image de
+  `.cache/issue60.epub` + un SVG servi depuis `run/www/`, ajouté à Readeck, EPUB téléchargé par l'API appareil.
+  Si la session est coupée : `dev/stack/down.sh` puis recommencer.
 
 ## Diagnostic (fait, 2026-12-19)
 
@@ -86,8 +84,8 @@ Rulings :
 
 ## Pour l'utilisateur, non lu
 
-- Tâche 3 terminée (a0a9c4e..d16f23a) : garde-fou 40 Mpx testé pour de vrai, journaux avec le `src` de l'image ;
-  deux mineurs reportés à la relecture finale. Tâche 4 lancée.
+- Tâches 3 et 4 terminées. Faille trouvée et corrigée en tâche 4 : la garde `/bm/` se contournait par `..` (GET avec
+  jeton vers l'API Readeck). Essai réel en cours.
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.

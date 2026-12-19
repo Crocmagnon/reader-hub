@@ -191,7 +191,7 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
 - Consumes: `articlebook.Article`, `Build`, `ImageExt`, `Limits{}`.
 - Produces: `func (c *Client) fetchImage(ctx context.Context, rawURL string) ([]byte, string, error)`.
 
-- [ ] **Step 1: Tests du fetcher** (`images_test.go`, serveur `httptest`) :
+- [x] **Step 1: Tests du fetcher** (`images_test.go`, serveur `httptest`) :
   ```go
   func TestFetchImage_BmPathAnyHost(t *testing.T)
   // "https://readeck.example.org/bm/ab/abc/_resources/x.png?v=1" → requête sur le serveur de test,
@@ -200,7 +200,7 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
   func TestFetchImage_TypeFromHeader(t *testing.T)   // Content-Type "image/svg+xml; charset=utf-8" → "image/svg+xml" ; "text/html" → erreur
   func TestFetchImage_RawCap(t *testing.T)           // corps de 16<<20 + 1 octets → erreur
   ```
-- [ ] **Step 2: Test de `File`** — remplacer `TestClient_File` :
+- [x] **Step 2: Test de `File`** — remplacer `TestClient_File` :
   ```go
   func TestClient_FileBuildsEPUB(t *testing.T)
   // serveur : GET /api/bookmarks/x1 → {"id":"x1","title":"T","site_name":"S","authors":["A"],"lang":"en",
@@ -211,20 +211,20 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
   // "About 3 minutes read", `class="desc"`, la date "2026-12-01".
   func TestClient_FileArticleError(t *testing.T) // /article répond 500 → File renvoie une erreur
   ```
-- [ ] **Step 3: Vérifier qu'ils échouent** — `go test ./internal/adapters/readeck` : FAIL.
-- [ ] **Step 4: Implémenter.** `File` : `getJSON` des métadonnées (structure locale avec `title`, `site_name`,
+- [x] **Step 3: Vérifier qu'ils échouent** — `go test ./internal/adapters/readeck` : FAIL.
+- [x] **Step 4: Implémenter.** `File` : `getJSON` des métadonnées (structure locale avec `title`, `site_name`,
   `authors`, `lang`, `description`, `url`, `reading_time`, `published *time.Time`), puis `c.do(GET, …/article,
   "text/html")` lu en entier, puis `articlebook.Build(ctx, a, c.fetchImage, articlebook.Limits{})`. `fetchImage` :
   `url.Parse`, refus si le chemin ne commence pas par `/bm/`, puis `c.do(GET, path+"?"+RawQuery si non vide, "image/*")`
   (réutilise jeton et client), `io.LimitReader(16<<20 + 1)`, type = `mime.ParseMediaType(Content-Type)`, accepté
   s'il figure dans `articlebook.ImageExt`. `c.do` reçoit un chemin : ajouter la requête au chemin.
-- [ ] **Step 5: e2e** — `fakeReadeck` sert `GET /api/bookmarks/{id}/article` (HTML `<p>` + le marqueur passé à
+- [x] **Step 5: e2e** — `fakeReadeck` sert `GET /api/bookmarks/{id}/article` (HTML `<p>` + le marqueur passé à
   `add`) à la place de `article.epub` ; `add(id, title, body string)`. Les comparaisons `bytes.Equal(body,
   epub("b1"))` deviennent `epubHas(t, body, "b1")` (le zip s'ouvre et son chapitre contient le marqueur). Les
   `setFail("GET /api/bookmarks/b2/article.epub")` visent `/article`. Le commentaire « five Readeck routes » est
   mis à jour.
-- [ ] **Step 6: Vérifier** — `mise run test` et `mise run lint` : PASS.
-- [ ] **Step 7: Commit** — `feat(readeck): build the article EPUB in reader-hub`
+- [x] **Step 6: Vérifier** — `mise run test` et `mise run lint` : PASS.
+- [x] **Step 7: Commit** — `feat(readeck): build the article EPUB in reader-hub`
 
 ### Task 5: Essai réel sur la stack locale
 
