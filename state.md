@@ -54,8 +54,8 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 ## Next step
 
 Exécution subagent-driven du plan (cases dans le plan). PR brouillon
-[#123](https://github.com/Crocmagnon/reader-hub/pull/123). Tâche 1 (déplacement vers `internal/lib/articlebook`) en
-cours, BASE e2ed2c0. Briefs et rapports : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git).
+[#123](https://github.com/Crocmagnon/reader-hub/pull/123). Tâche 1 faite (e2ed2c0..7bc1ee6, relecture propre). Tâche 2 (en-tête étoffé) en cours, BASE = commit
+d'état qui suit 7bc1ee6. Briefs et rapports : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git).
 
 Rulings :
 - Une seule PR pour tout le plan (les tâches ne sont pas des phases livrables séparément) — coût si faux : PR plus
@@ -70,9 +70,9 @@ Miniflux ne détecte jamais de svg) ; rien d'autre.
 
 ## En cours
 
-- Implémenteur tâche 1 (Sonnet, en fond). À son retour : `review-package` BASE..HEAD, relecteur de tâche (Opus),
-  boucle de correction, puis tâche 2. S'il a disparu sans rapport (`ListAgents`), relancer avec le brief
-  `task-1-brief.md` depuis l'état de `git log`.
+- Implémenteur tâche 2 (Sonnet, en fond). Retour → `review-package` BASE..HEAD, relecteur Opus avec
+  `reviewer-instructions.md`/`constraints.md`. Mineurs de la tâche 1 confiés à la tâche 2 : journal `url` à côté de
+  `article`, commentaire de provenance du gabarit, commentaire de `unzip` dans `miniflux/book_test.go`.
 
 ## Plus tard
 

@@ -79,26 +79,26 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
 - Produces (package `miniflux`) : `func (e entry) article() articlebook.Article` et
   `var limits = articlebook.Limits{ImageBytes: 2 << 20, TotalBytes: 5 << 20, Timeout: 60 * time.Second}`.
 
-- [ ] **Step 1: Déplacer les fichiers avec `git mv`**, puis adapter les noms de package et les imports.
+- [x] **Step 1: Déplacer les fichiers avec `git mv`**, puis adapter les noms de package et les imports.
   `toXHTML` et `xmlChars` restent non exportés dans `articlebook`.
-- [ ] **Step 2: Réécrire les tests `TestBuildEPUB_*` dans `articlebook/book_test.go`** contre `Build`, avec un
+- [x] **Step 2: Réécrire les tests `TestBuildEPUB_*` dans `articlebook/book_test.go`** contre `Build`, avec un
   `testArticle(html string) Article` équivalent à `testEntry` (ID `urn:reader-hub:miniflux:abc`, Site `The Blog`,
   Authors `[]string{"Jane Doe"}`) et les limites Miniflux. Attentes inchangées. Ajouter :
   ```go
   func TestBuild_ImageCapPerImage(t *testing.T) // ImageBytes: 100 ; image de 101 octets → alt texte, pas de fichier
   func TestBuild_ZeroLimitsBoundNothing(t *testing.T) // Limits{} ; trois images de 3 Mo → trois fichiers
   ```
-- [ ] **Step 3: Implémenter `Build`** à partir de `buildEPUB`. Le plafond par image se vérifie maintenant dans
+- [x] **Step 3: Implémenter `Build`** à partir de `buildEPUB`. Le plafond par image se vérifie maintenant dans
   `Build` (`lim.ImageBytes > 0 && len(data) > lim.ImageBytes` → refusée). Le budget et le délai ne s'appliquent que
   s'ils sont non nuls. Le gabarit garde exactement son rendu actuel : `Site` → `{{.Site}}`, le premier auteur
   → `{{.Author}}`.
-- [ ] **Step 4: `miniflux.Client.File`** appelle `articlebook.Build(ctx, e.article(), c.fetch, limits)`.
+- [x] **Step 4: `miniflux.Client.File`** appelle `articlebook.Build(ctx, e.article(), c.fetch, limits)`.
   `article()` remplit : `ID` = `"urn:reader-hub:miniflux:" + entryUID(e.Feed.SiteURL, e.ID)`, `Site` = titre du
   flux, `Authors` = `[e.Author]` si non vide, `Date` = `CreatedAt`, `Lang` = `Language`.
   Test `TestEntry_Article` : ces champs sur `testEntry`.
-- [ ] **Step 5: Vérifier** — `mise run test` et `mise run lint` : PASS. `git grep -n "miniflux/epub"` ne renvoie
+- [x] **Step 5: Vérifier** — `mise run test` et `mise run lint` : PASS. `git grep -n "miniflux/epub"` ne renvoie
   rien.
-- [ ] **Step 6: Commit** — `refactor: move the article EPUB builder to internal/lib/articlebook`
+- [x] **Step 6: Commit** — `refactor: move the article EPUB builder to internal/lib/articlebook`
 
 ### Task 2: Gabarit étoffé (description, auteurs, temps de lecture)
 
