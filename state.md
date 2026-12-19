@@ -38,8 +38,8 @@ Mineurs reportés (à montrer à la relecture finale) :
 - Tâche 3 : `shorten` coupe `src` à l'octet 64, peut trancher un caractère UTF-8 (cosmétique, le journal l'échappe).
 - Tâche 3 : `src` loggué sans `Redacted()` ; accepté, une URL d'image d'article avec `user:pass@` est exotique et
   déjà publique dans l'article.
-- Tâche 4 : sous-chemin Readeck et 404 non traduit, ajoutés au « Plus tard » de la spec. SVG accepté aussi pour
-  Miniflux (`ImageExt` partagé) : voulu par la spec (ligne 80).
+- Tâche 4 : sous-chemin Readeck et 404 non traduit, ajoutés au « Plus tard » de la spec. SVG : Miniflux le refuse toujours
+  en pratique (`http.DetectContentType` ne donne jamais `image/svg+xml`).
 
 Rulings :
 - Une seule PR pour tout le plan (les tâches ne sont pas des phases livrables séparément) — coût si faux : PR plus
@@ -81,6 +81,13 @@ Rulings :
   l'hôte de la requête, accessibles sans jeton ; l'export Readeck ajoute description, « By », temps de lecture.
 
 ## Plus tard
+
+- EPUB Readeck (relecture finale) : surlignages et notes (`<rd-annotation>` → `<mark>` + notes), note du signet,
+  image principale des signets photo/vidéo, que l'export Readeck montrait ; quasi absents à la première détection,
+  seul moment où le fichier est téléchargé.
+- Mémoire du réencodage : un PNG 16 bits de 40 Mpx sous 16 Mo se décode en ~320 Mo (non mesuré).
+- Doublons : limite 16 Mo nommée `maxImageBytes`/`maxFetchBytes` ; structure des métadonnées Readeck redéclarée
+  entre `Item` et `File`.
 
 - EPUB déposés sur la SD hors reader-hub : pré-décodage firmware ou décodage interruptible (reader-xteink).
 - WebP, BookOrbit. Voir aussi le « Plus tard » de la spec.
