@@ -8,7 +8,7 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 4 (Readeck construit son EPUB) : implémentée (e34f3f3), attendre la relecture Opus (voir « En cours »), puis tâche 5 (essai réel sur la stack locale), relecture
+Tâche 4 (Readeck construit son EPUB) : implémentée (e34f3f3), relecture « Needs fixes », correction 1/5 en cours (voir « En cours »), puis tâche 5 (essai réel sur la stack locale), relecture
 finale de toute la branche (`references/final-review.md` du skill subagent-driven-development), CI verte, merge
 selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
@@ -24,7 +24,7 @@ Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
 - [x] Tâche 3, réencodage : a0a9c4e..d16f23a, deux corrections, re-relecture propre (2026-12-19).
-- [ ] Tâche 4, Readeck : e34f3f3 (BASE db5e34b), relecture en cours.
+- [ ] Tâche 4, Readeck : e34f3f3 (BASE db5e34b), relecture « Needs fixes », correction 1/5 en cours.
 - [ ] Tâche 5, essai réel.
 
 Mineurs reportés (à montrer à la relecture finale) :
@@ -33,6 +33,8 @@ Mineurs reportés (à montrer à la relecture finale) :
 - Tâche 3 : `shorten` coupe `src` à l'octet 64, peut trancher un caractère UTF-8 (cosmétique, le journal l'échappe).
 - Tâche 3 : `src` loggué sans `Redacted()` ; accepté, une URL d'image d'article avec `user:pass@` est exotique et
   déjà publique dans l'article.
+- Tâche 4 : sous-chemin Readeck et 404 non traduit, ajoutés au « Plus tard » de la spec. SVG accepté aussi pour
+  Miniflux (`ImageExt` partagé) : voulu par la spec (ligne 80).
 
 Rulings :
 - Une seule PR pour tout le plan (les tâches ne sont pas des phases livrables séparément) — coût si faux : PR plus
@@ -57,12 +59,12 @@ Rulings :
 
 ## En cours
 
-- Relecture Opus de la tâche 4 (agent `aeacffca47749d5f0`), db5e34b..e34f3f3, consigne remplie
-  `task-4-review-prompt.md`, paquet `review-db5e34b..e34f3f3.diff` ; risques nommés : limite 16 Mo, chemins `/bm/`
-  seulement vers l'URL configurée, RED de compilation seulement, `webui_e2e_test.go` hors brief. Implémenteur
-  `a2f1950ca706c1227` (commit e34f3f3, rapport `task-4-report.md`) à reprendre pour les corrections. Relecture propre :
-  cocher la tâche 4, lancer la tâche 5 (essai réel, moi-même ou un implémenteur). S'il n'est plus listé sans avoir
-  rendu, relancer avec la même consigne.
+- Implémenteur de la tâche 4 (`a2f1950ca706c1227`) repris pour la correction 1/5 : garde `/bm/` contournable par
+  `..` et `%2e%2e`/`..%2f` (prouvé par la relecture : GET avec jeton vers `/api/…`), exiger chemin propre et non
+  encodé ; test de la limite exacte 16 Mo. Commit séparé, rapport « Fix round 1 ». À son retour : `review-package`
+  e34f3f3..HEAD, re-relecture Opus (`re-review-prompt.md`) de ces deux constats. Puis cocher la tâche 4 et lancer la
+  tâche 5. S'il n'est plus listé sans avoir rendu, implémenteur neuf avec `task-4-brief.md`, le rapport et ces
+  constats.
 
 ## Diagnostic (fait, 2026-12-19)
 

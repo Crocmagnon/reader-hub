@@ -214,3 +214,6 @@ reconnaît pas le SVG). Il est accepté s'il figure dans `imageExt`, SVG compris
 - Réduire la taille en pixels des très grandes images, si le JPEG pleine taille reste lent.
 - Les articles Readeck stockés avant le déploiement gardent l'export Readeck : pas de retéléchargement.
 - Le réencodage d'une image (jusqu'à 40 Mpx) ignore le contexte : `Limits.Timeout` ne l'interrompt pas.
+- Readeck servi sous un sous-chemin (`https://h/readeck`) : ses images sont en `/readeck/bm/…`, refusées par le
+  fetcher, et disparaissent de l'EPUB.
+- Un 404 de Readeck sur un article n'est pas traduit en `ErrNotFound` (comme avant ce changement).
