@@ -104,7 +104,7 @@ Déplacement sans changement de rendu : les tests existants, déplacés, passent
 
 **Files:**
 - Modify: `internal/lib/articlebook/chapter.html.tmpl`, `book.go`, `book_test.go`
-- Modify: `internal/adapters/miniflux/book.go` (champ `ReadingTime int \`json:"reading_time"\`` dans `entry`, recopié
+- Modify: `internal/adapters/miniflux/book.go` (champ ``ReadingTime int `json:"reading_time"` `` dans `entry`, recopié
   dans `article()`), `book_test.go`
 
 **Interfaces:**
