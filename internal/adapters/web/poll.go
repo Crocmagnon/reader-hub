@@ -36,5 +36,5 @@ func (s *server) handlePollState(w http.ResponseWriter, r *http.Request, user re
 		s.fail(w, r, "sources", err)
 		return
 	}
-	s.renderPart(w, http.StatusOK, "config", "sources", data)
+	s.renderPart(w, r, http.StatusOK, "config", "sources", data)
 }

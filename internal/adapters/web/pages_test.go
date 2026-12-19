@@ -275,7 +275,7 @@ func TestWeb_LibraryLifecycle(t *testing.T) {
 
 	confirm := h.get("/web/libraries/" + string(lib.ID) + "/delete")
 	wantStatus(t, confirm, http.StatusOK)
-	wantBody(t, confirm, ("Les documents qui ne sont dans aucune autre collection seront retirés des liseuses à leur prochaine synchronisation. L'état de lecture est conservé."))
+	wantBody(t, confirm, html.EscapeString("Les documents qui ne sont dans aucune autre collection seront retirés des liseuses à leur prochaine synchronisation. L'état de lecture est conservé."))
 	wantRedirect(t, h.post("/web/libraries/"+string(lib.ID)+"/delete", nil), http.StatusSeeOther, "/web/")
 	if libs := h.libraries("alice"); len(libs) != 0 {
 		t.Errorf("after delete: %+v", libs)
@@ -854,7 +854,7 @@ func TestWeb_GroupPreview(t *testing.T) {
 
 	r = h.post("/web/groups/vide/preview", groupForm("Vide", "none"), htmx...)
 	wantStatus(t, r, http.StatusOK)
-	wantBody(t, r, "Ce groupe n'apparaîtra pas sur les liseuses : il n'a aucune collection à montrer.")
+	wantBody(t, r, html.EscapeString("Ce groupe n'apparaîtra pas sur les liseuses : il n'a aucune collection à montrer."))
 
 	wantStatus(t, h.post("/web/groups/bobg/preview", groupForm("Bob", "none"), htmx...), http.StatusNotFound)
 	wantStatus(t, h.post("/web/groups/nope/preview", groupForm("Nope", "none"), htmx...), http.StatusNotFound)
@@ -885,7 +885,7 @@ func TestWeb_GroupLivePreview(t *testing.T) {
 		t.Errorf("preview saved: %+v", groups)
 	}
 	wantBody(t, h.post("/web/groups/g1/preview", groupForm("Un", "none"), htmx...),
-		"Ce groupe n'apparaîtra pas sur les liseuses")
+		html.EscapeString("Ce groupe n'apparaîtra pas sur les liseuses"))
 
 	r = h.post("/web/groups/new/preview", groupForm("", "label"), htmx...)
 	wantStatus(t, r, http.StatusUnprocessableEntity)

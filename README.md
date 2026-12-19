@@ -25,11 +25,16 @@ them. Finishing a book and finishing an article do the same thing, whatever the 
   group can generate one collection per tag, author or series.
 - **Reading state** per document, uniform across sources: unread, reading or read, and a position.
   Synced between devices and replicated to the source.
-- **Web UI** (in French, OIDC login, works without JavaScript): devices, state of the sources and
+- **Web UI** (OIDC login, works without JavaScript): devices, state of the sources and
   polling on demand, collections and groups (with a live preview when JavaScript is on), display
   order, Adobe book import.
 - **Firmware updates**: the clients update over the air, reader-hub relaying their GitHub
   releases.
+
+**Languages.** The web UI is in English and French, picked from the browser's `Accept-Language`
+(English when nothing matches). To add a language, copy
+`internal/adapters/web/locales/en.json` to `<tag>.json` with a BCP 47 tag (`de`, `pt-BR`),
+translate every value, and run `mise run test`: it checks that every key is there.
 
 ![Collections and their groups](docs/screenshots/collections.png)
 

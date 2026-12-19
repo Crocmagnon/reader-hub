@@ -50,10 +50,10 @@ func (s *server) renderOrder(w http.ResponseWriter, r *http.Request, user readin
 		s.fail(w, r, "order", err)
 		return
 	}
-	s.renderPart(w, http.StatusOK, "order", part, struct {
+	s.renderPart(w, r, http.StatusOK, "order", part, struct {
 		page
 		Rows []orderRow
-	}{page{User: user, Title: "Ordre d'affichage"}, orderRows(items)})
+	}{page{User: user, Title: s.locale(r).t("order.title")}, orderRows(items)})
 }
 
 // handleMove moves a collection (kind libraries) or a group (kind groups) one
@@ -91,7 +91,7 @@ func (s *server) move(w http.ResponseWriter, r *http.Request, user reading.UserI
 		}
 		http.Redirect(w, r, "/web/order", http.StatusSeeOther)
 	case errors.Is(err, hub.ErrNotFound):
-		s.notFound(w, user)
+		s.notFound(w, r, user)
 	default:
 		s.fail(w, r, "move", err)
 	}

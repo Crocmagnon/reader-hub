@@ -1,15 +1,15 @@
 {{define "head"}}<script src="{{htmxURL}}" defer></script>{{end}}
 {{define "content"}}
-<h1>Ordre d'affichage</h1>
-<p class="lead">Les liseuses affichent les groupes et les collections dans cet ordre.</p>
+<h1>{{.Title}}</h1>
+<p class="lead">{{t "order.lead"}}</p>
 {{template "tree" .}}
-<p><a href="/web/">Retour à l'accueil</a></p>
+<p><a href="/web/">{{t "order.back"}}</a></p>
 {{end}}
 {{define "tree"}}<ol id="order" class="order">
 {{range .Rows}}{{$r := .}}<li class="card">{{template "row" .}}
 {{if eq .Kind "groups"}}{{if or .Collections .Generated}}<ol>
 {{range .Collections}}<li>{{template "row" .}}</li>
-{{end}}{{with .Generated}}<li class="generated"><details><summary>{{len .}} collection{{if gt (len .) 1}}s{{end}} par {{template "repeat" $r.By}}, par ordre alphabétique</summary>
+{{end}}{{with .Generated}}<li class="generated"><details><summary>{{plural "order.generated" (len .) (repeatName $r.By)}}</summary>
 <ul>{{range .}}<li>{{.Name}}</li>{{end}}</ul></details></li>
 {{end}}</ol>{{end}}
 {{end}}</li>
@@ -18,6 +18,6 @@
 {{/* An item's name and its move buttons, each only when the move is possible. */}}
 {{define "row"}}<div class="order-row"><span>{{.Name}}</span>
 {{if or .Up .Down}}<form method="post" action="/web/{{.Kind}}/{{.ID}}/move" hx-post="/web/{{.Kind}}/{{.ID}}/move" hx-target="#order" hx-swap="outerHTML">
-{{if .Up}}<button name="dir" value="up" id="up-{{.Kind}}-{{.ID}}" aria-label="Monter « {{.Name}} »">↑</button>{{end}}
-{{if .Down}}<button name="dir" value="down" id="down-{{.Kind}}-{{.ID}}" aria-label="Descendre « {{.Name}} »">↓</button>{{end}}
+{{if .Up}}<button name="dir" value="up" id="up-{{.Kind}}-{{.ID}}" aria-label="{{t "order.up" .Name}}">↑</button>{{end}}
+{{if .Down}}<button name="dir" value="down" id="down-{{.Kind}}-{{.ID}}" aria-label="{{t "order.down" .Name}}">↓</button>{{end}}
 </form>{{end}}</div>{{end}}

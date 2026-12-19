@@ -69,7 +69,7 @@ func TestWeb_PollFailureIsShown(t *testing.T) {
 	h.pollDone <- errors.New("user alice: readeck: <boom>")
 	h.polls.Wait()
 	r := h.get("/web/poll")
-	wantBody(t, r, "Échec de l'interrogation manuelle", `role="status"`, "user alice: readeck: &lt;boom&gt;")
+	wantBody(t, r, "Échec de l&#39;interrogation manuelle", `role="status"`, "user alice: readeck: &lt;boom&gt;")
 }
 
 func TestWeb_PollRefreshWithAnExpiredSessionStops(t *testing.T) {

@@ -41,10 +41,11 @@ test. The report says exactly what was verified and what was not.
   types.
 - Domain types are strongly typed so that invalid states do not compile where possible: named
   types for identifiers, structs with unexported fields that only a validating constructor builds.
-- SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency, with one
-  exception: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2` for the web UI's OIDC login
+- SQLite through `modernc.org/sqlite` only (no cgo). No other third-party dependency, with two
+  exceptions: `github.com/coreos/go-oidc/v3` and `golang.org/x/oauth2` for the web UI's OIDC login
   (with go-oidc's `go-jose`), because login security belongs to mature, reviewed code rather than a
-  reimplementation.
+  reimplementation; and `golang.org/x/text` for the web UI's language matching (see
+  `docs/decisions/2026-12-19-i18n-x-text.md`).
 
 ## Design
 
@@ -63,7 +64,9 @@ test. The report says exactly what was verified and what was not.
 `docs/superpowers/specs/2026-12-01-adobe-import-design.md` (Adobe import spec) and
 `docs/superpowers/plans/2026-12-01-adobe-import.md` (plan of the Adobe import) and
 `docs/superpowers/specs/2026-12-04-excluded-series-design.md` (excluded series spec) and
-`docs/superpowers/plans/2026-12-04-excluded-series.md` (plan of the excluded series).
+`docs/superpowers/plans/2026-12-04-excluded-series.md` (plan of the excluded series) and
+`docs/plans/2026-12-19-i18n-design.md` (web UI translation spec) and
+`docs/plans/2026-12-19-i18n-plan.md` (plan of the web UI translation).
 
 Vision and cross-repository tracking of the ecosystem (reader-hub, reader-kobo, reader-xteink,
 BookOrbit): `docs/plans/ecosystem.md` is the vision document (open threads, standing decisions) and covers

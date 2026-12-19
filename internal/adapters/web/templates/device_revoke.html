@@ -1,7 +1,7 @@
 {{define "content"}}
-<h1>Révoquer « {{.Name}} »</h1>
-<p>La liseuse ne pourra plus se synchroniser. Ses lectures déjà synchronisées sont conservées.</p>
+<h1>{{t "devices.revoke_label" .Name}}</h1>
+<p>{{t "devices.revoke_text"}}</p>
 <form method="post">
-<div class="form-bar"><button type="submit" class="danger">Révoquer</button> <a class="button" href="/web/config">Annuler</a></div>
+<div class="form-bar"><button type="submit" class="danger">{{t "action.revoke"}}</button> <a class="button" href="/web/config">{{t "action.cancel"}}</a></div>
 </form>
 {{end}}
