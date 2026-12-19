@@ -21,13 +21,13 @@ corps de la PR, vendorHash de flake.nix à refaire si go.mod change.
 - [x] Tâche 3 : pages collections, groupes, ordre (19/12, 1cc5f28..ace337f, relecture OK)
 - [x] Tâche 4 : pages configuration, appareils, import (19/12, 2ca17e6 + mineurs 617d7b7 + `\u202f`
   rétabli 1e00c83, relecture OK, re-relecture OK)
-- [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale), implémenteur en cours
+- [x] Tâche 5 : README et captures anglaises (19/12, ca09125 → a41392a après rebase ; test réel fr/en
+  sur la stack locale concluant ; relue par la relecture finale)
 - [ ] Relecture finale de la branche (Opus, skill `relecture`, verdict avec SHA), CI verte, PR prête,
   fusion selon `CLAUDE.md` (squash, `--match-head-commit`)
 
-**Next step** : récupérer le rapport de l'implémenteur de la tâche 5 ; relecture de la tâche 5 (Opus),
-puis relecture finale de la branche (Opus), qui couvre aussi 1e00c83 (commit d'un caractère de la
-session principale).
+**Next step** : récupérer le verdict de la relecture finale (Opus) sur efdc57c ; correctifs puis
+re-relecture par le même relecteur (`SendMessage`), ou CI verte, PR prête et fusion selon `CLAUDE.md`.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison, pas go-i18n ; README et captures en anglais ;
@@ -44,13 +44,12 @@ test réel concluant) : ce n'est pas une approbation à redemander.
 
 ## En cours
 
-- Implémenteur Sonnet « Implement Task 5: README and screenshots » : démarre la stack locale depuis
-  ce worktree, refait les trois captures en anglais, test réel fr/en, `down.sh`, commit, coche la PR.
-  S'il n'est plus listé sans rapport : vérifier `docker ps` (stack à arrêter avec `down.sh`), puis
-  relancer avec le brief `task-5-brief.md`. Session « Issue 59 » prévenue ; elle attend la stack : lui envoyer un message (« Issue 59 »)
-  dès que `down.sh` a tourné.
+- Relecteur final Opus « Final review of i18n branch », base origin/main 2d9326d, tête efdc57c
+  (branche rebasée sur main le 19/12, force-with-lease). S'il n'est plus listé sans rapport : relancer
+  avec le même brief (but, décisions, essais réels de la tâche 5, points différés ci-dessous).
+  Ne pas relancer la stack locale : « Issue 59 » l'utilise désormais.
 
-**Différé à la relecture finale** : étape absente de `stepNames` affiche « : failed. » (déjà le cas
+**Différé à la relecture finale** (transmis au relecteur final) : étape absente de `stepNames` affiche « : failed. » (déjà le cas
 avant) ; l'e2e force `Accept-Language: fr`, aucun parcours e2e en anglais ; arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
 (i18n.go, `t`) ; mise en minuscules après un préfixe (`statusText`, `lowerFirst`) fausse pour
 l'allemand (noté dans « Later » de la spec) ; clés `.one` exigées même pour une langue sans forme one.
