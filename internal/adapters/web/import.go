@@ -81,7 +81,7 @@ func (s *server) handleImport(w http.ResponseWriter, r *http.Request, user readi
 		s.importMessage(w, r, user, http.StatusBadGateway, l.t("import.unreachable", err.Error()))
 		return
 	}
-	i := slices.IndexFunc(libs, func(l importing.Library) bool { return l.ID == importing.LibraryID(id) })
+	i := slices.IndexFunc(libs, func(lib importing.Library) bool { return lib.ID == importing.LibraryID(id) })
 	if i < 0 {
 		s.importMessage(w, r, user, http.StatusUnprocessableEntity, l.t("import.unknown_library"))
 		return
@@ -101,7 +101,7 @@ func (s *server) handleRetryImport(w http.ResponseWriter, r *http.Request, user 
 	}
 	libName := strconv.FormatInt(int64(p.Library), 10)
 	if libs, err := s.imp.Libraries(r.Context(), user); err == nil {
-		if i := slices.IndexFunc(libs, func(l importing.Library) bool { return l.ID == p.Library }); i >= 0 {
+		if i := slices.IndexFunc(libs, func(lib importing.Library) bool { return lib.ID == p.Library }); i >= 0 {
 			libName = libs[i].Name
 		}
 	}
