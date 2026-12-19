@@ -23,12 +23,12 @@ corps de la PR, vendorHash de flake.nix à refaire si go.mod change.
   rétabli 1e00c83, relecture OK, re-relecture OK)
 - [x] Tâche 5 : README et captures anglaises (19/12, ca09125 → a41392a après rebase ; test réel fr/en
   sur la stack locale concluant ; relue par la relecture finale)
-- [ ] Relecture finale de la branche (Opus, skill `relecture`, verdict avec SHA), CI verte, PR prête,
-  fusion selon `CLAUDE.md` (squash, `--match-head-commit`)
+- [x] Relecture finale de la branche (Opus) : fusionnable sur efdc57c, deux mineurs corrigés (c3c4cf0 :
+  verbes de format comparés entre catalogues, `lang.name` retiré), re-relecture fusionnable sur 69799c3 ;
+  CI verte ; PR prête et fusionnée (squash) le 19/12
 
-**Next step** : récupérer la re-relecture du relecteur final sur 69799c3 (c3c4cf0 : verbes de format
-vérifiés entre catalogues, `lang.name` retiré ; 69799c3 : cases du plan cochées). Si fusionnable :
-CI verte sur la tête, `gh pr ready 122`, fusion squash `--match-head-commit` selon `CLAUDE.md`.
+**Next step** : après la fusion, retirer le worktree `../reader-hub-i18n` ; proposer à Gabriel la
+suppression des artefacts spec et plan (lecture terminée).
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison, pas go-i18n ; README et captures en anglais ;
@@ -45,11 +45,10 @@ test réel concluant) : ce n'est pas une approbation à redemander.
 
 ## En cours
 
-- Relecteur final Opus « Final review of i18n branch » : re-relecture de efdc57c..69799c3 demandée
-  par `SendMessage`. S'il ne répond plus : nouveau relecteur Opus avec le SHA déjà relu (efdc57c),
-  son verdict (fusionnable) et ce diff.
+(rien)
 
-**Différé à la relecture finale** (transmis au relecteur final) : étape absente de `stepNames` affiche « : failed. » (déjà le cas
+**Points différés, jugés non bloquants par la relecture finale** (à reprendre si le besoin se montre ;
+la vérification des verbes ne reconnaît ni un `%` isolé ni `%[1]s`) : étape absente de `stepNames` affiche « : failed. » (déjà le cas
 avant) ; l'e2e force `Accept-Language: fr`, aucun parcours e2e en anglais ; arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
 (i18n.go, `t`) ; mise en minuscules après un préfixe (`statusText`, `lowerFirst`) fausse pour
 l'allemand (noté dans « Later » de la spec) ; clés `.one` exigées même pour une langue sans forme one.
