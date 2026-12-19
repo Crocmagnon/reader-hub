@@ -25,6 +25,7 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 - Confirmé après le constat sur le post-traitement : on garde la génération. Le rendu EPUB sort de `miniflux` dans
   un package commun `internal/lib/articlebook`, étoffé (description, auteurs, temps de lecture en anglais),
   branché sur Miniflux et Readeck avec une entrée commune.
+- Limites d'images par source (option a) : Miniflux garde les siennes, Readeck sans plafond ni budget.
 
 - Corriger côté reader-hub, pas dans le firmware pour l'instant.
 - reader-hub génère lui-même l'EPUB Readeck avec le générateur déjà utilisé pour Miniflux : un seul chemin pour les
@@ -50,9 +51,8 @@ Transféré depuis une session reader-xteink le 2026-12-19. Sujet précédent (t
 
 ## Next step
 
-Spec écrite : `docs/plans/2026-12-19-readeck-epub-design.md` (non commitée). Builder check fait ; réponse de Gabriel sur les limites, puis mise à jour de la spec (dont : images Readeck =
-tout chemin `/bm/` téléchargé depuis l'URL configurée, quel que soit l'hôte, mon choix), artefact `reader-hub: docs/plans/2026-12-19-readeck-epub-design.md` pour Gabriel, puis plan
-(`superpowers:writing-plans`).
+Approbation de la spec par Gabriel (artefact https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R, rev b23ec1d), puis
+plan `docs/plans/2026-12-19-readeck-epub-plan.md` (`superpowers:writing-plans`).
 
 ## Plus tard
 
@@ -68,12 +68,9 @@ tout chemin `/bm/` téléchargé depuis l'URL configurée, quel que soit l'hôte
 
 ## Pour l'utilisateur, non lu
 
-- Question (2026-12-19) : limites d'images pour Readeck. Les plafonds Miniflux (2 Mo/image, 5 Mo/article, 60 s,
-  jpeg/png/gif/webp) feraient perdre des images que l'export Readeck montre aujourd'hui. Options : (a) limites par
-  source, Readeck sans budget, garde-fou 16 Mo/fichier, types servis par Readeck dont SVG (recommandé) ; (b) relever
-  les limites communes ; (c) accepter la perte.
-
-
+- Spec à lire et approuver : https://claude.ai/artifact/MmWK45u6ddThTaFGT3rf9R (dans la page : limites par source
+  retenues, images Readeck sur tout chemin `/bm/` quel que soit l'hôte, garde-fous 16 Mo et 40 Mpx, temps de
+  lecture en anglais).
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.
