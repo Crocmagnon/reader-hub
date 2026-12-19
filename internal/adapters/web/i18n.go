@@ -11,7 +11,10 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/feature/plural"
 	"golang.org/x/text/language"
+
+	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 )
 
 //go:embed locales/*.json
@@ -37,6 +40,28 @@ func (l *locale) t(key string, args ...any) string {
 		return msg
 	}
 	return fmt.Sprintf(msg, args...)
+}
+
+// plural returns the text of key+".one" or key+".other" by the language's
+// cardinal rule for n, filled with n then args.
+func (l *locale) plural(key string, n int, args ...any) string {
+	suffix := ".other"
+	if plural.Cardinal.MatchPlural(l.tag, n, 0, 0, 0, 0) == plural.One {
+		suffix = ".one"
+	}
+	return l.t(key+suffix, append([]any{n}, args...)...)
+}
+
+// repeatName is what a repeating group generates collections by, as text.
+func (l *locale) repeatName(by hub.RepeatKey) string {
+	switch by {
+	case hub.RepeatLabel:
+		return l.t("repeat.label")
+	case hub.RepeatAuthor:
+		return l.t("repeat.author")
+	default:
+		return l.t("repeat.series")
+	}
 }
 
 // lang is the BCP 47 tag, for the html lang attribute.

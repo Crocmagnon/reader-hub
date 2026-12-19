@@ -1,28 +1,28 @@
 {{define "content"}}
 <div class="page-head">
-<h1>Collections</h1>
-<p class="actions"><a class="button primary" href="/web/libraries/new">Créer une collection</a> <a class="button" href="/web/groups/new">Créer un groupe</a> <a class="button" href="/web/order">Ordre d'affichage</a></p>
+<h1>{{t "home.title"}}</h1>
+<p class="actions"><a class="button primary" href="/web/libraries/new">{{t "home.new_library"}}</a> <a class="button" href="/web/groups/new">{{t "home.new_group"}}</a> <a class="button" href="/web/order">{{t "home.order"}}</a></p>
 </div>
 {{with .Libraries}}<section class="card">
-<div class="card-head"><h2>Hors groupe</h2></div>
+<div class="card-head"><h2>{{t "home.ungrouped"}}</h2></div>
 <ul class="items">
 {{range .}}{{template "item" .}}{{end}}
 </ul>
 </section>{{end}}
 {{range .Groups}}{{$g := .Group}}{{$n := .Generated}}
 <section class="card">
-<div class="card-head"><h2>{{$g.Name}}</h2> <a class="edit" href="/web/groups/{{$g.ID}}">Modifier le groupe</a></div>
+<div class="card-head"><h2>{{$g.Name}}</h2> <a class="edit" href="/web/groups/{{$g.ID}}">{{t "home.edit_group"}}</a></div>
 <ul class="items">
 {{range .Manual}}{{template "item" .}}{{end}}
-{{with $g.Repeat}}<li><a class="row generated" href="/web/groups/{{$g.ID}}"><span class="name">{{$n}} collection{{if gt $n 1}}s{{end}} par {{template "repeat" .By}}</span> <span class="brief">{{template "brief" .Template}}</span> <span class="count">›</span></a></li>{{end}}
+{{with $g.Repeat}}<li><a class="row generated" href="/web/groups/{{$g.ID}}"><span class="name">{{plural "home.generated" $n (repeatName .By)}}</span> <span class="brief">{{template "brief" .Template}}</span> <span class="count">›</span></a></li>{{end}}
 </ul>
-{{if not (or .Manual $g.Repeat)}}<p class="empty">Aucune collection.</p>{{end}}
+{{if not (or .Manual $g.Repeat)}}<p class="empty">{{t "home.no_collection"}}</p>{{end}}
 </section>
 {{else}}
-<p>Aucun groupe.</p>
+<p>{{t "home.no_group"}}</p>
 {{end}}
 {{end}}
-{{define "item"}}<li><a class="row" href="/web/libraries/{{.ID}}"><span class="name">{{.Name}}</span> <span class="brief">{{template "brief" .Library}}</span> <span class="count">{{.Count}} document{{if gt .Count 1}}s{{end}} ›</span></a></li>
+{{define "item"}}<li><a class="row" href="/web/libraries/{{.ID}}"><span class="name">{{.Name}}</span> <span class="brief">{{template "brief" .Library}}</span> <span class="count">{{plural "count.documents" .Count}} ›</span></a></li>
 {{end}}
 {{/* A collection's filters in one line: sources, status, sort, labels, excluded series. */}}
-{{define "brief"}}{{join .Sources}} · {{template "status" .}} · {{template "sort" .}}{{if or .Labels .ExcludedLabels}} · {{template "labels" .}}{{end}}{{with .ExcludedSeries}} · sauf les séries {{join .}}{{end}}{{if .Max}} · max {{.Max}}{{end}}{{end}}
+{{define "brief"}}{{join .Sources}} · {{template "status" .}} · {{template "sort" .}}{{if or .Labels .ExcludedLabels}} · {{template "labels" .}}{{end}}{{with .ExcludedSeries}} · {{t "brief.series_except" (join .)}}{{end}}{{if .Max}} · {{t "brief.max" .Max}}{{end}}{{end}}

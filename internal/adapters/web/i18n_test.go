@@ -3,9 +3,13 @@ package web
 import (
 	"html/template"
 	"io/fs"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"golang.org/x/text/language"
 )
 
 func TestLoadLocales_RealCatalogs(t *testing.T) {
@@ -135,5 +139,88 @@ func TestT_EscapedByTemplate(t *testing.T) {
 	}
 	if want := "&lt;b&gt;x&lt;/b&gt;"; sb.String() != want {
 		t.Errorf("got %q, want %q", sb.String(), want)
+	}
+}
+
+var (
+	templateKeys = regexp.MustCompile(`(?:\{\{|\()\s*(t|plural) "([^"]+)"`)
+	goKeys       = regexp.MustCompile(`\.(t|plural)\("([^"]+)"`)
+)
+
+// TestCatalog_KeysUsed fails on a key that templates or code ask for and en.json lacks.
+func TestCatalog_KeysUsed(t *testing.T) {
+	sub, err := fs.Sub(localeFS, "locales")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err := loadLocales(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	en := ls.list[0].msgs
+	check := func(where, fn, key string) {
+		t.Helper()
+		keys := []string{key}
+		if fn == "plural" {
+			keys = []string{key + ".one", key + ".other"}
+		}
+		for _, k := range keys {
+			if _, ok := en[k]; !ok {
+				t.Errorf("%s: key %q is not in en.json", where, k)
+			}
+		}
+	}
+
+	tmpls, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil || len(tmpls) == 0 {
+		t.Fatalf("templates: %v, %v", tmpls, err)
+	}
+	for _, f := range tmpls {
+		b, err := fs.ReadFile(templateFS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range templateKeys.FindAllStringSubmatch(string(b), -1) {
+			check(f, m[1], m[2])
+		}
+	}
+
+	files, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range goKeys.FindAllStringSubmatch(string(b), -1) {
+			check(f.Name(), m[1], m[2])
+		}
+	}
+
+	for _, key := range problemMessages {
+		check("problemMessages", "t", key)
+	}
+	for _, o := range statusOptions {
+		check("statusOptions", "t", o.label)
+	}
+}
+
+func TestPlural(t *testing.T) {
+	l := &locale{tag: language.English, msgs: map[string]string{"k.one": "%d doc of %s", "k.other": "%d docs of %s"}}
+	fr := &locale{tag: language.French, msgs: l.msgs}
+	tests := []struct {
+		l    *locale
+		n    int
+		want string
+	}{{l, 0, "0 docs of x"}, {l, 1, "1 doc of x"}, {l, 2, "2 docs of x"}, {fr, 0, "0 doc of x"}, {fr, 1, "1 doc of x"}, {fr, 2, "2 docs of x"}}
+	for _, tt := range tests {
+		if got := tt.l.plural("k", tt.n, "x"); got != tt.want {
+			t.Errorf("%s plural(%d) = %q, want %q", tt.l.tag, tt.n, got, tt.want)
+		}
 	}
 }

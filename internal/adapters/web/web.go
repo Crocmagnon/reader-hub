@@ -104,7 +104,8 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *h
 			"lang":     l.lang,
 			"date":     func(t time.Time, unknown string) string { return s.date(l, t, unknown) },
 			"styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL },
-			"percent": l.percent, "join": join, "statusText": statusText, "canImport": s.canImport,
+			"percent": l.percent, "plural": l.plural, "repeatName": l.repeatName, "join": join,
+			"statusText": func(f hub.StatusFilter) string { return statusText(l, f) }, "canImport": s.canImport,
 		}
 		s.pages[l] = map[string]*template.Template{}
 		for _, name := range []string{"home", "message", "devices_new", "device_token", "device_revoke", "library_form", "library_delete", "group_form", "group_delete", "order", "config", "import", "import_delete"} {

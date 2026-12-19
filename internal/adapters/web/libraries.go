@@ -18,41 +18,42 @@ type problemKey struct {
 	problem hub.Problem
 }
 
-// problemMessages are full sentences: they show next to a field, and lowercased
-// after "La collection « X » est invalide : " for another collection or group.
+// problemMessages are catalog keys of full sentences: they show next to a
+// field, and lowercased after "La collection « X » est invalide : " for another
+// collection or group.
 var problemMessages = map[problemKey]string{
-	{"id", hub.ProblemRequired}:           "Son identifiant manque.",
-	{"id", hub.ProblemInvalid}:            "Son identifiant est invalide.",
-	{"id", hub.ProblemDuplicate}:          "Son identifiant est déjà utilisé.",
-	{"name", hub.ProblemRequired}:         "Le nom est obligatoire.",
-	{"name", hub.ProblemInvalid}:          "Le nom ne peut contenir ni « / » ni caractère de contrôle, ni être « . » ou « .. ».",
-	{"name", hub.ProblemDuplicate}:        "Une autre collection porte déjà ce nom.",
-	{"sources", hub.ProblemRequired}:      "Au moins une source est obligatoire.",
-	{"sources", hub.ProblemUnknownSource}: "Une source n'est plus configurée.",
-	{"status", hub.ProblemInvalid}:        "Choisissez au moins un statut.",
-	{"sort", hub.ProblemTooMany}:          "Deux clés de tri au plus.",
-	{"sort", hub.ProblemNotPrimary}:       "Aléatoire ne peut être qu'en clé principale.",
-	{"sort", hub.ProblemInvalid}:          "Le champ de tri est inconnu.",
-	{"max", hub.ProblemNegative}:          "Le maximum ne peut pas être négatif.",
-	{"group", hub.ProblemInvalid}:         "Ce groupe n'existe plus.",
-	{"repeat", hub.ProblemInvalid}:        "Le critère de répétition est inconnu.",
+	{"id", hub.ProblemRequired}:           "problem.id.required",
+	{"id", hub.ProblemInvalid}:            "problem.id.invalid",
+	{"id", hub.ProblemDuplicate}:          "problem.id.duplicate",
+	{"name", hub.ProblemRequired}:         "problem.name.required",
+	{"name", hub.ProblemInvalid}:          "problem.name.invalid",
+	{"name", hub.ProblemDuplicate}:        "problem.name.duplicate",
+	{"sources", hub.ProblemRequired}:      "problem.sources.required",
+	{"sources", hub.ProblemUnknownSource}: "problem.sources.unknown_source",
+	{"status", hub.ProblemInvalid}:        "problem.status.invalid",
+	{"sort", hub.ProblemTooMany}:          "problem.sort.too_many",
+	{"sort", hub.ProblemNotPrimary}:       "problem.sort.not_primary",
+	{"sort", hub.ProblemInvalid}:          "problem.sort.invalid",
+	{"max", hub.ProblemNegative}:          "problem.max.negative",
+	{"group", hub.ProblemInvalid}:         "problem.group.invalid",
+	{"repeat", hub.ProblemInvalid}:        "problem.repeat.invalid",
 }
 
-func problemMessage(field string, problem hub.Problem) string {
-	if m, ok := problemMessages[problemKey{field, problem}]; ok {
-		return m
+func problemMessage(l *locale, field string, problem hub.Problem) string {
+	if key, ok := problemMessages[problemKey{field, problem}]; ok {
+		return l.t(key)
 	}
 	return field + ": " + problem.String()
 }
 
 // fieldProblem puts the message of (field, problem) in errs when field is one
 // of the form's fields, or returns it, for the top of the form.
-func fieldProblem(errs map[string]string, field string, problem hub.Problem, fields ...string) (formError string) {
+func fieldProblem(l *locale, errs map[string]string, field string, problem hub.Problem, fields ...string) (formError string) {
 	if slices.Contains(fields, field) {
-		errs[field] = problemMessage(field, problem)
+		errs[field] = problemMessage(l, field, problem)
 		return ""
 	}
-	return problemMessage(field, problem)
+	return problemMessage(l, field, problem)
 }
 
 type sourceOption struct {
@@ -63,32 +64,32 @@ type sourceOption struct {
 // statusOptions are the status checkboxes, in the order the form shows them.
 var statusOptions = []struct {
 	filter       hub.StatusFilter
-	value, label string
-}{{hub.Unread, "unread", "Non lus"}, {hub.Reading, "reading", "En cours"}, {hub.Read, "read", "Lus"}}
+	value, label string // label: a catalog key
+}{{hub.Unread, "unread", "status.unread"}, {hub.Reading, "reading", "status.reading"}, {hub.Read, "read", "status.read"}}
 
 type statusOption struct {
 	Value, Label string
 	Checked      bool
 }
 
-// statusText summarises a status set: « toutes », « pas encore lues » or the statuses kept.
-func statusText(f hub.StatusFilter) string {
+// statusText summarises a status set: "all" or the statuses kept.
+func statusText(l *locale, f hub.StatusFilter) string {
 	if f == hub.AllStatuses {
-		return "tous"
+		return l.t("status.all")
 	}
 	var labels []string
 	for _, o := range statusOptions {
 		if f&o.filter != 0 {
-			labels = append(labels, strings.ToLower(o.label))
+			labels = append(labels, strings.ToLower(l.t(o.label)))
 		}
 	}
 	return strings.Join(labels, ", ")
 }
 
-func statusChoices(f hub.StatusFilter) []statusOption {
+func statusChoices(l *locale, f hub.StatusFilter) []statusOption {
 	var opts []statusOption
 	for _, o := range statusOptions {
-		opts = append(opts, statusOption{Value: o.value, Label: o.label, Checked: f&o.filter != 0})
+		opts = append(opts, statusOption{Value: o.value, Label: l.t(o.label), Checked: f&o.filter != 0})
 	}
 	return opts
 }
@@ -138,11 +139,11 @@ func sourceOptions(configured, checked []string) []sourceOption {
 	return opts
 }
 
-func filtersFromLibrary(lib hub.Library, configured []string) filterForm {
+func filtersFromLibrary(l *locale, lib hub.Library, configured []string) filterForm {
 	f := filterForm{Labels: strings.Join(lib.Labels, ", "), ExcludedLabels: strings.Join(lib.ExcludedLabels, ", "),
 		Authors: strings.Join(lib.Authors, ", "), Series: strings.Join(lib.Series, ", "),
 		ExcludedSeries: strings.Join(lib.ExcludedSeries, ", "),
-		Status:         statusChoices(lib.Status), Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
+		Status:         statusChoices(l, lib.Status), Max: strconv.Itoa(lib.Max), Sources: sourceOptions(configured, lib.Sources)}
 	if len(lib.Sort) > 0 {
 		f.Sort1, f.Sort1Desc = string(lib.Sort[0].Field), lib.Sort[0].Desc
 	}
@@ -155,7 +156,7 @@ func filtersFromLibrary(lib hub.Library, configured []string) filterForm {
 // parseFilters reads the posted filter fields and returns the library holding
 // them (without ID or name), or false with f.Errors set for what the domain
 // cannot be handed.
-func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm, bool) {
+func parseFilters(l *locale, r *http.Request, configured []string) (hub.Library, filterForm, bool) {
 	_ = r.ParseForm() // a malformed body leaves the fields empty: the domain rejects them
 	sources := r.PostForm["sources"]
 	f := filterForm{Labels: r.PostFormValue("labels"), ExcludedLabels: r.PostFormValue("excluded_labels"),
@@ -172,7 +173,7 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 			lib.Status |= o.filter
 		}
 	}
-	f.Status = statusChoices(lib.Status)
+	f.Status = statusChoices(l, lib.Status)
 	for _, k := range []hub.SortKey{{Field: hub.SortField(f.Sort1), Desc: f.Sort1Desc}, {Field: hub.SortField(f.Sort2), Desc: f.Sort2Desc}} {
 		if k.Field != "" {
 			lib.Sort = append(lib.Sort, k)
@@ -180,7 +181,7 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 	}
 	max, err := strconv.Atoi(f.Max)
 	if err != nil {
-		f.Errors["max"] = "Un nombre entier est attendu."
+		f.Errors["max"] = l.t("problem.max.not_integer")
 	}
 	lib.Max = max
 	return lib, f, len(f.Errors) == 0
@@ -188,8 +189,8 @@ func parseFilters(r *http.Request, configured []string) (hub.Library, filterForm
 
 // parseLibraryForm reads the posted form into f and returns the library, or
 // false with f.Errors set for what the domain cannot be handed.
-func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub.Library, bool) {
-	lib, ff, ok := parseFilters(r, configured)
+func parseLibraryForm(l *locale, r *http.Request, f *libraryForm, configured []string) (hub.Library, bool) {
+	lib, ff, ok := parseFilters(l, r, configured)
 	*f = libraryForm{ID: f.ID, Name: r.PostFormValue("name"), Group: hub.GroupID(r.PostFormValue("group")), Groups: f.Groups, filterForm: ff}
 	lib.ID, lib.Name, lib.Group = f.ID, f.Name, f.Group
 	return lib, ok
@@ -198,6 +199,7 @@ func parseLibraryForm(r *http.Request, f *libraryForm, configured []string) (hub
 // handleLibraryForm shows (GET) or saves (POST) a new collection, or the one
 // of ID {id}.
 func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	l := s.locale(r)
 	id := hub.LibraryID(r.PathValue("id"))
 	configured := s.manage.Sources(user)
 	groups, err := s.manage.Groups(r.Context(), user)
@@ -206,7 +208,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	groups = byName(groups)
-	f := libraryForm{ID: id, Groups: groups, filterForm: filtersFromLibrary(hub.Library{Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
+	f := libraryForm{ID: id, Groups: groups, filterForm: filtersFromLibrary(l, hub.Library{Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
 	if id != "" {
 		lib, err := s.manage.Library(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
@@ -216,11 +218,11 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 			s.fail(w, r, "library", err)
 			return
 		}
-		f = libraryForm{ID: lib.ID, Name: lib.Name, Group: lib.Group, Groups: groups, filterForm: filtersFromLibrary(lib, configured)}
+		f = libraryForm{ID: lib.ID, Name: lib.Name, Group: lib.Group, Groups: groups, filterForm: filtersFromLibrary(l, lib, configured)}
 	}
-	title := "Créer une collection"
+	title := l.t("library.new")
 	if id != "" {
-		title = "Modifier « " + f.Name + " »"
+		title = l.t("library.edit", f.Name)
 	}
 	if r.Method != http.MethodPost {
 		f.page = page{User: user, Title: title}
@@ -229,7 +231,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 
-	lib, ok := parseLibraryForm(r, &f, configured)
+	lib, ok := parseLibraryForm(l, r, &f, configured)
 	f.page = page{User: user, Title: title}
 	if !ok {
 		f.Suggestions = s.suggest(r, user)
@@ -269,6 +271,7 @@ func (s *server) handleLibraryForm(w http.ResponseWriter, r *http.Request, user 
 // other collection otherwise. The stored list was valid, so a duplicate name
 // always involves the collection being saved, even when reported on another.
 func (s *server) explain(r *http.Request, user reading.UserID, id hub.LibraryID, e *hub.LibraryError, f *libraryForm) error {
+	l := s.locale(r)
 	if e.ID != id && (e.Field != "name" || e.Problem != hub.ProblemDuplicate) {
 		other, err := s.manage.Library(r.Context(), user, e.ID)
 		switch {
@@ -277,20 +280,18 @@ func (s *server) explain(r *http.Request, user reading.UserID, id hub.LibraryID,
 		case err != nil:
 			return err
 		default:
-			f.FormError, f.Other = otherInvalid("La collection", other.Name, e.Field, e.Problem), other.ID
+			f.FormError, f.Other = l.t("problem.other_library", other.Name, lowerFirst(problemMessage(l, e.Field, e.Problem))), other.ID
 			return nil
 		}
 	}
-	f.FormError = fieldProblem(f.Errors, e.Field, e.Problem, "name", "group", "sources", "status", "sort", "max")
+	f.FormError = fieldProblem(l, f.Errors, e.Field, e.Problem, "name", "group", "sources", "status", "sort", "max")
 	return nil
 }
 
-// otherInvalid tells that a problem with field of another collection or group
-// than the one acted on (what: "La collection" or "Le groupe") blocks the change.
-func otherInvalid(what, name, field string, problem hub.Problem) string {
-	msg := problemMessage(field, problem)
+// lowerFirst lowercases the first letter of a full sentence, to follow a prefix.
+func lowerFirst(msg string) string {
 	first, size := utf8.DecodeRuneInString(msg)
-	return what + " « " + name + " » est invalide : " + string(unicode.ToLower(first)) + msg[size:]
+	return string(unicode.ToLower(first)) + msg[size:]
 }
 
 // handleLivePreview renders the documents of the collection the form posts, or the errors saving it would meet, saving nothing: the form's
@@ -298,7 +299,7 @@ func otherInvalid(what, name, field string, problem hub.Problem) string {
 func (s *server) handleLivePreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.LibraryID(r.PathValue("id"))
 	f := libraryForm{ID: id}
-	lib, ok := parseLibraryForm(r, &f, s.manage.Sources(user))
+	lib, ok := parseLibraryForm(s.locale(r), r, &f, s.manage.Sources(user))
 	if ok {
 		var libErr *hub.LibraryError
 		switch err := s.manage.CheckLibrary(r.Context(), user, lib); {
@@ -346,7 +347,7 @@ func (s *server) handleDeleteLibrary(w http.ResponseWriter, r *http.Request, use
 	data := struct {
 		page
 		Name, Error, OtherURL string
-	}{page: page{User: user, Title: "Supprimer une collection"}, Name: lib.Name}
+	}{page: page{User: user, Title: s.locale(r).t("library.delete.title")}, Name: lib.Name}
 	if r.Method != http.MethodPost {
 		s.render(w, r, http.StatusOK, "library_delete", data)
 		return

@@ -32,10 +32,11 @@ type groupView struct {
 
 // handleGroupForm shows (GET) or saves (POST) a new group, or the one of ID {id}.
 func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user reading.UserID) {
+	l := s.locale(r)
 	id := hub.GroupID(r.PathValue("id"))
 	configured := s.manage.Sources(user)
-	f := groupForm{ID: id, Repeat: "none", filterForm: filtersFromLibrary(hub.Library{Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
-	title := "Créer un groupe"
+	f := groupForm{ID: id, Repeat: "none", filterForm: filtersFromLibrary(l, hub.Library{Status: hub.NotRead, Sort: []hub.SortKey{{Field: hub.SortAdded}}}, configured)}
+	title := l.t("group.new")
 	if id != "" {
 		g, err := s.manage.Group(r.Context(), user, id)
 		if errors.Is(err, hub.ErrNotFound) {
@@ -45,9 +46,9 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 			s.fail(w, r, "group", err)
 			return
 		}
-		f.Name, title = g.Name, "Modifier « "+g.Name+" »"
+		f.Name, title = g.Name, l.t("group.edit", g.Name)
 		if g.Repeat != nil {
-			f.Repeat, f.filterForm = string(g.Repeat.By), filtersFromLibrary(g.Repeat.Template, configured)
+			f.Repeat, f.filterForm = string(g.Repeat.By), filtersFromLibrary(l, g.Repeat.Template, configured)
 		}
 	}
 	f.page = page{User: user, Title: title}
@@ -57,7 +58,7 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 		return
 	}
 
-	g, ok := parseGroupForm(r, &f, configured)
+	g, ok := parseGroupForm(l, r, &f, configured)
 	if !ok {
 		f.Suggestions = s.suggest(r, user)
 		s.render(w, r, http.StatusUnprocessableEntity, "group_form", f)
@@ -91,8 +92,8 @@ func (s *server) handleGroupForm(w http.ResponseWriter, r *http.Request, user re
 
 // parseGroupForm reads the posted form into f and returns the group, or false
 // with f.Errors set for what the domain cannot be handed.
-func parseGroupForm(r *http.Request, f *groupForm, configured []string) (hub.Group, bool) {
-	tpl, ff, ok := parseFilters(r, configured)
+func parseGroupForm(l *locale, r *http.Request, f *groupForm, configured []string) (hub.Group, bool) {
+	tpl, ff, ok := parseFilters(l, r, configured)
 	f.filterForm, f.Name, f.Repeat = ff, r.PostFormValue("name"), r.PostFormValue("repeat")
 	g := hub.Group{ID: f.ID, Name: f.Name}
 	if f.Repeat == "none" {
@@ -110,7 +111,7 @@ func parseGroupForm(r *http.Request, f *groupForm, configured []string) (hub.Gro
 func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.GroupID, err error, f *groupForm) error {
 	var groupErr *hub.GroupError
 	if errors.As(err, &groupErr) && groupErr.ID == id { // a new group's own error has no ID
-		f.FormError = fieldProblem(f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
+		f.FormError = fieldProblem(s.locale(r), f.Errors, groupErr.Field, groupErr.Problem, groupFields...)
 		return nil
 	}
 	f.FormError, f.OtherURL, err = s.blocker(r, user, err)
@@ -122,7 +123,7 @@ func (s *server) explainGroup(r *http.Request, user reading.UserID, id hub.Group
 func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, user reading.UserID) {
 	id := hub.GroupID(r.PathValue("id"))
 	f := groupForm{ID: id}
-	g, ok := parseGroupForm(r, &f, s.manage.Sources(user))
+	g, ok := parseGroupForm(s.locale(r), r, &f, s.manage.Sources(user))
 	if ok {
 		if err := s.manage.CheckGroup(r.Context(), user, g); err != nil {
 			if err := s.explainGroup(r, user, id, err, &f); errors.Is(err, hub.ErrNotFound) {
@@ -156,6 +157,7 @@ func (s *server) handleGroupLivePreview(w http.ResponseWriter, r *http.Request, 
 // of its form. Any other error is returned, as is hub.ErrNotFound when no
 // stored group or collection has the error's ID.
 func (s *server) blocker(r *http.Request, user reading.UserID, err error) (msg, link string, _ error) {
+	l := s.locale(r)
 	var groupErr *hub.GroupError
 	var libErr *hub.LibraryError
 	switch {
@@ -164,13 +166,13 @@ func (s *server) blocker(r *http.Request, user reading.UserID, err error) (msg, 
 		if err != nil {
 			return "", "", err
 		}
-		return otherInvalid("Le groupe", g.Name, groupErr.Field, groupErr.Problem), "/web/groups/" + string(g.ID), nil
+		return l.t("problem.other_group", g.Name, lowerFirst(problemMessage(l, groupErr.Field, groupErr.Problem))), "/web/groups/" + string(g.ID), nil
 	case errors.As(err, &libErr):
-		l, err := s.manage.Library(r.Context(), user, libErr.ID)
+		lib, err := s.manage.Library(r.Context(), user, libErr.ID)
 		if err != nil {
 			return "", "", err
 		}
-		return otherInvalid("La collection", l.Name, libErr.Field, libErr.Problem), "/web/libraries/" + string(l.ID), nil
+		return l.t("problem.other_library", lib.Name, lowerFirst(problemMessage(l, libErr.Field, libErr.Problem))), "/web/libraries/" + string(lib.ID), nil
 	}
 	return "", "", err
 }
@@ -188,7 +190,7 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, user 
 	data := struct {
 		page
 		Name, Error, OtherURL string
-	}{page: page{User: user, Title: "Supprimer un groupe"}, Name: g.Name}
+	}{page: page{User: user, Title: s.locale(r).t("group.delete.title")}, Name: g.Name}
 	if r.Method != http.MethodPost {
 		s.render(w, r, http.StatusOK, "group_delete", data)
 		return
