@@ -68,8 +68,9 @@ Rulings :
 
 ## En cours
 
-- Relecture Opus de la PR #125 (agent `a7659a77f9c86f71a`, tête 7ec527e). Propre : `gh pr merge 125 --repo
-  Crocmagnon/reader-hub --squash --match-head-commit <tête>` (tête = 7ec527e, ou plus récente si seul `state.md`
+- Re-relecture Opus de la PR #125 (agent `a7659a77f9c86f71a`, tête 1cf9906 : nouveaux articles seulement,
+  sauvegarde `excluded-series` ; date d'en-tête gardée, refusé). Propre : `gh pr merge 125 --repo
+  Crocmagnon/reader-hub --squash --match-head-commit <tête>` (tête = 1cf9906, ou plus récente si seul `state.md`
   a changé). Sinon corriger et re-relire.
 
 ## Diagnostic (fait, 2026-12-19)
