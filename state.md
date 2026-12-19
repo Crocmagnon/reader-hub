@@ -62,7 +62,7 @@ Rulings :
 
 ## En cours
 
-- Relecture finale Opus de toute la branche (937966b..HEAD, paquet `review-937966b..<head>.diff`), avec les mineurs
+- Relecture finale Opus de toute la branche (agent `acf7503154184ac57`, 937966b..5cdd15e, paquet `review-937966b..5cdd15e.diff`), avec les mineurs
   reportés et les rulings ci-dessus. Constats : un seul implémenteur Sonnet avec toute la liste, puis une
   re-relecture (`re-review-prompt.md`). S'il n'est plus listé sans avoir rendu, relancer.
 
