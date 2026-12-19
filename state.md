@@ -19,14 +19,15 @@ corps de la PR, vendorHash de flake.nix à refaire si go.mod change.
 - [x] Tâche 1 : catalogues et choix de la langue (19/12, 2d61630..f589a58, relecture OK)
 - [x] Tâche 2 : rendu par langue et layout (19/12, f4ccabe + mineurs dans 1cc5f28, relecture OK)
 - [x] Tâche 3 : pages collections, groupes, ordre (19/12, 1cc5f28..ace337f, relecture OK)
-- [ ] Tâche 4 : pages configuration, appareils, import (2ca17e6, relecture OK sur 2ca17e6 ; deux
-  mineurs corrigés dans 617d7b7, re-relecture en cours)
-- [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
+- [x] Tâche 4 : pages configuration, appareils, import (19/12, 2ca17e6 + mineurs 617d7b7 + `\u202f`
+  rétabli 1e00c83, relecture OK, re-relecture OK)
+- [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale), implémenteur en cours
 - [ ] Relecture finale de la branche (Opus, skill `relecture`, verdict avec SHA), CI verte, PR prête,
   fusion selon `CLAUDE.md` (squash, `--match-head-commit`)
 
-**Next step** : récupérer la re-relecture ciblée de 617d7b7 ; si OK, cocher la tâche 4 et lancer la
-tâche 5.
+**Next step** : récupérer le rapport de l'implémenteur de la tâche 5 ; relecture de la tâche 5 (Opus),
+puis relecture finale de la branche (Opus), qui couvre aussi 1e00c83 (commit d'un caractère de la
+session principale).
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison, pas go-i18n ; README et captures en anglais ;
@@ -43,10 +44,11 @@ test réel concluant) : ce n'est pas une approbation à redemander.
 
 ## En cours
 
-- Re-relecteur Sonnet « Re-review task 4 fixes » de 617d7b7 (lib dans import.go, catalogues triés).
-  S'il n'est plus listé sans rapport : relancer avec `git show 617d7b7` et ces deux objectifs.
-- Tâche 5 : avant de démarrer la stack locale (ports fixes), vérifier `ListAgents` qu'aucune autre
-  session ne l'utilise. Le `dev/stack/run/` resté dans le clone principal a disparu depuis.
+- Implémenteur Sonnet « Implement Task 5: README and screenshots » : démarre la stack locale depuis
+  ce worktree, refait les trois captures en anglais, test réel fr/en, `down.sh`, commit, coche la PR.
+  S'il n'est plus listé sans rapport : vérifier `docker ps` (stack à arrêter avec `down.sh`), puis
+  relancer avec le brief `task-5-brief.md`. Session « Issue 59 » prévenue ; elle attend la stack : lui envoyer un message (« Issue 59 »)
+  dès que `down.sh` a tourné.
 
 **Différé à la relecture finale** : étape absente de `stepNames` affiche « : failed. » (déjà le cas
 avant) ; l'e2e force `Accept-Language: fr`, aucun parcours e2e en anglais ; arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
