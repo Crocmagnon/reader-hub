@@ -8,11 +8,10 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Déployé : reader-hub d718cf3 tourne sur srv-1 depuis le 19/12 à 21 h (nixos-config #109, système identique au
-build local, binaire avec `articlebook: image reencoded`). Reste : PR doc #125 (« Ce qui tourne » de
-`docs/plans/ecosystem.md`) en relecture indépendante, à merger quand elle passe (doc seule : relecture suffit) ;
-puis attendre l'essai de Gabriel (issue reader-hub #124, label `à tester`) et clore reader-xteink#60 après.
-Nettoyage restant : worktree `../reader-hub-readeck-epub` (après #125), artefacts spec et plan (sur son oui).
+Déployé : reader-hub d718cf3 tourne sur srv-1 depuis le 19/12 à 21 h (nixos-config #109). PR doc #125 mergée
+(« Ce qui tourne » à jour). Reste : l'essai de Gabriel (issue reader-hub #124, `à tester`), puis clore #124 et
+reader-xteink#60. Nettoyage : worktree `../reader-hub-readeck-epub` (sans `docs/`/`state.md` non poussés) ; artefacts
+spec et plan sur son oui.
 
 Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
 Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
@@ -68,10 +67,7 @@ Rulings :
 
 ## En cours
 
-- Re-relecture Opus de la PR #125 (agent `a7659a77f9c86f71a`, tête 1cf9906 : nouveaux articles seulement,
-  sauvegarde `excluded-series` ; date d'en-tête gardée, refusé). Propre : `gh pr merge 125 --repo
-  Crocmagnon/reader-hub --squash --match-head-commit <tête>` (tête = 1cf9906, ou plus récente si seul `state.md`
-  a changé). Sinon corriger et re-relire.
+- Rien.
 
 ## Diagnostic (fait, 2026-12-19)
 
