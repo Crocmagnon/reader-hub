@@ -8,11 +8,13 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Relecture finale de toute la branche (Opus, voir « En cours »), puis correctifs éventuels (un seul implémenteur, une
-re-relecture), CI verte, merge selon `CLAUDE.md`, déploiement en prod par moi (procédure : `docs/plans/ecosystem.md`, « Déployer
-reader-hub » : PR nixos-config qui bumpe le `flake.lock`, build local de srv-1, merge `--admin` avant 04:00,
-`mise run srv-1`, vérifier la version qui tourne ; `ListAgents` avant), issue `à tester` pour la X4 Pro (étape 5 de
-la tâche 5).
+PR reader-hub #123 mergée (d718cf3, 2026-12-19). Déploiement : PR nixos-config #109 (bump 37ce901 → d718cf3, système
+srv-1 construit en local, worktree `../nixos-config-readeck-epub`) attend son merge (`gh pr merge 109 --repo
+Crocmagnon/nixos-config --squash --admin`, refusé par l'auto-mode, à valider par Gabriel), avant 04:00 ; puis dans
+le clone nixos-config sur `main` à jour : `mise run srv-1`, vérifier la version dans les journaux de reader-hub sur
+srv-1 et un nouvel article Readeck (`image reencoded`). Puis issue `à tester` (X4 Pro, Kobo), mettre à jour
+« Ce qui tourne » de `docs/plans/ecosystem.md`, et une fois les tests faits clore reader-xteink#60. Nettoyage :
+worktrees `../reader-hub-readeck-epub` et `../nixos-config-readeck-epub`, `.superpowers/sdd/`, artefacts spec et plan.
 
 Exécution subagent-driven (skill `superpowers:subagent-driven-development`), implémenteurs Sonnet, relecteurs Opus.
 Briefs, rapports, paquets de relecture : `.superpowers/sdd/2026-12-19-readeck-epub-plan/` (ignoré par git), avec
@@ -51,6 +53,7 @@ Rulings :
 
 ## Decisions
 
+- Gabriel, 2026-12-19 : clore reader-xteink#60 une fois les tests (X4 Pro) faits.
 - Gabriel, 2026-12-19 : « tu mettras en prod aussi une fois mergé ». Donné avant tout `/clear` éventuel : une
   session reprise redemande en une ligne avant de déployer.
 
@@ -67,9 +70,7 @@ Rulings :
 
 ## En cours
 
-- Relecture finale Opus de toute la branche (agent `acf7503154184ac57`, 937966b..5cdd15e, paquet `review-937966b..5cdd15e.diff`), avec les mineurs
-  reportés et les rulings ci-dessus. Constats : un seul implémenteur Sonnet avec toute la liste, puis une
-  re-relecture (`re-review-prompt.md`). S'il n'est plus listé sans avoir rendu, relancer.
+- Rien.
 
 ## Diagnostic (fait, 2026-12-19)
 
@@ -99,8 +100,9 @@ Rulings :
 
 ## Pour l'utilisateur, non lu
 
-- Tâches 1 à 5 faites. Faille trouvée et corrigée en tâche 4 : la garde `/bm/` se contournait par `..` (GET avec
-  jeton vers l'API Readeck). Essai réel concluant (voir Avancement). Relecture finale en cours.
+- PR #123 mergée après relecture finale propre. Reportés au « Plus tard » : surlignages, notes et image principale
+  des signets que l'export Readeck montrait ; mémoire du réencodage d'un PNG 16 bits. Merge de nixos-config #109
+  refusé par l'auto-mode : à valider.
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.
