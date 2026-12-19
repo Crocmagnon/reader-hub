@@ -4,8 +4,8 @@ SPDX-FileCopyrightText: © 2026 Olivier Meunier <olivier@neokraft.net>
 SPDX-License-Identifier: AGPL-3.0-only
 
 Adapted for reader-hub from Readeck 0.23.6's internal/bookmarks/converter/x-epub.templ:
-html/template instead of templ, a Miniflux entry instead of a bookmark, no localised strings,
-no site icon, description, reading time, notes, highlights or QR code. The XML
+html/template instead of templ, an Article instead of a bookmark, English strings only,
+no site icon, notes, highlights or QR code. The XML
 declaration is written by Build: html/template escapes it.
 */ -}}
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
@@ -22,15 +22,23 @@ declaration is written by Build: html/template escapes it.
 </head>
 <body>
 <h1 class="title">{{.Title}}</h1>
+{{- if .Description}}
+<p class="desc">{{.Description}}</p>
+{{- end}}
 <ul class="info">
 <li><strong>{{.Site}}</strong></li>
 {{- if .Date}}
 <li>{{.Date}}</li>
 {{- end}}
-{{- if .Author}}
-<li>{{.Author}}</li>
+{{- if .Authors}}
+<li>By {{.Authors}}</li>
 {{- end}}
 <li><a href="{{.URL}}">{{.Host}}</a></li>
+{{- if eq .ReadingTime 1}}
+<li>About 1 minute read</li>
+{{- else if gt .ReadingTime 1}}
+<li>About {{.ReadingTime}} minutes read</li>
+{{- end}}
 </ul>
 <div class="content">
 {{.Content}}

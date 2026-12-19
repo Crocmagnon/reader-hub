@@ -242,3 +242,38 @@ func TestBuild_ZeroLimitsBoundNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestBuild_Header(t *testing.T) {
+	a := testArticle("x")
+	a.Description = "A short summary."
+	a.Authors = []string{"Ada", "Bob"}
+	a.ReadingTime = 1
+	chapter := build(t, a, noImages)["OEBPS/Text/entry.xhtml"]
+	parseStrict(t, chapter)
+	title := strings.Index(chapter, "</h1>")
+	desc := strings.Index(chapter, `<p class="desc">A short summary.</p>`)
+	if title < 0 || desc < title {
+		t.Errorf("description missing or before the title:\n%s", chapter)
+	}
+	for _, want := range []string{"<li>By Ada, Bob</li>", "<li>About 1 minute read</li>"} {
+		if !strings.Contains(chapter, want) {
+			t.Errorf("chapter lacks %q:\n%s", want, chapter)
+		}
+	}
+	a.ReadingTime = 4
+	if chapter := build(t, a, noImages)["OEBPS/Text/entry.xhtml"]; !strings.Contains(chapter, "<li>About 4 minutes read</li>") {
+		t.Errorf("chapter lacks the plural reading time:\n%s", chapter)
+	}
+}
+
+func TestBuild_HeaderEmptyFields(t *testing.T) {
+	a := testArticle("x")
+	a.Description, a.Authors, a.ReadingTime = "", nil, 0
+	chapter := build(t, a, noImages)["OEBPS/Text/entry.xhtml"]
+	parseStrict(t, chapter)
+	for _, unwanted := range []string{`class="desc"`, "By ", "minute"} {
+		if strings.Contains(chapter, unwanted) {
+			t.Errorf("chapter contains %q:\n%s", unwanted, chapter)
+		}
+	}
+}

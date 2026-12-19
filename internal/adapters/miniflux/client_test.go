@@ -244,7 +244,7 @@ func TestClient_FileIsEPUB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, _ := unzip(t, b)
+	files := unzip(t, b)
 	if !strings.Contains(files["OEBPS/Text/entry.xhtml"], `src="../Images/img-1.png"`) || files["OEBPS/Images/img-1.png"] == "" {
 		t.Errorf("%v\n%s", keys(files), files["OEBPS/Text/entry.xhtml"])
 	}

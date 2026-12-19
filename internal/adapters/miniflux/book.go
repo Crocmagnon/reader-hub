@@ -11,15 +11,16 @@ import (
 
 // entry is a Miniflux entry, as its API returns it.
 type entry struct {
-	ID        int64     `json:"id"`
-	Status    string    `json:"status"`
-	Title     string    `json:"title"`
-	URL       string    `json:"url"`
-	Author    string    `json:"author"`
-	Content   string    `json:"content"`
-	Language  string    `json:"language"`
-	CreatedAt time.Time `json:"created_at"`
-	Feed      feed      `json:"feed"`
+	ID          int64     `json:"id"`
+	Status      string    `json:"status"`
+	Title       string    `json:"title"`
+	URL         string    `json:"url"`
+	Author      string    `json:"author"`
+	Content     string    `json:"content"`
+	Language    string    `json:"language"`
+	CreatedAt   time.Time `json:"created_at"`
+	ReadingTime int       `json:"reading_time"`
+	Feed        feed      `json:"feed"`
 }
 
 type feed struct {
@@ -45,13 +46,14 @@ func entryUID(siteURL string, id int64) string {
 // article converts the entry to what articlebook renders.
 func (e entry) article() articlebook.Article {
 	a := articlebook.Article{
-		ID:    "urn:reader-hub:miniflux:" + entryUID(e.Feed.SiteURL, e.ID),
-		Title: e.Title,
-		Site:  e.Feed.Title,
-		URL:   e.URL,
-		Lang:  e.Language,
-		Date:  e.CreatedAt,
-		HTML:  e.Content,
+		ID:          "urn:reader-hub:miniflux:" + entryUID(e.Feed.SiteURL, e.ID),
+		Title:       e.Title,
+		Site:        e.Feed.Title,
+		URL:         e.URL,
+		Lang:        e.Language,
+		Date:        e.CreatedAt,
+		ReadingTime: e.ReadingTime,
+		HTML:        e.Content,
 	}
 	if e.Author != "" {
 		a.Authors = []string{e.Author}

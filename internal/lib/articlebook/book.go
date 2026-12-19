@@ -84,7 +84,7 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 		data, mediaType, err := fetch(ctx, src)
 		ext, isImage := ImageExt[mediaType]
 		if err != nil {
-			slog.Warn("articlebook: image dropped", "article", a.ID, "err", err)
+			slog.Warn("articlebook: image dropped", "article", a.ID, "url", a.URL, "err", err)
 			return "", false
 		}
 		if !isImage || (lim.ImageBytes > 0 && len(data) > lim.ImageBytes) ||
@@ -98,14 +98,15 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 		return local[src], true
 	})
 	if truncated {
-		slog.Warn("articlebook: content truncated at an HTML syntax error", "article", a.ID)
+		slog.Warn("articlebook: content truncated at an HTML syntax error", "article", a.ID, "url", a.URL)
 	}
 
 	// Text XML cannot carry would make the chapter unreadable.
 	a.Title, a.Site, a.URL, a.Lang = xmlChars(a.Title), xmlChars(a.Site), xmlChars(a.URL), xmlChars(a.Lang)
-	author := ""
-	if len(a.Authors) > 0 {
-		author = xmlChars(a.Authors[0])
+	a.Description = xmlChars(a.Description)
+	authors := make([]string, len(a.Authors))
+	for i, name := range a.Authors {
+		authors[i] = xmlChars(name)
 	}
 	lang := a.Lang
 	if lang == "" {
@@ -121,14 +122,16 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 	}
 	chapter := bytes.NewBufferString(xml.Header)
 	if err := chapterTmpl.Execute(chapter, map[string]any{
-		"Lang":    lang,
-		"Title":   a.Title,
-		"Site":    a.Site,
-		"Date":    date,
-		"Author":  author,
-		"URL":     a.URL,
-		"Host":    host,
-		"Content": template.HTML(content), // well-formed XHTML from toXHTML
+		"Lang":        lang,
+		"Title":       a.Title,
+		"Site":        a.Site,
+		"Date":        date,
+		"Description": a.Description,
+		"Authors":     strings.Join(authors, ", "),
+		"ReadingTime": a.ReadingTime,
+		"URL":         a.URL,
+		"Host":        host,
+		"Content":     template.HTML(content), // well-formed XHTML from toXHTML
 	}); err != nil {
 		return nil, fmt.Errorf("render chapter: %w", err)
 	}

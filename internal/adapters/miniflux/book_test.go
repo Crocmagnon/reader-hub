@@ -11,14 +11,15 @@ import (
 
 func testEntry(content string) entry {
 	return entry{
-		ID:        42,
-		Title:     "A <great> post",
-		URL:       "https://blog.example/post?id=1",
-		Author:    "Jane Doe",
-		Content:   content,
-		Language:  "fr",
-		CreatedAt: time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC),
-		Feed:      feed{Title: "The Blog", SiteURL: "https://blog.example/"},
+		ID:          42,
+		Title:       "A <great> post",
+		URL:         "https://blog.example/post?id=1",
+		Author:      "Jane Doe",
+		Content:     content,
+		Language:    "fr",
+		CreatedAt:   time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC),
+		ReadingTime: 7,
+		Feed:        feed{Title: "The Blog", SiteURL: "https://blog.example/"},
 	}
 }
 
@@ -35,7 +36,7 @@ func TestEntry_Article(t *testing.T) {
 	if want := "urn:reader-hub:miniflux:22bbfc07596e635ed1434fd3e545a0ce"; a.ID != want {
 		t.Errorf("ID = %s, want %s", a.ID, want)
 	}
-	if a.Title != e.Title || a.Site != "The Blog" || a.URL != e.URL || a.Lang != "fr" || a.HTML != "<p>x" || !a.Date.Equal(e.CreatedAt) {
+	if a.Title != e.Title || a.Site != "The Blog" || a.URL != e.URL || a.Lang != "fr" || a.ReadingTime != 7 || a.HTML != "<p>x" || !a.Date.Equal(e.CreatedAt) {
 		t.Errorf("article = %+v", a)
 	}
 	if want := []string{"Jane Doe"}; !reflect.DeepEqual(a.Authors, want) {
@@ -48,7 +49,7 @@ func TestEntry_Article(t *testing.T) {
 }
 
 // unzip returns the archive's files by name.
-func unzip(t *testing.T, b []byte) (map[string]string, *zip.Reader) {
+func unzip(t *testing.T, b []byte) map[string]string {
 	t.Helper()
 	r, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
@@ -67,7 +68,7 @@ func unzip(t *testing.T, b []byte) (map[string]string, *zip.Reader) {
 		_ = rc.Close()
 		files[f.Name] = string(data)
 	}
-	return files, r
+	return files
 }
 
 func keys(m map[string]string) []string {
