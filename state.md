@@ -26,8 +26,9 @@ corps de la PR, vendorHash de flake.nix à refaire si go.mod change.
 - [ ] Relecture finale de la branche (Opus, skill `relecture`, verdict avec SHA), CI verte, PR prête,
   fusion selon `CLAUDE.md` (squash, `--match-head-commit`)
 
-**Next step** : récupérer le verdict de la relecture finale (Opus) sur efdc57c ; correctifs puis
-re-relecture par le même relecteur (`SendMessage`), ou CI verte, PR prête et fusion selon `CLAUDE.md`.
+**Next step** : récupérer la re-relecture du relecteur final sur 69799c3 (c3c4cf0 : verbes de format
+vérifiés entre catalogues, `lang.name` retiré ; 69799c3 : cases du plan cochées). Si fusionnable :
+CI verte sur la tête, `gh pr ready 122`, fusion squash `--match-head-commit` selon `CLAUDE.md`.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison, pas go-i18n ; README et captures en anglais ;
@@ -44,10 +45,9 @@ test réel concluant) : ce n'est pas une approbation à redemander.
 
 ## En cours
 
-- Relecteur final Opus « Final review of i18n branch », base origin/main 2d9326d, tête efdc57c
-  (branche rebasée sur main le 19/12, force-with-lease). S'il n'est plus listé sans rapport : relancer
-  avec le même brief (but, décisions, essais réels de la tâche 5, points différés ci-dessous).
-  Ne pas relancer la stack locale : « Issue 59 » l'utilise désormais.
+- Relecteur final Opus « Final review of i18n branch » : re-relecture de efdc57c..69799c3 demandée
+  par `SendMessage`. S'il ne répond plus : nouveau relecteur Opus avec le SHA déjà relu (efdc57c),
+  son verdict (fusionnable) et ce diff.
 
 **Différé à la relecture finale** (transmis au relecteur final) : étape absente de `stepNames` affiche « : failed. » (déjà le cas
 avant) ; l'e2e force `Accept-Language: fr`, aucun parcours e2e en anglais ; arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
