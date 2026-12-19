@@ -49,7 +49,7 @@ reader-hub polls them and writes reading state back.
 
 | Source | What it brings | What goes back |
 |---|---|---|
-| [Readeck](https://codeberg.org/readeck/readeck) | saved web articles, as Readeck's own EPUB | read (archived) or unread, reading progress |
+| [Readeck](https://codeberg.org/readeck/readeck) | saved web articles, rendered as EPUB with their images | read (archived) or unread, reading progress |
 | [Miniflux](https://miniflux.app) | RSS entries, rendered as EPUB with their images | read or unread |
 | [BookOrbit](https://github.com/bookorbit/bookorbit) | EPUB books with their metadata, tags and series | status and progress |
 

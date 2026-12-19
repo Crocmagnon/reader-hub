@@ -1,11 +1,16 @@
 package readeck
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,20 +94,85 @@ func TestClient_Item(t *testing.T) {
 	}
 }
 
-func TestClient_File(t *testing.T) {
+func TestClient_FileBuildsEPUB(t *testing.T) {
+	img := tinyPNG(t)
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/bookmarks/x1/article.epub" {
+		switch r.URL.Path {
+		case "/api/bookmarks/x1":
+			_, _ = io.WriteString(w, `{"id":"x1","title":"T","site_name":"S","authors":["A"],"lang":"en",
+"description":"D","url":"https://ex/a","reading_time":3,"published":"2026-12-01T00:00:00Z"}`)
+		case "/api/bookmarks/x1/article":
+			if r.Header.Get("Accept") != "text/html" {
+				t.Errorf("Accept %q", r.Header.Get("Accept"))
+			}
+			_, _ = io.WriteString(w, `<section><p>Body</p><img src="http://elsewhere/bm/x1/_resources/i.png" alt="pic"/></section>`)
+		case "/bm/x1/_resources/i.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(img)
+		default:
 			t.Errorf("path %s", r.URL.Path)
 		}
-		_, _ = io.WriteString(w, "epub")
 	})
 	r, err := c.File(t.Context(), "x1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = r.Close() }()
-	if b, _ := io.ReadAll(r); string(b) != "epub" {
-		t.Fatalf("%q", b)
+	data, _ := io.ReadAll(r)
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all strings.Builder
+	names := map[string]bool{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		all.Write(b)
+	}
+	if !hasSuffix(names, "Images/img-1.png") {
+		t.Errorf("no image in %v", names)
+	}
+	for _, want := range []string{"urn:reader-hub:readeck:x1", "Body", "By A", "About 3 minutes read", `class="desc"`, "2026-12-01"} {
+		if !strings.Contains(all.String(), want) {
+			t.Errorf("EPUB lacks %q", want)
+		}
+	}
+}
+
+func hasSuffix(m map[string]bool, suffix string) bool {
+	for n := range m {
+		if strings.HasSuffix(n, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestClient_FileArticleError(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/article") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"x1","title":"T"}`)
+	})
+	if _, err := c.File(t.Context(), "x1"); err == nil {
+		t.Fatal("no error")
 	}
 }
 

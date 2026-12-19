@@ -520,11 +520,33 @@ func wantState(t *testing.T, d wireDoc, status string, fraction float64) {
 	}
 }
 
-func epub(name string) []byte { return []byte("PK\x03\x04 fake epub " + name) }
+// epubHas fails unless body is a zip with a chapter containing marker.
+func epubHas(t *testing.T, body []byte, marker string) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatalf("download is not an EPUB: %v", err)
+	}
+	for _, f := range zr.File {
+		if !strings.HasSuffix(f.Name, ".xhtml") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		_ = rc.Close()
+		if bytes.Contains(b, []byte(marker)) {
+			return
+		}
+	}
+	t.Fatalf("no chapter contains %q", marker)
+}
 
 func TestE2E_ReadeckToDevice(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 
 	m, raw := e.kobo.post()
@@ -537,15 +559,16 @@ func TestE2E_ReadeckToDevice(t *testing.T) {
 	}
 	wantState(t, d, "unread", 0)
 	status, body := e.kobo.download(d.File)
-	if status != http.StatusOK || !bytes.Equal(body, epub("b1")) {
-		t.Fatalf("download = %d %q, want the fake's EPUB", status, body)
+	if status != http.StatusOK {
+		t.Fatalf("download = %d", status)
 	}
+	epubHas(t, body, "b1")
 	e.wantPatches() // first sight pushes nothing
 }
 
 func TestE2E_DeviceToReadeck(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	e.kobo.sync()
 
@@ -592,7 +615,7 @@ func TestE2E_SaveLinkToReadeck(t *testing.T) {
 
 func TestE2E_ReadOnDevice(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	e.kobo.sync()
 
@@ -610,7 +633,7 @@ func TestE2E_ReadOnDevice(t *testing.T) {
 
 func TestE2E_ArchiveAndUnarchiveInReadeck(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.rd.setProgress("b1", 40) // read on the web before reader-hub sees it
 	e.poll()
 	d := wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
@@ -644,7 +667,7 @@ func TestE2E_ArchiveAndUnarchiveInReadeck(t *testing.T) {
 
 func TestE2E_MarkAsReadOnTheWebNotUndone(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	e.rd.setProgress("b1", 100) // "Mark as read" in Readeck's web UI, not archived
 	e.poll()
@@ -658,7 +681,7 @@ func TestE2E_MarkAsReadOnTheWebNotUndone(t *testing.T) {
 
 func TestE2E_Failures(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	e.kobo.sync()
 	e.kobo.setPosition(docID("readeck", "b1"), 0.5)
@@ -671,9 +694,9 @@ func TestE2E_Failures(t *testing.T) {
 	e.poll()
 	e.wantPatches(map[string]any{"read_progress": 50, "read_anchor": ""})
 
-	e.rd.setFail("GET /api/bookmarks/b2/article.epub", true)
-	e.rd.add("b2", "Second", epub("b2"))
-	e.rd.add("b3", "Third", epub("b3"))
+	e.rd.setFail("GET /api/bookmarks/b2/article", true)
+	e.rd.add("b2", "Second", "b2")
+	e.rd.add("b3", "Third", "b3")
 	e.pollFails()
 	_, retry, err := e.app.store.Cursor(t.Context(), e2eUser, "readeck")
 	if err != nil || !slices.Equal(retry, []string{"b2"}) {
@@ -691,17 +714,19 @@ func TestE2E_Failures(t *testing.T) {
 	if _, retry, _ := e.app.store.Cursor(t.Context(), e2eUser, "readeck"); !slices.Equal(retry, []string{"b2"}) {
 		t.Fatalf("retry set = %v, want [b2]", retry)
 	}
-	e.rd.setFail("GET /api/bookmarks/b2/article.epub", false)
+	e.rd.setFail("GET /api/bookmarks/b2/article", false)
 	e.poll()
 	d := wantDoc(t, e.kobo.sync(), docID("readeck", "b2"))
-	if status, body := e.kobo.download(d.File); status != http.StatusOK || !bytes.Equal(body, epub("b2")) {
-		t.Fatalf("download = %d %q", status, body)
+	status, body := e.kobo.download(d.File)
+	if status != http.StatusOK {
+		t.Fatalf("download = %d", status)
 	}
+	epubHas(t, body, "b2")
 }
 
 func TestE2E_LostAckEchoRecognised(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	e.kobo.sync()
 	// 0.496 is pushed as 50: read back as a web gesture, 0.50 would be further
@@ -726,7 +751,7 @@ func TestE2E_LostAckEchoRecognised(t *testing.T) {
 
 func TestE2E_DeletedWhileDeviceOffline(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	file := wantDoc(t, e.kobo.sync(), docID("readeck", "b1")).File
 
@@ -743,7 +768,7 @@ func TestE2E_DeletedWhileDeviceOffline(t *testing.T) {
 
 func TestE2E_LostAnswerResend(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	rev := wantDoc(t, e.kobo.sync(), docID("readeck", "b1")).State.PositionRev
 
@@ -765,8 +790,8 @@ func TestE2E_LostAnswerResend(t *testing.T) {
 
 func TestE2E_TwoOfflineDevicesRace(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
-	e.rd.add("b2", "Second", epub("b2"))
+	e.rd.add("b1", "First", "b1")
+	e.rd.add("b2", "Second", "b2")
 	e.poll()
 	doc := docID("readeck", "b1")
 	if !reflect.DeepEqual(e.kobo.sync(), e.x4.sync()) {
@@ -805,7 +830,7 @@ func TestE2E_TwoOfflineDevicesRace(t *testing.T) {
 
 func TestE2E_OfflineDeviceVsReadeckWeb(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	doc := docID("readeck", "b1")
 	e.kobo.sync()
@@ -842,7 +867,7 @@ func TestE2E_OfflineDeviceVsReadeckWeb(t *testing.T) {
 func TestE2E_FirstImportOfManyBookmarks(t *testing.T) {
 	e := newEnv(t)
 	for i := range 300 {
-		e.rd.add(fmt.Sprint("b", i), "Title", epub(fmt.Sprint(i)))
+		e.rd.add(fmt.Sprint("b", i), "Title", fmt.Sprint(i))
 	}
 	e.poll()
 	cur, retry, err := e.app.store.Cursor(t.Context(), e2eUser, "readeck")
@@ -1114,7 +1139,7 @@ func (e *env) wantLive(doc string, live bool) {
 
 func TestE2E_TwoSourcesOneLibrary(t *testing.T) {
 	e := newEnv(t)
-	e.rd.add("b1", "Bookmark", epub("b1"))
+	e.rd.add("b1", "Bookmark", "b1")
 	e.rd.change("b1", func(b *fakeBookmark) { b.Labels = []string{"tech"} })
 	id := e.mf.add("Entry", "tech", "<p>1</p>")
 	e.poll()
@@ -1137,7 +1162,7 @@ func TestE2E_TwoSourcesOneLibrary(t *testing.T) {
 func TestE2E_ReadeckOnlyConfig(t *testing.T) {
 	e := newEnvWith(t, false)
 	e.mf.setDown(true) // any request to it would fail the poll
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.poll()
 	e.kobo.sync()
 	e.kobo.markRead(docID("readeck", "b1"))
@@ -1160,7 +1185,7 @@ func TestE2E_ReadeckDownDoesNotBlockMiniflux(t *testing.T) {
 func TestE2E_MinifluxDownDoesNotBlockReadeck(t *testing.T) {
 	e := newEnv(t)
 	e.mf.setDown(true)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	e.pollFails()
 	wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 }
@@ -1178,7 +1203,7 @@ func TestE2E_UnreadableTokenInSourceStatus(t *testing.T) {
 			if err := tc.spoil(filepath.Join(filepath.Dir(e.stateDir), "miniflux-token")); err != nil {
 				t.Fatal(err)
 			}
-			e.rd.add("b1", "First", epub("b1"))
+			e.rd.add("b1", "First", "b1")
 			e.pollFails()
 			wantDoc(t, e.kobo.sync(), docID("readeck", "b1"))
 			statuses, err := e.app.manage.SourceStatuses(t.Context(), e2eUser)
@@ -1309,7 +1334,7 @@ func TestE2E_BookOrbitDownDoesNotBlockReadeck(t *testing.T) {
 	e := newEnv(t)
 	e.bo.add("A", nil, epubFile(testEPUB("One")))
 	e.bo.setUnauthorized(true)
-	e.rd.add("b1", "First", epub("b1"))
+	e.rd.add("b1", "First", "b1")
 	err := e.app.pollOnce(t.Context(), e.hc)
 	if err == nil || !strings.Contains(err.Error(), "bookorbit refused the API key") {
 		t.Fatalf("poll error = %v, want BookOrbit's key error", err)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/upstream"
+	"github.com/Crocmagnon/reader-hub/internal/lib/articlebook"
 )
 
 // Client talks to a Readeck instance; it implements hub.Source.
@@ -145,13 +146,42 @@ func (c *Client) Item(ctx context.Context, id string) (hub.Item, error) {
 	}, nil
 }
 
-// File downloads the bookmark's article as EPUB; the caller closes it.
+// File renders the bookmark's article as an EPUB, with its images; the caller closes it.
 func (c *Client) File(ctx context.Context, id string) (io.ReadCloser, error) {
-	resp, err := c.do(ctx, http.MethodGet, bookmarkPath(id)+"/article.epub", "application/epub+zip", nil)
+	var b struct {
+		Title       string     `json:"title"`
+		SiteName    string     `json:"site_name"`
+		Authors     []string   `json:"authors"`
+		Lang        string     `json:"lang"`
+		Description string     `json:"description"`
+		URL         string     `json:"url"`
+		ReadingTime int        `json:"reading_time"`
+		Published   *time.Time `json:"published"`
+	}
+	if err := c.getJSON(ctx, bookmarkPath(id), &b); err != nil {
+		return nil, err
+	}
+	resp, err := c.do(ctx, http.MethodGet, bookmarkPath(id)+"/article", "text/html", nil)
 	if err != nil {
 		return nil, err
 	}
-	return resp.Body, nil
+	defer func() { _ = resp.Body.Close() }()
+	html, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("readeck GET %s/article: %w", bookmarkPath(id), err)
+	}
+	a := articlebook.Article{
+		ID: "urn:reader-hub:readeck:" + id, Title: b.Title, Site: b.SiteName, URL: b.URL, Lang: b.Lang,
+		Description: b.Description, Authors: b.Authors, ReadingTime: b.ReadingTime, HTML: string(html),
+	}
+	if b.Published != nil {
+		a.Date = *b.Published
+	}
+	book, err := articlebook.Build(ctx, a, c.fetchImage, articlebook.Limits{})
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(bytes.NewReader(book)), nil
 }
 
 // Push sends the fields of target that differ from confirmed.

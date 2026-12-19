@@ -41,10 +41,11 @@ type Limits struct {
 
 // ImageExt maps the media types an EPUB may embed to their file extension.
 var ImageExt = map[string]string{
-	"image/jpeg": "jpg",
-	"image/png":  "png",
-	"image/gif":  "gif",
-	"image/webp": "webp",
+	"image/jpeg":    "jpg",
+	"image/png":     "png",
+	"image/gif":     "gif",
+	"image/webp":    "webp",
+	"image/svg+xml": "svg",
 }
 
 var (
