@@ -10,14 +10,14 @@ Espace SDD (briefs, rapports, paquets de relecture, ignoré par git) :
 Exécution subagent-driven (choix de Gabriel, 19/12) : implémenteurs Sonnet, relecteurs par tâche,
 relecture finale Opus, une seule PR.
 
-- [ ] Tâche 1 : catalogues et choix de la langue
+- [x] Tâche 1 : catalogues et choix de la langue (19/12, 2d61630..f589a58, relecture OK)
 - [ ] Tâche 2 : rendu par langue et layout
 - [ ] Tâche 3 : pages collections, groupes, ordre
 - [ ] Tâche 4 : pages configuration, appareils, import
 - [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
 - [ ] Relecture finale de la branche, CI verte, fusion
 
-**Next step** : attendre la re-relecture de la tâche 1, puis tâche 2.
+**Next step** : attendre l'implémenteur de la tâche 2.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
@@ -28,10 +28,10 @@ Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérif
 
 ## En cours
 
-- Re-relecture Sonnet du tour de correctifs 1 de la tâche 1 (2d61630..f589a58 :
-  vendorHash, nom de fichier, doublon de balise, test, CLAUDE.md). Si tout est ADDRESSED : cocher la
-  tâche 1 et lancer la tâche 2 (brief déjà extrait). Relance : paquet
-  `.superpowers/sdd/2026-12-19-i18n-plan/review-2d61630..f589a58.diff`.
+- Implémenteur Sonnet de la tâche 2 (base 87e34b0 + ce commit), rapport attendu dans
+  `.superpowers/sdd/2026-12-19-i18n-plan/task-2-report.md`. À son retour : paquet de relecture
+  depuis cette base, relecteur Opus. Relance : `ListAgents` ; s'il n'est plus listé sans rapport,
+  relancer la tâche 2 depuis la base.
 
 **Différé à la relecture finale** : arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
 (i18n.go:37). Si go.mod change encore, refaire le vendorHash de flake.nix.
