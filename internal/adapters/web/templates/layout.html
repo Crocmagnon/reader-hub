@@ -119,7 +119,7 @@
 <span class="doc-title">{{or .Doc.Title (t "documents.untitled")}}</span>
 {{if or .Doc.Authors .Doc.Site}}<span class="doc-by">{{join .Doc.Authors}}{{if and .Doc.Authors .Doc.Site}} · {{end}}{{.Doc.Site}}</span>{{end}}
 <span class="doc-meta">{{$st := .State.Status.String}}<span class="status status-{{$st}}">{{if eq $st "read"}}{{t "documents.read"}}{{else if eq $st "reading"}}{{t "documents.reading"}}{{if .HasProgress}} · {{percent .Progress}}{{end}}{{else}}{{t "documents.unread"}}{{end}}</span> · {{.Doc.Source}} · <span class="nowrap">{{t "documents.added" (date .Doc.AddedAt "—")}}</span></span>
-{{with .Doc.Labels}}<ul class="labels" aria-label="{{t "filters.labels"}}">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with .Doc.Labels}}<ul class="labels" aria-label="{{t "documents.labels"}}">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </li>
 {{end}}
 </ol>

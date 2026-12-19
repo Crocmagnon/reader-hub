@@ -14,6 +14,7 @@
   "documents.added": "ajouté le %s",
   "documents.empty": "Aucun document dans cette collection pour l'instant.",
   "documents.random": "Tirage aléatoire : la liseuse recevra un autre tirage à chaque synchronisation.",
+  "documents.labels": "Étiquettes",
   "documents.read": "Lu",
   "documents.reading": "En cours",
   "documents.unread": "Non lu",

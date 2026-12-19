@@ -19,8 +19,8 @@ type problemKey struct {
 }
 
 // problemMessages are catalog keys of full sentences: they show next to a
-// field, and lowercased after "La collection « X » est invalide : " for another
-// collection or group.
+// field, and lowercased after the prefix of the problem.other_* messages for
+// another collection or group.
 var problemMessages = map[problemKey]string{
 	{"id", hub.ProblemRequired}:           "problem.id.required",
 	{"id", hub.ProblemInvalid}:            "problem.id.invalid",

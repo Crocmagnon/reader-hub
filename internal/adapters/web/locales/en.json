@@ -14,6 +14,7 @@
   "documents.added": "added on %s",
   "documents.empty": "No documents in this collection yet.",
   "documents.random": "Random draw: the reader gets a different draw at each synchronisation.",
+  "documents.labels": "Labels",
   "documents.read": "Read",
   "documents.reading": "In progress",
   "documents.unread": "Unread",
