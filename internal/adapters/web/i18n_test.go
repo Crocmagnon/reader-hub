@@ -49,6 +49,14 @@ func TestLoadLocales_Errors(t *testing.T) {
 			"en.json": {Data: []byte(`{"a":"A"}`)},
 			"fr.json": {Data: []byte(`{"a":"A","z":"Z"}`)},
 		}, `unexpected key "z"`},
+		{"missing verb", fstest.MapFS{
+			"en.json": {Data: []byte(`{"a":"%d items for %s"}`)},
+			"fr.json": {Data: []byte(`{"a":"%d éléments"}`)},
+		}, `fr.json: key "a": verbs [%d %s]`},
+		{"swapped verbs", fstest.MapFS{
+			"en.json": {Data: []byte(`{"a":"%d items for %s"}`)},
+			"fr.json": {Data: []byte(`{"a":"%s éléments pour %d"}`)},
+		}, `fr.json: key "a": verbs`},
 		{"no english", fstest.MapFS{
 			"fr.json": {Data: []byte(`{"a":"A"}`)},
 		}, "en.json"},

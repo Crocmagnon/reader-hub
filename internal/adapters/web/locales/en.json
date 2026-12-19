@@ -115,7 +115,6 @@
   "import.unreachable": "BookOrbit is unreachable: %s",
   "import.unsupported": "Unsupported format: an .acsm, .epub or .pdf file is expected.",
   "import.uploaded_not_cleaned": "“%s” was sent to BookOrbit, but the pending import could not be removed: delete it without retrying.",
-  "lang.name": "English",
   "library.card": "Collection",
   "library.delete.text": "Documents that are in no other collection will be removed from the readers at their next synchronisation. The reading state is kept.",
   "library.delete.title": "Delete a collection",

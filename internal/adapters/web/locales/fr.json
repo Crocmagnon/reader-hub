@@ -115,7 +115,6 @@
   "import.unreachable": "BookOrbit est injoignable : %s",
   "import.unsupported": "Format non pris en charge : un fichier .acsm, .epub ou .pdf est attendu.",
   "import.uploaded_not_cleaned": "« %s » a été envoyé à BookOrbit, mais l'import en attente n'a pas pu être retiré : supprime-le sans le réessayer.",
-  "lang.name": "Français",
   "library.card": "Collection",
   "library.delete.text": "Les documents qui ne sont dans aucune autre collection seront retirés des liseuses à leur prochaine synchronisation. L'état de lecture est conservé.",
   "library.delete.title": "Supprimer une collection",

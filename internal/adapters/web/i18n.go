@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -121,10 +122,29 @@ func loadLocales(fsys fs.FS) (*locales, error) {
 	return &locales{list: list, matcher: language.NewMatcher(tags)}, nil
 }
 
+var verbRe = regexp.MustCompile(`%%|%[-+# 0-9.]*[a-zA-Z]`)
+
+// verbs lists the fmt verbs of msg in order, ignoring a literal %%.
+func verbs(msg string) []string {
+	var out []string
+	for _, v := range verbRe.FindAllString(msg, -1) {
+		if v != "%%" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// sameKeys checks that got has exactly the keys of ref, each with the same
+// fmt verbs in the same order.
 func sameKeys(ref, got map[string]string) error {
 	for _, k := range slices.Sorted(maps.Keys(ref)) {
-		if _, ok := got[k]; !ok {
+		msg, ok := got[k]
+		if !ok {
 			return fmt.Errorf("missing key %q", k)
+		}
+		if want, have := verbs(ref[k]), verbs(msg); !slices.Equal(want, have) {
+			return fmt.Errorf("key %q: verbs %v expected, got %v", k, want, have)
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(got)) {
