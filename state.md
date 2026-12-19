@@ -7,12 +7,9 @@ slow ». PR [#123](https://github.com/Crocmagnon/reader-hub/pull/123). Spec `doc
 
 ## Next step
 
-En prod : reader-hub d718cf3 sur srv-1 depuis le 19/12 à 20 h 59 (nixos-config #109), vérifié à nouveau le soir même
-(service actif, aucun avertissement). Doc « Ce qui tourne » à jour (#125). Seule chose restante : l'essai de Gabriel
-(issue reader-hub #124, `à tester`, X4 Pro et Kobo, sur un article Readeck ajouté après le déploiement), puis clore
-#124 et reader-xteink#60. Ménage fait (worktrees `readeck-epub`, nixos-config et `doc-vision` après vérification
-de la PR #111 mergée, artefacts, espace des sous-agents) : plus rien à nettoyer.
-
+**Sujet terminé (2026-12-19).** reader-hub d718cf3 en prod sur srv-1 (nixos-config #109), essayé par Gabriel sur la
+liseuse ; reader-hub #124 et reader-xteink#60 fermées. Rien en cours. Prochaine piste éventuelle : le « Plus tard »
+ci-dessous et celui de la spec.
 
 Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
