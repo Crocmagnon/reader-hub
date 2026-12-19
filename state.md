@@ -11,13 +11,13 @@ Exécution subagent-driven (choix de Gabriel, 19/12) : implémenteurs Sonnet, re
 relecture finale Opus, une seule PR.
 
 - [x] Tâche 1 : catalogues et choix de la langue (19/12, 2d61630..f589a58, relecture OK)
-- [ ] Tâche 2 : rendu par langue et layout
+- [x] Tâche 2 : rendu par langue et layout (19/12, f4ccabe, relecture OK)
 - [ ] Tâche 3 : pages collections, groupes, ordre
 - [ ] Tâche 4 : pages configuration, appareils, import
 - [ ] Tâche 5 : README et captures anglaises (test réel sur la stack locale)
 - [ ] Relecture finale de la branche, CI verte, fusion
 
-**Next step** : attendre la relecture de la tâche 2.
+**Next step** : attendre l'implémenteur de la tâche 3.
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
 sélecteur ; `x/text/language` + catalogue maison ; README et captures en anglais ; rien de plus
@@ -28,9 +28,10 @@ Pré-vol : plan corrigé (test de `percent` : 0.29 donne 29 ; `stepNames` vérif
 
 ## En cours
 
-- Relecteur Opus de la tâche 2 (9a6328f..f4ccabe). À son retour : correctifs (reprendre
-  l'implémenteur de la tâche 2, commits séparés) ou cocher la tâche 2 et lancer la tâche 3. Relance :
-  paquet `.superpowers/sdd/2026-12-19-i18n-plan/review-9a6328f..f4ccabe.diff`.
+- Implémenteur Sonnet de la tâche 3 (base : ce commit), rapport attendu dans
+  `.superpowers/sdd/2026-12-19-i18n-plan/task-3-report.md` ; il traite aussi, en commit séparé, deux
+  mineurs de la relecture de la tâche 2 (test HTTP de `*` / en-tête invalide sans log d'erreur ; clé
+  `config.title` distincte de `nav.config`). À son retour : relecteur Opus. Relance : `ListAgents`.
 
 **Différé à la relecture finale** : arguments passés à une valeur sans verbe donnent `%!(EXTRA …)`
 (i18n.go:37). Si go.mod change encore, refaire le vendorHash de flake.nix.
