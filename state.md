@@ -27,7 +27,7 @@ corps de la PR, vendorHash de flake.nix à refaire si go.mod change.
   verbes de format comparés entre catalogues, `lang.name` retiré), re-relecture fusionnable sur 69799c3 ;
   CI verte ; PR prête et fusionnée (squash) le 19/12
 
-**Next step** : après la fusion, retirer le worktree `../reader-hub-i18n` ; proposer à Gabriel la
+**Next step** : sur réponse de Gabriel, retirer le worktree `../reader-hub-i18n` ; proposer à Gabriel la
 suppression des artefacts spec et plan (lecture terminée).
 
 **Decisions** (Gabriel, 19/12) : anglais par défaut ; `Accept-Language` seulement, pas de
@@ -55,4 +55,8 @@ l'allemand (noté dans « Later » de la spec) ; clés `.one` exigées même pou
 
 ## Pour l'utilisateur, non lu
 
-(vide : tout a été relayé le 19/12 après le `/clear`)
+- PR #122 fusionnée le 19/12 (e0dc037), issue #120 fermée.
+- Question : le worktree `../reader-hub-i18n` garde `.superpowers/sdd/2026-12-19-i18n-plan/` (briefs,
+  rapports et diffs de relecture, ignorés par git) ; le retirer quand même ? Recommandation : oui, la
+  PR et ses relectures font foi.
+- Question : supprimer les artefacts spec et plan (lecture terminée) ? Un oui par artefact.
