@@ -58,8 +58,8 @@ Rulings :
 
 ## En cours
 
-- Implémenteur de la tâche 4 (Sonnet, brief `task-4-brief.md`, rapport `task-4-report.md`), BASE = le commit
-  `state` qui précède son travail. À son retour : vérifier rapport (RED/GREEN, commandes), `review-package` BASE..HEAD,
+- Implémenteur de la tâche 4 (Sonnet, agent `a2f1950ca706c1227`, BASE db5e34b, brief `task-4-brief.md`, rapport `task-4-report.md`),
+  à son retour : vérifier rapport (RED/GREEN, commandes), `review-package` BASE..HEAD,
   relecture Opus avec `task-reviewer-prompt.md` + `reviewer-instructions.md` + `constraints.md`, en lui demandant de
   vérifier la limite de 16 Mo bruts du fetcher. S'il n'est plus listé sans avoir rendu, relancer un implémenteur
   neuf avec le même brief.
