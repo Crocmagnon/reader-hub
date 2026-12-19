@@ -8,8 +8,8 @@ slow ». Worktree `../reader-hub-readeck-epub`, branche `readeck-epub`, PR broui
 
 ## Next step
 
-Tâche 3 (réencodage PNG → JPEG), correction 1/5 : attendre l'implémenteur repris (voir « En cours »), puis
-re-relecture ciblée, puis cocher la tâche 3 dans le plan et lancer la tâche 4 (Readeck construit son EPUB), puis la
+Tâche 3 (réencodage PNG → JPEG), correction 1/5 faite (8b7e750) : attendre la re-relecture ciblée (voir « En
+cours »), puis cocher la tâche 3 dans le plan et lancer la tâche 4 (Readeck construit son EPUB), puis la
 tâche 5 (essai réel sur la stack locale), puis relecture finale de toute la branche (`references/final-review.md`
 du skill subagent-driven-development), CI verte, merge selon `CLAUDE.md`, issue `à tester` pour la X4 Pro.
 
@@ -24,7 +24,7 @@ implémenteurs ne stagent que leurs fichiers ; je commite `state.md` et le plan 
 Avancement :
 - [x] Tâche 1, déplacement vers `internal/lib/articlebook` : e2ed2c0..7bc1ee6, relecture propre (2026-12-19).
 - [x] Tâche 2, en-tête étoffé : 5529c75..d700f8d, relecture propre (2026-12-19).
-- [ ] Tâche 3, réencodage : a0a9c4e (BASE 1402a4a), relecture « Needs fixes », correction 1/5 en cours.
+- [ ] Tâche 3, réencodage : a0a9c4e (BASE 1402a4a), relecture « Needs fixes », correction 1/5 en 8b7e750, re-relecture en cours.
 - [ ] Tâche 4, Readeck. Vérifier que son fetcher lit au plus 16 Mo bruts (⚠️ de la relecture 3).
 - [ ] Tâche 5, essai réel.
 
@@ -55,14 +55,12 @@ Rulings :
 
 ## En cours
 
-- Implémenteur de la tâche 3 (Sonnet, agent `a2211037d5cf7aeaf`), repris pour la correction 1/5 : rendre
-  `TestReencode_HugeDimensionsNotDecoded` capable d'échouer sans le garde 40 Mpx (IDAT valide + mesure d'allocation,
-  ou fonction de vérification testée directement), renvoyer les dimensions depuis `reencode` (supprimer le
-  redécodage et l'import `image/jpeg` dans `Build`), ajouter `url` au journal « image reencoded ». Il ajoute un
-  rapport de correction à `task-3-report.md`. À son retour : vérifier que le rapport contient tests, commande,
-  sortie ; `review-package` a0a9c4e..HEAD ; re-relecture ciblée Opus avec `re-review-prompt.md` du skill, la liste
-  des trois constats, le brief, le rapport et le paquet. S'il n'est plus listé (`ListAgents`) sans avoir rendu,
-  relancer un implémenteur neuf avec le brief `task-3-brief.md`, le rapport et ces constats.
+- Re-relecture ciblée de la correction 1/5 de la tâche 3 (Opus, agent `a415c2d2b3b13b75c`), a0a9c4e..8b7e750,
+  paquet `review-a0a9c4e..8b7e750.diff`, trois constats (test du garde 40 Mpx incapable d'échouer ; redécodage JPEG
+  dans `Build` ; `url` absent du journal). À son retour : si tout est adressé sans casse Important+, cocher la tâche 3
+  dans le plan (a0a9c4e..8b7e750) et lancer la tâche 4 (brief via `task-brief`, implémenteur Sonnet) ; sinon
+  correction 2/5 via un implémenteur repris (`a2211037d5cf7aeaf`) ou neuf. S'il n'est plus listé sans avoir rendu,
+  relancer avec `re-review-prompt.md` du skill et ces constats.
 
 ## Diagnostic (fait, 2026-12-19)
 
@@ -85,9 +83,8 @@ Rulings :
 
 ## Pour l'utilisateur, non lu
 
-- Dernière réponse : la relecture de la tâche 3 a trouvé que le test du garde-fou 40 Mpx passait même sans le
-  garde ; correction renvoyée à l'implémenteur, avec deux retouches mineures ; le réencodage insensible au délai
-  est noté dans le « Plus tard » de la spec.
+- La relecture de la tâche 3 avait trouvé que le test du garde-fou 40 Mpx passait même sans le garde ; corrigé
+  (8b7e750 : le test échoue sans le garde, « allocated 50104264 bytes »), re-relecture en cours.
 - Reporté du sujet précédent : `docs/plans/ecosystem.md` (« Ce qui tourne ») indique encore reader-hub `819dd1e`
   en prod, à mettre à jour (37ce901, nixos-config #108) ; la branche `docs/ecosystem-is-vision` le réécrit
   peut-être déjà.
