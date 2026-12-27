@@ -5,6 +5,7 @@ package firmware
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,9 +14,12 @@ import (
 	"hash"
 	"io"
 	"log/slog"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -27,7 +31,10 @@ const (
 	// downloadTimeout bounds a package download, which runs detached from any
 	// request: a stalled upstream must not keep the service preparing forever.
 	downloadTimeout = 15 * time.Minute
-	maxSumsSize     = 64 << 10
+	// refreshTimeout bounds a refresh's check, which runs detached from any
+	// request and holds up the device checks meanwhile.
+	refreshTimeout = time.Minute
+	maxSumsSize    = 64 << 10
 )
 
 var (
@@ -160,6 +167,36 @@ func (br *Bridge) Open(_ context.Context, v reading.FileVersion) (io.ReadSeekClo
 	return f, nil
 }
 
+// Status is what a board's service knows of its newest release.
+type Status struct {
+	Board       Board
+	Version     Version   // of the release seen last; empty without one, or if its tag does not parse
+	Checked     time.Time // when the releases were last read; zero: never since start
+	Refreshing  bool
+	Downloading bool
+	Ready       bool   // the package is verified and offered
+	Error       string // of the last check or download; empty once one succeeds
+}
+
+// Statuses returns every board's status, sorted by board. It never waits for
+// the release source.
+func (br *Bridge) Statuses() []Status {
+	var list []Status
+	for _, b := range slices.Sorted(maps.Keys(br.services)) {
+		list = append(list, br.services[b].state())
+	}
+	return list
+}
+
+// Refresh starts checking every board's releases anew, unless the board is
+// being refreshed already. It returns without waiting; ctx's cancellation does
+// not stop the checks.
+func (br *Bridge) Refresh(ctx context.Context) {
+	for _, s := range br.services {
+		s.refresh(ctx)
+	}
+}
+
 // Service offers one board's newest firmware.
 type Service struct {
 	board    Board
@@ -171,6 +208,11 @@ type Service struct {
 
 	downloadTimeout time.Duration
 	downloads       sync.WaitGroup // the detached package downloads
+	refreshes       sync.WaitGroup // the detached refreshes
+
+	// Read without mu, which is held during requests to the release source.
+	snapshot   atomic.Pointer[Status] // all but Refreshing
+	refreshing atomic.Bool
 
 	mu        sync.Mutex
 	release   *Release // seen last, at fetched
@@ -178,6 +220,8 @@ type Service struct {
 	offers    map[string]Offer   // by release tag
 	preparing string             // the release tag whose package is downloading
 	failed    map[string]failure // by release tag, the last package download, if it failed
+	sourceErr error              // of the last read of the releases
+	offerErr  error              // of the last attempt to offer release
 }
 
 type failure struct {
@@ -188,23 +232,88 @@ type failure struct {
 // NewService returns board b's service over the releases of src read from r,
 // keeping verified packages in blobs; now is the clock for the release reuse.
 func NewService(b Board, src Source, r Releases, blobs Blobs, now func() time.Time, log *slog.Logger) *Service {
-	return &Service{
+	s := &Service{
 		board: b, src: src, releases: r, blobs: blobs, now: now, log: log.With("board", b),
 		downloadTimeout: downloadTimeout,
 		offers:          map[string]Offer{},
 		failed:          map[string]failure{},
 	}
+	s.snapshot.Store(&Status{Board: b})
+	return s
+}
+
+// state returns the service's status without waiting for the release source.
+func (s *Service) state() Status {
+	// Refreshing is read first: once false, the refresh's outcome is published.
+	refreshing := s.refreshing.Load()
+	st := *s.snapshot.Load()
+	st.Refreshing = refreshing
+	return st
+}
+
+// publish makes the state guarded by mu, which the caller holds, visible to Statuses.
+func (s *Service) publish() {
+	st := Status{Board: s.board, Checked: s.fetched}
+	if s.release != nil {
+		st.Version, _ = s.src.version(s.release.Tag) // empty if it does not parse; offerErr says why
+		_, st.Ready = s.offers[s.release.Tag]
+		st.Downloading = s.preparing == s.release.Tag
+	}
+	if err := cmp.Or(s.sourceErr, s.offerErr); err != nil {
+		st.Error = err.Error()
+	}
+	s.snapshot.Store(&st)
+}
+
+// refresh checks the releases in the background, without reusing the release
+// seen last or a download failure, unless a refresh is running already.
+func (s *Service) refresh(ctx context.Context) {
+	if !s.refreshing.CompareAndSwap(false, true) {
+		s.log.Info("firmware refresh already running")
+		return
+	}
+	s.log.Info("firmware refresh requested")
+	s.refreshes.Go(func() {
+		defer s.refreshing.Store(false)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+		defer cancel()
+		start := time.Now()
+		_, err := s.check(ctx, true)
+		st := s.state()
+		attrs := []any{"version", st.Version, "ready", st.Ready, "downloading", st.Downloading, "duration", time.Since(start)}
+		if errors.Is(err, ErrPreparing) {
+			err = nil
+		}
+		// st.Error alone: the source failed and the cached release is still offered.
+		if err != nil || st.Error != "" {
+			s.log.Warn("firmware refresh failed", append(attrs, "err", cmp.Or(st.Error, fmt.Sprint(err)))...)
+			return
+		}
+		s.log.Info("firmware refresh done", attrs...)
+	})
 }
 
 // Latest returns the newest release's verified firmware. The first time, it
 // starts downloading the package and answers ErrPreparing until it is
 // verified; a failed download is answered for releaseReuse, then tried again.
 func (s *Service) Latest(ctx context.Context) (Offer, error) {
+	return s.check(ctx, false)
+}
+
+// check is Latest; force reads the releases again and retries a failed download.
+func (s *Service) check(ctx context.Context, force bool) (Offer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.publish()
 
-	if s.release == nil || s.now().Sub(s.fetched) >= releaseReuse {
+	if force || s.release == nil || s.now().Sub(s.fetched) >= releaseReuse {
 		r, err := s.releases.Latest(ctx)
+		if err == nil || !gaveUp(ctx) {
+			s.sourceErr = err
+			if err != nil {
+				s.sourceErr = upstream(err)
+			}
+		}
 		if err != nil {
 			if s.release != nil {
 				if o, ok := s.offers[s.release.Tag]; ok {
@@ -216,14 +325,30 @@ func (s *Service) Latest(ctx context.Context) (Offer, error) {
 		}
 		s.release, s.fetched = &r, s.now()
 	}
-	rel := *s.release
+	o, err := s.offer(ctx, *s.release, force)
+	switch {
+	case err == nil || errors.Is(err, ErrPreparing):
+		s.offerErr = nil
+	case !gaveUp(ctx):
+		s.offerErr = err
+	}
+	return o, err
+}
+
+// gaveUp reports that the caller went away, so that a failure says nothing
+// about the release source. A refresh running out of time is a failure.
+func gaveUp(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canceled) }
+
+// offer returns rel's verified firmware, starting its download if needed. The
+// caller holds mu.
+func (s *Service) offer(ctx context.Context, rel Release, force bool) (Offer, error) {
 	if o, ok := s.offers[rel.Tag]; ok {
 		return o, nil
 	}
 	if s.preparing == rel.Tag {
 		return Offer{}, ErrPreparing
 	}
-	if f, ok := s.failed[rel.Tag]; ok && s.now().Sub(f.at) < releaseReuse {
+	if f, ok := s.failed[rel.Tag]; ok && !force && s.now().Sub(f.at) < releaseReuse {
 		return Offer{}, f.err
 	}
 	o, asset, err := s.resolve(ctx, rel)
@@ -286,11 +411,16 @@ func (s *Service) prepare(ctx context.Context, tag string, a Asset, o Offer) {
 	if err != nil {
 		s.log.Warn("firmware download failed", "asset", a.Name, "duration", time.Since(start), "err", err)
 		s.failed[tag] = failure{err: err, at: s.now()}
+		if s.release.Tag == tag {
+			s.offerErr = err
+		}
+		s.publish()
 		return
 	}
 	s.log.Info("firmware download done", "asset", a.Name, "size", n, "duration", time.Since(start))
 	o.Size = n
 	s.offers[tag] = o
+	s.publish()
 }
 
 // download stores asset a in Blobs if its hash is want, and returns its size.

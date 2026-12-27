@@ -23,6 +23,7 @@ import (
 
 	"github.com/Crocmagnon/reader-hub/internal/adapters/sqlite"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/web"
+	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -74,6 +75,12 @@ func newHarness(t *testing.T) *harness { t.Helper(); return newHarnessWith(t, ni
 // newHarnessWith passes imp to the UI; with imp, alice also has a BookOrbit.
 func newHarnessWith(t *testing.T, imp *importing.Service) *harness {
 	t.Helper()
+	return newHarnessAll(t, imp, nil)
+}
+
+// newHarnessAll also passes fw to the UI, nil without firmware updates.
+func newHarnessAll(t *testing.T, imp *importing.Service, fw *firmware.Bridge) *harness {
+	t.Helper()
 	f := newFakeIssuer(t)
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
@@ -107,7 +114,7 @@ func newHarnessWith(t *testing.T, imp *importing.Service) *harness {
 	handler, err := web.New(web.Config{
 		URL: uiURL, DeviceURL: deviceURL, Issuer: f.URL,
 		ClientID: clientID, ClientSecret: clientSecret, HTTPClient: f.Client(),
-	}, manage, imp, polls, slog.New(slog.NewTextHandler(logs, nil)))
+	}, manage, imp, fw, polls, slog.New(slog.NewTextHandler(logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +552,7 @@ func TestWeb_HeadWithoutSessionRedirects(t *testing.T) {
 }
 
 func TestNew_RequiresHTTPClient(t *testing.T) {
-	if _, err := web.New(web.Config{}, nil, nil, nil, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := web.New(web.Config{}, nil, nil, nil, nil, slog.New(slog.DiscardHandler)); err == nil {
 		t.Fatal("New without HTTPClient succeeded")
 	}
 }

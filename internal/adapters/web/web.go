@@ -19,6 +19,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/Crocmagnon/reader-hub/internal/domain/firmware"
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/importing"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
@@ -70,6 +71,7 @@ type server struct {
 	cfg     Config
 	manage  *hub.ManageService
 	imp     *importing.Service // nil: no Adobe import
+	fw      *firmware.Bridge   // nil: no firmware updates
 	polls   *hub.ManualPolls
 	log     *slog.Logger
 	locales *locales
@@ -80,8 +82,9 @@ type server struct {
 	prov *oidc.Provider // built on the first successful discovery
 }
 
-// New returns the handler of /web and /web/…. imp is nil without Adobe import.
-func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *hub.ManualPolls, log *slog.Logger) (http.Handler, error) {
+// New returns the handler of /web and /web/…. imp is nil without Adobe import,
+// fw without firmware updates.
+func New(cfg Config, manage *hub.ManageService, imp *importing.Service, fw *firmware.Bridge, polls *hub.ManualPolls, log *slog.Logger) (http.Handler, error) {
 	if cfg.HTTPClient == nil {
 		return nil, errors.New("web: Config.HTTPClient is required")
 	}
@@ -97,7 +100,7 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *h
 	if err != nil {
 		return nil, err
 	}
-	s := &server{cfg: cfg, manage: manage, imp: imp, polls: polls, log: log, locales: ls, pages: map[*locale]map[string]*template.Template{}, paris: paris}
+	s := &server{cfg: cfg, manage: manage, imp: imp, fw: fw, polls: polls, log: log, locales: ls, pages: map[*locale]map[string]*template.Template{}, paris: paris}
 	for _, l := range ls.list {
 		funcs := template.FuncMap{
 			"t":        l.t,
@@ -118,6 +121,8 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, polls *h
 	mux.HandleFunc("GET /web/config", s.authed(s.handleConfig))
 	mux.HandleFunc("POST /web/poll", s.authed(s.handlePoll))
 	mux.HandleFunc("GET /web/poll", s.authed(s.handlePollState))
+	mux.HandleFunc("POST /web/firmware/refresh", s.authed(s.withFirmware(s.handleFirmwareRefresh)))
+	mux.HandleFunc("GET /web/firmware", s.authed(s.withFirmware(s.handleFirmware)))
 	mux.HandleFunc("GET /web/devices/new", s.authed(s.handleNewDevice))
 	mux.HandleFunc("POST /web/devices", s.authed(s.handleAddDevice))
 	mux.HandleFunc("GET /web/devices/{id}/revoke", s.authed(s.handleRevokeDevice))
@@ -314,8 +319,9 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request, user readi
 	s.render(w, r, http.StatusOK, "config", struct {
 		page
 		sourcesData
-		Devices []hub.DeviceInfo
-	}{page{User: user, Title: s.locale(r).t("config.title"), Config: true}, sources, devs})
+		Devices  []hub.DeviceInfo
+		Firmware *firmwareData // nil: no section
+	}{page{User: user, Title: s.locale(r).t("config.title"), Config: true}, sources, devs, s.firmwareCard()})
 }
 
 func join(s []string) string { return strings.Join(s, ", ") }
