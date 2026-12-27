@@ -41,6 +41,8 @@ type fakeReleases struct {
 	onDownload func(ctx context.Context) io.Reader
 	// onDownloadOf, if set, gives the content of the named assets.
 	onDownloadOf map[string]func(ctx context.Context) io.Reader
+	// onLatest, if set, runs when a release is asked for.
+	onLatest func()
 }
 
 func (f *fakeReleases) downloadCount(name string) int {
@@ -61,6 +63,9 @@ func newReleases() *fakeReleases {
 }
 
 func (f *fakeReleases) Latest(context.Context) (Release, error) {
+	if f.onLatest != nil {
+		f.onLatest()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.latest++

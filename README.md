@@ -29,7 +29,7 @@ them. Finishing a book and finishing an article do the same thing, whatever the 
   polling on demand, collections and groups (with a live preview when JavaScript is on), display
   order, Adobe book import.
 - **Firmware updates**: the clients update over the air, reader-hub relaying their GitHub
-  releases.
+  releases; the web UI shows the versions offered and can check for new ones at once.
 
 **Languages.** The web UI is in English and French, picked from the browser's `Accept-Language`
 (English when nothing matches). To add a language, copy

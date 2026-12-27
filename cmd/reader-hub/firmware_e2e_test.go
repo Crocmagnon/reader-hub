@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,7 +46,7 @@ func newFakeGitHub(t *testing.T, image []byte) *httptest.Server {
 func TestE2E_Firmware(t *testing.T) {
 	image := []byte("\xe9 fake x4pro firmware image")
 	gh := newFakeGitHub(t, image)
-	e := newEnvOpts(t, envOpts{firmwareAPI: gh.URL})
+	e := newEnvOpts(t, envOpts{web: true, firmwareAPI: gh.URL})
 
 	// The first check starts the download and is told to come back.
 	status, raw := e.x4.get("/api/v1/firmware/latest?board=x4pro")
@@ -73,5 +74,10 @@ func TestE2E_Firmware(t *testing.T) {
 	h := sha256.Sum256(body)
 	if status != http.StatusOK || hex.EncodeToString(h[:]) != offer.SHA256 {
 		t.Fatalf("download: status %d, sha256 %x, want the offer's %s", status, h, offer.SHA256)
+	}
+
+	// The web UI shows what the devices are offered.
+	if p := e.browser().get("/web/config"); !strings.Contains(p.body, "version 2099.1.1") {
+		t.Errorf("no offered version on the configuration page:\n%s", p.body)
 	}
 }

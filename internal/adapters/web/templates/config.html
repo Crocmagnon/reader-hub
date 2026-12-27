@@ -1,5 +1,5 @@
 {{define "head"}}<script src="{{htmxURL}}" defer></script>
-{{if .Poll.Running}}<noscript><meta http-equiv="refresh" content="3"></noscript>{{end}}{{/* never in the fragment: htmx parses it without scripting, which would make the refresh live */}}{{end}}
+{{$busy := .Poll.Running}}{{with .Firmware}}{{$busy = or $busy .Busy}}{{end}}{{if $busy}}<noscript><meta http-equiv="refresh" content="3"></noscript>{{end}}{{/* never in the fragment: htmx parses it without scripting, which would make the refresh live */}}{{end}}
 {{define "content"}}
 <h1>{{t "config.title"}}</h1>
 <section class="card">
@@ -10,6 +10,7 @@
 {{end}}</ul>{{else}}<p class="empty">{{t "devices.none"}}</p>{{end}}
 </section>
 {{template "sources" .}}
+{{with .Firmware}}{{template "firmware" .}}{{end}}
 {{end}}
 
 {{define "sources"}}
@@ -24,5 +25,17 @@
 {{if or .Error (not .LastSuccess.IsZero)}}<span class="brief">{{if .Error}}{{t "poll.error_since" (date .ErrorSince "—")}} · {{end}}{{t "poll.last_success" (date .LastSuccess (t "date.never"))}}</span>{{end}}
 {{with .Error}}<code class="error-message">{{.}}</code>{{end}}</li>
 {{end}}</ul>{{else}}<p class="empty">{{t "sources.none"}}</p>{{end}}
+</section>
+{{end}}
+
+{{define "firmware"}}
+<section class="card" id="firmware"{{if .Busy}} hx-get="/web/firmware" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+<div class="card-head"><h2>{{t "config.firmware"}}</h2>
+<form method="post" action="/web/firmware/refresh" hx-post="/web/firmware/refresh" hx-target="#firmware" hx-swap="outerHTML"><button type="submit" class="button small"{{if .Refreshing}} disabled{{end}}>{{t "firmware.refresh"}}</button></form></div>
+<ul class="items">
+{{range .Boards}}<li class="line"><span class="name">{{.Board}}</span> <span class="count">{{if .Error}}<span class="pill pill-error">{{t "firmware.error"}}</span>{{else if .Downloading}}<span class="pill">{{t "firmware.preparing"}}</span>{{else if .Ready}}<span class="pill pill-ok">{{t "firmware.ready"}}</span>{{else if .Checked.IsZero}}<span class="pill">{{t "firmware.never"}}</span>{{end}}</span>
+{{if not .Checked.IsZero}}<span class="brief">{{with .Version}}{{t "firmware.version" .}} · {{end}}{{t "firmware.checked" (date .Checked "")}}</span>{{end}}
+{{with .Error}}<code class="error-message">{{.}}</code>{{end}}</li>
+{{end}}</ul>
 </section>
 {{end}}

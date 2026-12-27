@@ -113,6 +113,7 @@ type app struct {
 	handler          http.Handler // the device API
 	poller           *hub.Poller
 	manage           *hub.ManageService
+	fw               *firmware.Bridge // nil: no firmware updates
 	users            []config.User
 	ignoredLibraries []reading.UserID
 	pollLock         string // the file each poll holds locked, so polls never overlap
@@ -158,6 +159,7 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 		handler:          httpapi.New(store, hub.NewSyncService(syncTx, fs, saver), fw, log),
 		poller:           hub.NewPoller(pollTx, fs),
 		manage:           hub.NewManageService(manageTx, sources, logins),
+		fw:               fw,
 		users:            cfg.Users,
 		ignoredLibraries: ignored,
 		pollLock:         filepath.Join(cfg.StateDir, "poll.lock"),
@@ -201,7 +203,7 @@ func (a *app) webHandler(w config.Web, hc *http.Client, imp *importing.Service, 
 	return web.New(web.Config{
 		URL: w.URL, DeviceURL: w.DeviceURL, Issuer: w.Issuer, ClientID: w.ClientID, ClientSecret: clientSecret,
 		HTTPClient: hc,
-	}, a.manage, imp, polls, log)
+	}, a.manage, imp, a.fw, polls, log)
 }
 
 // importer builds the Adobe import from cfg, or returns nil without an adobe section.
