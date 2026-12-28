@@ -46,6 +46,7 @@ fi
 mkdir -p "$cache" "$run"
 : >"$env" # down.sh only removes a directory that holds it
 on_error() {
+	trap '' INT TERM # inherited by down.sh: a second Ctrl-C must not cut the cleanup short
 	echo "up.sh failed; last log lines:" >&2
 	tail -n 20 "$run"/*.log >&2 || true
 	rm -f "$cache"/*".$$.part"

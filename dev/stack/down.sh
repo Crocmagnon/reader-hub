@@ -36,7 +36,18 @@ for pid in "${mine[@]}"; do
 done
 # A container left behind by a docker run client that died without stopping it (killed above).
 if command -v docker >/dev/null; then
-	{ docker ps -aq --filter "label=stack=$run/" || true; } | xargs -r docker rm -f >/dev/null
+	containers() { docker ps -aq --filter "label=stack=$run/" || true; }
+	# docker rm fails on a container that --rm is already removing: what counts is that none is left.
+	for _ in {1..50}; do
+		ids=$(containers)
+		[[ -n $ids ]] || break
+		xargs docker rm -f <<<"$ids" >/dev/null 2>&1 || true
+		sleep 0.2
+	done
+	if [[ -n $(containers) ]]; then
+		echo "containers of $run are still there: run down.sh again" >&2
+		exit 1
+	fi
 fi
 rm -rf "$run"
 echo "Stack down"
