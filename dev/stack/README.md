@@ -8,6 +8,17 @@ dev/stack/up.sh     # starts everything, writes dev/stack/run/env
 dev/stack/down.sh   # stops everything, removes dev/stack/run/
 ```
 
+Everything of one stack lives in one directory, `dev/stack/run` unless `STACK_RUN` names another
+(a relative path is taken from the current directory; no spaces or quotes in it). Give the same
+`STACK_RUN` to `up.sh`, `down.sh` and `stack.py`: stacks in different directories run side by side.
+Only `.cache/` is shared. Below, `run/` is that directory.
+
+```sh
+STACK_RUN=/some/dir dev/stack/up.sh
+STACK_RUN=/some/dir dev/stack/stack.py hub count
+STACK_RUN=/some/dir dev/stack/down.sh   # refuses a directory without an env file
+```
+
 Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linux amd64.
 
 ## What `up.sh` starts
@@ -21,7 +32,7 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   clears `[extractor] denied_ips` so Readeck fetches pages from 127.0.0.1.
 - PostgreSQL in a Docker container, shared by Miniflux and BookOrbit: `pgvector/pgvector:pg18`
   (BookOrbit's compose image, `postgres:18` with pgvector), data on a tmpfs, labelled
-  `stack=<this directory>/` so `down.sh` removes only this stack's containers.
+  `stack=<the stack's directory>/` so `down.sh` removes only this stack's containers.
 - Miniflux: a pinned release (version and SHA-256 at the top of `up.sh`), downloaded once into
   `.cache/`, on the shared PostgreSQL. A throwaway admin `dev` and its password are generated per
   run, then an API key, a category `tech` and a feed on the articles' `feed.xml`. Its

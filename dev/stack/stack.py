@@ -60,7 +60,8 @@ import uuid
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ENV_FILE = os.path.join(HERE, "run", "env")
+RUN = os.path.realpath(os.environ.get("STACK_RUN") or os.path.join(HERE, "run"))
+ENV_FILE = os.path.join(RUN, "env")
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
 
@@ -361,7 +362,7 @@ def hub_sync(env=None):
 
 def hub_db():
     """reader-hub's database (the stack has no web UI: it needs an OIDC issuer)."""
-    return sqlite3.connect(os.path.join(HERE, "run", "hub-state", "reader-hub.db"), timeout=5)
+    return sqlite3.connect(os.path.join(RUN, "hub-state", "reader-hub.db"), timeout=5)
 
 
 def hub_group(gid, name, libraries, user="dev"):
