@@ -51,8 +51,9 @@ on_error() {
 	rm -f "$cache"/*".$$.part"
 	"$here/down.sh"
 }
-trap on_error ERR
-trap 'on_error; exit 1' INT TERM
+# EXIT, not ERR: an ERR trap does not run when set -e exits from inside a function such as stack().
+trap on_error EXIT
+trap 'exit 1' INT TERM
 
 # --- Test articles and their RSS feed, served locally for the sources to fetch: a copy of
 # articles/ plus feed.xml, from run/www/.
@@ -277,7 +278,7 @@ if [[ $count != "$expected" ]]; then
 	false
 fi
 
-trap - ERR INT TERM
+trap - EXIT INT TERM
 echo "Stack up; environment in $env"
 echo "Web UI: $WEB_URL/web/ (self-signed certificate: accept it once; logs in as dev)"
 echo
