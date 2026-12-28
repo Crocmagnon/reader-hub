@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Stops the local stack and removes run/.
+# Stops the local stack and removes run/, or $STACK_RUN.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 run=$here/run
+[[ -z ${STACK_RUN:-} ]] || run=$(realpath -m -- "$STACK_RUN")
 [[ -e $run ]] || exit 0
-# Whether pid is one of the stack's processes: every one of them names a path under dev/stack/
-# in its command line. A recycled PID that is not ours is left alone.
-ours() { [[ -r /proc/$1/cmdline ]] && tr '\0' ' ' <"/proc/$1/cmdline" | grep -qF "$here/"; }
+if [[ ! -f $run/env ]]; then
+	echo "$run has no env file: not a stack, nothing removed" >&2
+	exit 1
+fi
+# Whether pid is one of the stack's processes: every one of them names the stack's directory in its
+# command line, except Miniflux, which only names its binary under dev/stack/.cache/. A recycled PID
+# that is not ours is left alone.
+ours() { [[ -r /proc/$1/cmdline ]] && tr '\0' ' ' <"/proc/$1/cmdline" | grep -qF -e dev/stack/ -e "$run/"; }
 pids=$(grep '_PID=' "$run/env" 2>/dev/null | cut -d= -f2 || true)
 mine=()
 # The poller first (recorded last), so no cycle starts while the others stop.
@@ -30,7 +36,7 @@ for pid in "${mine[@]}"; do
 done
 # A container left behind by a docker run client that died without stopping it (killed above).
 if command -v docker >/dev/null; then
-	{ docker ps -aq --filter "label=stack=$here/" || true; } | xargs -r docker rm -f >/dev/null
+	{ docker ps -aq --filter "label=stack=$run/" || true; } | xargs -r docker rm -f >/dev/null
 fi
 rm -rf "$run"
 echo "Stack down"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts the local stack (real sources + reader-hub) and writes run/env. See README.md.
+# Starts the local stack (real sources + reader-hub) and writes run/env, or $STACK_RUN/env. See
+# README.md.
 set -euo pipefail
 umask 077 # run/ holds throwaway credentials
 
@@ -18,6 +19,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 cache=$here/.cache
 run=$here/run
+# Absolute for docker -v, and spelled the same as in down.sh, which finds the stack's processes and
+# containers by this path.
+if [[ -n ${STACK_RUN:-} ]]; then
+	run=$(realpath -m -- "$STACK_RUN")
+	export STACK_RUN=$run
+fi
 env=$run/env
 stack() { python3 "$here/stack.py" "$@"; }
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -33,13 +40,15 @@ start() {
 }
 
 if [[ -e $run ]]; then
-	echo "$run exists: the stack is running or was not stopped; run $here/down.sh first" >&2
+	echo "$run exists: the stack is running or was not stopped; run ${STACK_RUN:+STACK_RUN=$run }$here/down.sh first" >&2
 	exit 1
 fi
 mkdir -p "$cache" "$run"
+: >"$env" # down.sh only removes a directory that holds it
 on_error() {
 	echo "up.sh failed; last log lines:" >&2
 	tail -n 20 "$run"/*.log >&2 || true
+	rm -f "$cache"/*".$$.part"
 	"$here/down.sh"
 }
 trap on_error ERR
@@ -58,11 +67,12 @@ stack wait-url "$ARTICLES_URL/"
 # --- Readeck: one user, an API token, the articles as bookmarks.
 readeck=$cache/readeck-$READECK_VERSION
 if [[ ! -x $readeck ]]; then
-	curl -fsSL --max-time 300 -o "$readeck.part" \
+	part=$readeck.$$.part # another stack may be downloading it too
+	curl -fsSL --max-time 300 -o "$part" \
 		"https://codeberg.org/readeck/readeck/releases/download/$READECK_VERSION/readeck-$READECK_VERSION-linux-amd64"
-	echo "$READECK_SHA256  $readeck.part" | sha256sum -c --quiet
-	chmod +x "$readeck.part"
-	mv "$readeck.part" "$readeck"
+	echo "$READECK_SHA256  $part" | sha256sum -c --quiet
+	chmod +x "$part"
+	mv "$part" "$readeck"
 fi
 readeck_port=$(free_port)
 mkdir -p "$run/readeck"
@@ -91,8 +101,8 @@ pg_password=$(secret)
 pg_container=reader-hub-dev-pg-$pg_port
 # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/: the tmpfs is its parent.
 # Attached: docker run forwards down.sh's SIGTERM, and --rm removes the container. The label puts
-# $here/ in the command line, for down.sh's ours check (and its leftover-container sweep).
-start postgres docker run --rm --name "$pg_container" --label "stack=$here/" \
+# $run/ in the command line, for down.sh's ours check (and its leftover-container sweep).
+start postgres docker run --rm --name "$pg_container" --label "stack=$run/" \
 	-p "127.0.0.1:$pg_port:5432" --tmpfs /var/lib/postgresql \
 	-e POSTGRES_PASSWORD="$pg_password" "$POSTGRES_IMAGE"
 # Over TCP: the image's init server listens on the socket only, then restarts.
@@ -105,11 +115,12 @@ docker exec "$pg_container" pg_isready -q -h 127.0.0.1
 # --- Miniflux: one user, an API key, the articles' feed.
 miniflux=$cache/miniflux-$MINIFLUX_VERSION
 if [[ ! -x $miniflux ]]; then
-	curl -fsSL --max-time 300 -o "$miniflux.part" \
+	part=$miniflux.$$.part # another stack may be downloading it too
+	curl -fsSL --max-time 300 -o "$part" \
 		"https://github.com/miniflux/v2/releases/download/$MINIFLUX_VERSION/miniflux-linux-amd64"
-	echo "$MINIFLUX_SHA256  $miniflux.part" | sha256sum -c --quiet
-	chmod +x "$miniflux.part"
-	mv "$miniflux.part" "$miniflux"
+	echo "$MINIFLUX_SHA256  $part" | sha256sum -c --quiet
+	chmod +x "$part"
+	mv "$part" "$miniflux"
 fi
 miniflux_port=$(free_port)
 MINIFLUX_URL=http://127.0.0.1:$miniflux_port
@@ -155,7 +166,7 @@ record BOOKORBIT_USER "$BOOKORBIT_USER"
 record BOOKORBIT_PASSWORD "$BOOKORBIT_PASSWORD"
 setup_token=$(secret)
 # Attached and labelled like PostgreSQL's. It migrates its database on start.
-start bookorbit docker run --rm --name "reader-hub-dev-bookorbit-$bookorbit_port" --label "stack=$here/" \
+start bookorbit docker run --rm --name "reader-hub-dev-bookorbit-$bookorbit_port" --label "stack=$run/" \
 	--network host -e HOST=127.0.0.1 -e PORT="$bookorbit_port" \
 	-e POSTGRES_HOST=127.0.0.1 -e POSTGRES_PORT="$pg_port" -e POSTGRES_USER=postgres \
 	-e POSTGRES_PASSWORD="$pg_password" -e POSTGRES_DB=bookorbit \
