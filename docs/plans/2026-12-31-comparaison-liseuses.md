@@ -18,7 +18,11 @@ But : une expérience uniforme sur la X4 Pro et les Kobo, chaque liseuse reprena
 - **L'écart de méthode le plus coûteux est la CI de reader-xteink** : ses scénarios de bout en bout ne tournent qu'en local, alors que ceux de reader-kobo sont exigés pour fusionner.
 
 > [!WARNING]
-> En attendant les corrections : n'utilise pas « Vider le cache de lecture » sur la X4 Pro, et ne marque pas « non lu » un livre annoté sur une Kobo, depuis n'importe quelle liseuse.
+> En attendant les corrections :
+>
+> - n'utilise pas « Vider le cache de lecture » sur la X4 Pro ;
+> - ne remets pas en « non lu » un livre annoté sur une Kobo, ni depuis une liseuse, ni depuis Readeck ou BookOrbit ;
+> - ne rouvre pas sur une Kobo un livre terminé qui est annoté sur une autre Kobo : le refermer à la première page le repasse « non lu » partout.
 
 ## Décisions à prendre
 
@@ -43,9 +47,9 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 | xteink | **Vider le cache de lecture ne doit pas remettre à zéro les livres de reader-hub** (X1) | La position locale est effacée. Rouvrir puis fermer le livre envoie son début au serveur, comme position à jour. | Le livre rouvre à la dernière position connue de reader-hub. | Scénario : lire, synchroniser, vider, rouvrir, fermer ; le serveur garde la position. | Haute, S/M | relu ; acceptation par le serveur déduite de son code |
 | xteink | **Garder surlignages et marque-pages quand un livre change de version** (X2) | L'ancien fichier part avec ses surlignages ; les marque-pages, rangés sous son nom, deviennent introuvables. | Les transférer avant de supprimer l'ancien, comme la Kobo. | Scénario : surligner, changer la version, le surlignage est là. Une coupure ne perd rien. | Haute, M | relu |
 | xteink | **Compléter l'issue 123, déjà ouverte** (restauration de reader-hub) | Toujours vraie. L'état ne garde pas l'identifiant de l'écriture adoptée. Cas en plus : livre « non lu » ici, position restaurée ailleurs, effacée sans être appliquée. | La règle de reader-kobo (PR 258), et un nouveau format d'état qui relit l'ancien. | Les tests actuels, qui figent l'ancienne règle, changent avec elle. | Haute, M | relu |
-| kobo | **« Non lu » ne doit pas effacer surlignages, notes et marque-pages** (K1) | Tout l'état du livre est supprimé, même quand le « non lu » vient d'une autre liseuse ou de Readeck. | Seuls la position et le statut repartent à zéro. | Tests sur le geste local et sur le « non lu » reçu. | Haute, M | relu |
+| kobo | **« Non lu » ne doit pas effacer surlignages, notes et marque-pages** (K1) | Tout l'état du livre est supprimé, même quand le « non lu » vient d'ailleurs : autre liseuse, Readeck, ou livre terminé rouvert puis refermé à la première page sur une autre Kobo (K6). | Seuls la position et le statut repartent à zéro. | Tests sur le geste local, sur le « non lu » reçu et sur le nouveau cycle né d'une réouverture ailleurs. | Haute, M | relu |
 | kobo | **Un retour en arrière ne doit pas être annulé après une réponse perdue** (K2) | Une position déjà envoyée est remplacée dans la file. Le serveur ne reconnaît pas la suivante et garde la plus avancée. | Comme la X4 Pro : une position partie n'est plus remplacée, la suivante la cite. | Test : réponse coupée, position en arrière, synchro ; elle est gardée. | Haute, S | relu |
-| kobo | **Ne pas écraser une position reçue qu'on n'a pas pu appliquer** (K3) | Elle est adoptée puis ignorée sans trace ; la page locale l'écrase ensuite. | La révision n'avance que si la position s'applique ; sinon une ligne de journal. | Test avec un chapitre hors limites. | Moyenne (rare), S | relu |
+| kobo | **Ne pas écraser une position reçue qu'on n'a pas pu appliquer** (K3) | Elle est adoptée puis ignorée sans trace ; la page locale l'écrase ensuite. Un cas voisin (format de position inconnu) est déjà dans les points parqués d'`ecosystem.md` ; le chapitre hors limites est nouveau. | La révision n'avance que si la position s'applique ; sinon une ligne de journal. | Test avec un chapitre hors limites. | Moyenne (rare), S | relu |
 
 ### Ensuite : la même expérience
 
@@ -74,7 +78,7 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 
 | Issue | Ce qui se passe aujourd'hui | Ce qu'on veut | Réussite | Valeur, taille | Preuve |
 |---|---|---|---|---|---|
-| **Rouvrir un livre terminé ne doit rien changer** (K6, D1) | Le livre repart au début et repasse « non lu », puis « en cours », sur toutes les liseuses. | Comme la X4 Pro. | Test : ouvrir puis fermer un livre terminé n'envoie rien. | Haute, S/M | relu |
+| **Rouvrir un livre terminé ne doit rien changer** (K6, D1) | Le livre repart au début et repasse « non lu », puis « en cours » dès qu'on avance, sur toutes les liseuses. Un simple coup d'œil peut ainsi effacer les annotations d'une autre Kobo (K1). | Comme la X4 Pro. | Test : ouvrir puis fermer un livre terminé n'envoie rien. | Haute, S/M | relu |
 | **Menus et messages en français, avec les mots de la X4 Pro** (K7, D2) | « Mark As ▸ Finished », « Sort by », « Share storage via USB? », « Define »… à côté de « Synchroniser ». | Tout en français. À l'appui long : « Marquer comme lu », « Marquer comme non lu ». Découper en trois PR : bibliothèque, lecteur, messages système. | Plus de texte anglais ; captures relues. | Haute, M | lu |
 | **Collection disparue ou vide : revenir au groupe, et l'expliquer** (K8) | Après une synchro, la liste reste vide, sans un mot. | Repli sur le groupe, puis sur tout ; les textes de liste vide de la X4 Pro. | Tests : dossier retiré, groupe retiré. | Haute, S | relu |
 | **Recherche : accents, ligatures, et pas le nom de fichier** (K9, D3) | « coeur » ne trouve pas « cœur » ; « 42 » trouve des livres au hasard, par leur nom de fichier. | La même normalisation que la X4 Pro. | « Etat », « coeur », « l'ete » trouvent ; « 42 » et « epub » ne trouvent que de vrais titres. | Haute, S | relu |
@@ -88,10 +92,10 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 
 | Dépôt | Issue | Constat | Ce qu'on veut | Réussite | Valeur, taille |
 |---|---|---|---|---|---|
-| xteink | **Lancer les scénarios reader-hub du simulateur en CI** (X14) | 11 groupes de scénarios, seulement en local. La question de position n'est testée que là. | Un job sur les PR de code, informatif puis requis. | 20 passages stables ; un bug introduit exprès rend la PR rouge. | Haute, M ; durée et mémoire sur GitHub inconnues |
-| xteink | **Brancher ou supprimer les scénarios orphelins** (X15) | 13 scénarios ne sont lancés par aucune tâche. L'un s'était cassé sans bruit (PR 124). | Chacun dans une tâche, ou supprimé. | Un contrôle échoue sur un scénario orphelin. | Moyenne, S/M |
+| xteink | **Lancer les scénarios reader-hub du simulateur en CI** (X14) | 11 groupes de scénarios, seulement en local. L'enchaînement de la question de position n'est testé que là. | Un job sur les PR de code, informatif puis requis. | 20 passages stables ; un bug introduit exprès rend la PR rouge. | Haute, M ; durée et mémoire sur GitHub inconnues |
+| xteink | **Brancher ou supprimer les scénarios orphelins** (X15) | 13 scénarios ne sont lancés par aucune tâche, sans compter `boot` et `fail`. L'un s'était cassé sans bruit (PR 124). | Chacun dans une tâche, ou supprimé. | Un contrôle échoue sur un scénario orphelin, sauf `fail`, qui échoue exprès. | Moyenne, S/M |
 | xteink | **N'essayer sur l'appareil que ce que les outils ne voient pas** (X16, D6) | Tout changement de firmware attend ton essai. | La règle de reader-kobo du 28/12. | Règle dans `AGENTS.md` et décision écrite. | Haute, S ; après X14 |
-| hub | **Lancer les scénarios des clients quand l'API, les EPUB ou la pile locale changent** (H1) | Le 31/12, reader-hub 137 a rendu rouges toutes les PR de reader-kobo ; son correctif (142) a cassé un scénario de reader-xteink. | Ceux de reader-kobo d'abord, ceux de reader-xteink après X14. | Rejouer 137 échoue avant la fusion. | Haute, M |
+| hub | **Lancer les scénarios des clients quand l'API, les EPUB ou la pile locale changent** (H1) | Le 31/12, reader-hub 137 a rendu rouges toutes les PR de reader-kobo ; son correctif (142) a cassé un scénario de reader-xteink. | Ceux de reader-kobo d'abord, ceux de reader-xteink après X14 et X15 (le scénario cassé par 142 est un orphelin). | Rejouer 137 échoue avant la fusion. | Haute, M |
 | hub, puis clients | **Cas de synchro partagés par les deux clients** (H2) | Chaque client a ses propres données de test. La règle de restauration, corrigée d'un côté, est restée fausse de l'autre. | Une dizaine de cas en JSON dans reader-hub : restauration, conflit, nouveau cycle, nouvelle version, réponse perdue. | Le cas « restauration » échoue sur reader-xteink avant l'issue 123. | Moyenne, M |
 | xteink, kobo | **Notes de version avec la liste des changements** (X17, K15) | Les notes ne disent pas ce qui change. | Les titres des PR depuis la version précédente. | La prochaine version les liste. | Moyenne, S par dépôt |
 | kobo | **Scénarios pour la recherche et les notes en fenêtre** (K16) | Aucun scénario trouvé. | Un scénario court pour chacune. | Casser l'une des deux le fait échouer. | Moyenne, S/M |
@@ -100,9 +104,9 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 
 ### Ordre conseillé
 
-1. **Pertes de données** : X1, X2, issue 123, K1, K2, K3.
-2. **Filet de sécurité** : X14, puis H1. Les corrections suivantes en profitent.
-3. **Le plus visible au quotidien** : X3 et K4 (apostrophes), X5, X6, K6 à K11.
+1. **Pertes de données** : X1, X2, issue 123, K1, K2, K3, et K6 si tu valides D1.
+2. **Filet de sécurité** : X14 et X15, puis H1. Les corrections suivantes en profitent.
+3. **Le plus visible au quotidien** : X3 et K4 (apostrophes), X5, X6, K7 à K11.
 4. **Le reste**, au fil de l'eau.
 
 ## Comparaison détaillée
@@ -144,7 +148,7 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 | Modes Wi-Fi | Toujours allumé, Autorisé, Éteint | Idem | Aucun |
 | Coupure sur inactivité | 3 min | 3 min | Aucun |
 | Attente du réseau | 10 s par réseau | 45 s | Voulu |
-| Batterie sous 20 % | Pas de synchro automatique | Pas de garde-fou | Accepté |
+| Batterie sous 20 % | Pas de synchro à la veille ni au réveil | Pas de garde-fou | Accepté |
 | Pause | Survit à la veille, sans expiration | Perdue au redémarrage, sans expiration | X13 |
 | Batterie faible | Aucune alerte trouvée | Alerte sous 10 %, extinction sous 3 % | Accepté |
 | Veille automatique | 10 min, réglable | 30 min dans le code, 5 min sur tes liseuses | Mineur |
@@ -154,7 +158,7 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 | Sujet | reader-xteink | reader-kobo | Écart |
 |---|---|---|---|
 | Vérification | À la main | Après une synchro, une fois par heure au plus | X12 |
-| Erreurs | « Serveur injoignable » pour presque tout | Cas distingués | X8 |
+| Erreurs | Jeton, configuration et fichier corrompu distingués ; les autres erreurs du serveur donnent « Serveur injoignable » | Cas distingués | X8 |
 | Version qui ne démarre pas | Retour arrière, sans message ; elle est reproposée | Retour arrière annoncé, plus reproposée | À joindre à X12 |
 | Journal | `sync.log` sur la carte, causes sur le port série | `info.log`, tout y est | X11 |
 | Accès à distance | Aucun | SSH et pilotage | Voulu (matériel) |
@@ -204,7 +208,7 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 | Format et lint | CI, requis | CI, requis ; mêmes tâches avant chaque commit | Mineur |
 | Tests unitaires | 1700 en CI, dont 193 pour reader-hub | 718 en Rust et 88 en Python, en CI | Aucun |
 | Bout en bout avec reader-hub | 11 groupes, **local seulement** | 37 scénarios, **CI et requis**, environ 6 min | X14 |
-| Autres scénarios du simulateur | Notes, dictionnaires, menus, USB : local | Dans la même suite | X14, X15 |
+| Autres scénarios | Notes, dictionnaires, menus, USB : simulateur, en local | Menus et dictionnaire dans la même suite ; aucun scénario pour les notes ni l'USB | X14, X15, K16 |
 | Vrai binaire émulé | Oui, avec mise à jour et retour arrière ; local | Non, paquet contrôlé seulement | Voulu |
 | Mémoire et vitesse | Comparaison avant et après, à la main | Presque rien | Voulu |
 | Boucle principale | Indirectement | 37 tests en CI | Voulu (code d'upstream) |
