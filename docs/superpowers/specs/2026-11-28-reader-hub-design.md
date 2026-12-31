@@ -294,7 +294,18 @@ services. The design must not block that.
     (re-reading a passage, restarting a book).
   - **Otherwise**, a true concurrent change: **the furthest wins**.
 - **Server restored from a backup**: revisions go back in time. A device that receives a revision
-  lower than its base resends its local position as a current update. *(Raised in review.)*
+  lower than its base, or equal to it but for another write ID, has no valid base any more: it
+  resends its local position, if the document was read on it, with base revision 0. That is a
+  concurrent change, so the furthest wins, and the device then adopts the server's answer.
+  *(Raised in review; it was resent as a current update, which could replace a further position
+  written by another device since the restore: reader-kobo issue 255.)*
+  - Exception: when the restored server is in an earlier cycle than the device, the device's
+    position is resent as a current update, since positions of two cycles do not compare.
+  - Accepted: a passage re-read further back just before the restore may give way to the further
+    position of the backup. Not detected: a device that wrote offline on a revision the restored
+    server has reached again with another write; its update passes for a current one. Telling them
+    apart would need the base's write ID in the protocol.
+  - reader-kobo follows this rule; reader-xteink still resends as a current update.
 - Device updates also carry the device's wall-clock time, stored for information only. Trusting it
   for true conflicts (re-anchored per boot once NTP corrects the clock) is a possible later
   refinement that would not change the stored data.
