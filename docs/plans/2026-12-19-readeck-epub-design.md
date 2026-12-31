@@ -115,7 +115,8 @@ est remplacée par son texte alternatif ; elle ne fait jamais échouer la constr
 
 Le gabarit garde sa structure actuelle et ajoute ce qu'affiche l'export Readeck :
 
-- la description en `<p class="desc">` sous le titre, si elle n'est pas vide ;
+- la description en `<p class="desc">` sous le titre, si elle n'est pas vide (retirée le 2026-12-31, #136 : elle
+  répète souvent le début de l'article) ;
 - les auteurs, joints par « , » et précédés de « By » ;
 - le temps de lecture : « About 1 minute read », « About N minutes read ». Il est toujours en anglais, Gabriel ne
   tient pas à la langue.
