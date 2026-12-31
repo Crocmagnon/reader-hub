@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	_ "time/tzdata" // the NixOS unit has no guaranteed zoneinfo for Europe/Paris
+	_ "time/tzdata" // the NixOS unit has no guaranteed zoneinfo for the web UI's dates
 
 	"github.com/Crocmagnon/reader-hub/internal/adapters/bookorbit"
 	"github.com/Crocmagnon/reader-hub/internal/adapters/config"
