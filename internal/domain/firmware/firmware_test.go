@@ -106,7 +106,7 @@ type fakeBlobs struct {
 	files  map[reading.FileVersion][]byte
 	putErr error
 	stored int                   // files stored by Put, removed since or not
-	order  []reading.FileVersion // of the Puts
+	order  []reading.FileVersion // by the time stored or offered, the last one last
 }
 
 func newBlobs() *fakeBlobs { return &fakeBlobs{files: map[reading.FileVersion][]byte{}} }
@@ -145,24 +145,22 @@ func (b *fakeBlobs) Remove(v reading.FileVersion) error {
 	return nil
 }
 
-func (b *fakeBlobs) Prune(keep reading.FileVersion, others int) ([]reading.FileVersion, error) {
+func (b *fakeBlobs) Prune(offered, previous reading.FileVersion) ([]reading.FileVersion, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var kept, removed []reading.FileVersion
-	for _, v := range slices.Backward(b.order) {
-		switch {
-		case v == keep:
-			kept = append(kept, v)
-		case others > 0:
-			kept = append(kept, v)
-			others--
-		default:
-			delete(b.files, v)
-			removed = append(removed, v)
-		}
+	b.order = append(slices.DeleteFunc(b.order, func(v reading.FileVersion) bool { return v == offered }), offered)
+	if n := len(b.order); previous == "" && n > 1 {
+		previous = b.order[n-2]
 	}
-	slices.Reverse(kept)
-	b.order = kept
+	var removed []reading.FileVersion
+	b.order = slices.DeleteFunc(b.order, func(v reading.FileVersion) bool {
+		if v == offered || v == previous {
+			return false
+		}
+		delete(b.files, v)
+		removed = append(removed, v)
+		return true
+	})
 	return removed, nil
 }
 
@@ -531,14 +529,12 @@ func TestLatestNewReleaseDuringDownloadDownloadsOnce(t *testing.T) {
 	}
 	close(releaseA)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		s.mu.Lock()
-		_, doneA := s.offers[tag]
-		s.mu.Unlock()
-		if doneA {
+		if f, err := b.Open(sha(image)); err == nil {
+			_ = f.Close()
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("release A never offered")
+			t.Fatal("release A never stored")
 		}
 	}
 	if _, err := s.Latest(t.Context()); !errors.Is(err, ErrPreparing) {
@@ -672,6 +668,76 @@ func TestLatestPrunesAllButTheOfferedAndThePreviousPackage(t *testing.T) {
 
 	offer(1) // later releases withdrawn: a pruned package is downloaded again
 	has(true, false, false, true)
+}
+
+func TestLatestKeepsThePackageOfferedJustBefore(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart %v", restart), func(t *testing.T) {
+			r, b := newReleases(), newBlobs()
+			s, c := newService(t, r, b)
+			offer := func(n int) reading.FileVersion {
+				t.Helper()
+				v := r.publish(n)
+				c.add(releaseReuse)
+				if o, err := latest(t.Context(), s); err != nil || o.SHA256 != v {
+					t.Fatalf("release %d: %+v, %v", n, o, err)
+				}
+				return v
+			}
+			one := offer(1)
+			withdrawn := offer(2)
+			offer(1)
+			if restart {
+				s, c = newService(t, r, b)
+			}
+			offer(3)
+			if _, err := b.Open(one); err != nil {
+				t.Errorf("the package offered just before is gone: %v", err)
+			}
+			if _, err := b.Open(withdrawn); err == nil {
+				t.Error("the withdrawn package is still there")
+			}
+		})
+	}
+}
+
+func TestLatestSupersededDownloadDoesNotReplaceThePreviousPackage(t *testing.T) {
+	r, b := newReleases(), newBlobs()
+	s, c := newService(t, r, b)
+	slow := r.publish(1)
+	gate := make(chan struct{})
+	r.onDownloadOf = map[string]func(context.Context) io.Reader{"reader-xteink-2026.12.1-x4pro.bin": func(context.Context) io.Reader {
+		return gatedReader{gate, strings.NewReader("image 1")}
+	}}
+	if _, err := s.Latest(t.Context()); !errors.Is(err, ErrPreparing) {
+		t.Fatal(err)
+	}
+	for r.downloadCount("reader-xteink-2026.12.1-x4pro.bin") == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	two := r.publish(2)
+	c.add(releaseReuse)
+	for {
+		if _, err := s.Latest(t.Context()); err == nil {
+			break
+		} else if !errors.Is(err, ErrPreparing) {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(gate)
+	s.downloads.Wait()
+	r.publish(3)
+	c.add(releaseReuse)
+	if _, err := latest(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Open(two); err != nil {
+		t.Errorf("the package offered just before is gone: %v", err)
+	}
+	if _, err := b.Open(slow); err == nil {
+		t.Error("the package never offered is still there")
+	}
 }
 
 func TestParseSums(t *testing.T) {

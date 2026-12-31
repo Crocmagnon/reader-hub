@@ -96,10 +96,19 @@ func (s *Store) Remove(v reading.FileVersion) error {
 	return nil
 }
 
-// Prune deletes every file but keep and the others most recently stored, and
-// returns those deleted. It also deletes the temporary files an interrupted Put
-// left behind.
-func (s *Store) Prune(keep reading.FileVersion, others int) ([]reading.FileVersion, error) {
+// Prune deletes every file but offered and previous, and returns those deleted.
+// With previous empty, it keeps the most recent other file: Prune dates offered
+// to now, so that file times follow the offers and not the downloads. It also
+// deletes the temporary files an interrupted Put left behind.
+func (s *Store) Prune(offered, previous reading.FileVersion) ([]reading.FileVersion, error) {
+	p, err := s.path(offered)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if err := os.Chtimes(p, now, now); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil, err
@@ -123,13 +132,16 @@ func (s *Store) Prune(keep reading.FileVersion, others int) ([]reading.FileVersi
 			}
 			continue
 		}
-		if _, err := s.path(reading.FileVersion(e.Name())); err == nil && e.Name() != string(keep) {
+		if _, err := s.path(reading.FileVersion(e.Name())); err == nil && e.Name() != string(offered) && e.Name() != string(previous) {
 			stored = append(stored, info)
 		}
 	}
-	slices.SortFunc(stored, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	if previous == "" && len(stored) > 0 {
+		slices.SortFunc(stored, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+		stored = stored[1:]
+	}
 	var removed []reading.FileVersion
-	for _, info := range stored[min(others, len(stored)):] {
+	for _, info := range stored {
 		v := reading.FileVersion(info.Name())
 		if err := s.Remove(v); err != nil {
 			errs = append(errs, err)

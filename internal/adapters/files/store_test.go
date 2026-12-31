@@ -104,7 +104,7 @@ func TestFiles_Prune(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	removed, err := s.Prune(offered, 1)
+	removed, err := s.Prune(offered, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,11 @@ func TestFiles_Prune(t *testing.T) {
 	if !slices.Equal(left, want) {
 		t.Errorf("left %v, want %v", left, want)
 	}
-	if removed, err := s.Prune(offered, 1); err != nil || len(removed) != 0 {
+	if removed, err := s.Prune(newest, ""); err != nil || len(removed) != 0 {
 		t.Errorf("second prune removed %v, %v", removed, err)
+	}
+	next := put("next", 0)
+	if removed, err := s.Prune(next, offered); err != nil || !slices.Equal(removed, []reading.FileVersion{newest}) {
+		t.Errorf("prune with a previous file removed %v, %v; want %v", removed, err, newest)
 	}
 }

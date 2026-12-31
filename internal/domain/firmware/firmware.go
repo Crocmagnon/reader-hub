@@ -35,9 +35,6 @@ const (
 	// request and holds up the device checks meanwhile.
 	refreshTimeout = time.Minute
 	maxSumsSize    = 64 << 10
-	// keptOthers is how many packages stay besides the offered one: a device
-	// may still be downloading the release offered before.
-	keptOthers = 1
 )
 
 var (
@@ -129,11 +126,12 @@ type Releases interface {
 
 // Blobs stores files by their sha256 (files.Store satisfies it as is). Put
 // fails, storing nothing, when reading r fails. Prune deletes every file but
-// keep and the others most recently stored, and returns those deleted.
+// offered and previous, and returns those deleted; with previous empty, it
+// keeps the other file most recently offered.
 type Blobs interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
-	Prune(keep reading.FileVersion, others int) ([]reading.FileVersion, error)
+	Prune(offered, previous reading.FileVersion) ([]reading.FileVersion, error)
 }
 
 // Bridge routes a device's check to its board's service, and serves any
@@ -225,11 +223,12 @@ type Service struct {
 	mu        sync.Mutex
 	release   *Release // seen last, at fetched
 	fetched   time.Time
-	offers    map[string]Offer   // by release tag
-	preparing string             // the release tag whose package is downloading
-	failed    map[string]failure // by release tag, the last package download, if it failed
-	sourceErr error              // of the last read of the releases
-	offerErr  error              // of the last attempt to offer release
+	offers    map[string]Offer    // by release tag
+	offered   reading.FileVersion // the package offered last; empty until one is since start
+	preparing string              // the release tag whose package is downloading
+	failed    map[string]failure  // by release tag, the last package download, if it failed
+	sourceErr error               // of the last read of the releases
+	offerErr  error               // of the last attempt to offer release
 }
 
 type failure struct {
@@ -352,6 +351,7 @@ func gaveUp(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canc
 // caller holds mu.
 func (s *Service) offer(ctx context.Context, rel Release, force bool) (Offer, error) {
 	if o, ok := s.offers[rel.Tag]; ok {
+		s.prune(o)
 		return o, nil
 	}
 	if s.preparing == rel.Tag {
@@ -428,18 +428,24 @@ func (s *Service) prepare(ctx context.Context, tag string, a Asset, o Offer) {
 		return
 	}
 	s.log.Info("firmware download done", "asset", a.Name, "size", n, "duration", time.Since(start))
+	if s.release.Tag != tag { // a newer release came meanwhile, whose prune may delete this package
+		return
+	}
 	o.Size = n
 	s.offers[tag] = o
-	if s.release.Tag == tag { // else a newer release came meanwhile and prunes once offered
-		s.prune(o)
-	}
+	s.prune(o)
 	s.publish()
 }
 
-// prune deletes the packages older than offered's predecessor. The caller holds
+// prune deletes the other packages when offered becomes the offer, except the
+// one offered before, which a device may still be downloading. The caller holds
 // mu. A failure only costs space.
 func (s *Service) prune(offered Offer) {
-	removed, err := s.blobs.Prune(offered.SHA256, keptOthers)
+	if s.offered == offered.SHA256 {
+		return
+	}
+	removed, err := s.blobs.Prune(offered.SHA256, s.offered)
+	s.offered = offered.SHA256
 	if err != nil {
 		s.log.Warn("firmware cache prune failed", "err", err)
 	}
