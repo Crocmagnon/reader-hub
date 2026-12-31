@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 Adapted for reader-hub from Readeck 0.23.6's internal/bookmarks/converter/x-epub.templ:
 html/template instead of templ, an Article instead of a bookmark, English strings only,
-no site icon, notes, highlights or QR code. The XML
+no description, site icon, notes, highlights or QR code. The XML
 declaration is written by Build: html/template escapes it.
 */ -}}
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
@@ -22,9 +22,6 @@ declaration is written by Build: html/template escapes it.
 </head>
 <body>
 <h1 class="title">{{.Title}}</h1>
-{{- if .Description}}
-<p class="desc">{{.Description}}</p>
-{{- end}}
 <ul class="info">
 <li><strong>{{.Site}}</strong></li>
 {{- if .Date}}

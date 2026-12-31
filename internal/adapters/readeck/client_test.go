@@ -100,7 +100,7 @@ func TestClient_FileBuildsEPUB(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/bookmarks/x1":
 			_, _ = io.WriteString(w, `{"id":"x1","title":"T","site_name":"S","authors":["A"],"lang":"en",
-"description":"D","url":"https://ex/a","reading_time":3,"published":"2026-12-01T00:00:00Z"}`)
+"description":"Unwanted summary","url":"https://ex/a","reading_time":3,"published":"2026-12-01T00:00:00Z"}`)
 		case "/api/bookmarks/x1/article":
 			if r.Header.Get("Accept") != "text/html" {
 				t.Errorf("Accept %q", r.Header.Get("Accept"))
@@ -138,10 +138,13 @@ func TestClient_FileBuildsEPUB(t *testing.T) {
 	if !hasSuffix(names, "Images/img-1.png") {
 		t.Errorf("no image in %v", names)
 	}
-	for _, want := range []string{"urn:reader-hub:readeck:x1", "Body", "By A", "About 3 minutes read", `class="desc"`, "2026-12-01"} {
+	for _, want := range []string{"urn:reader-hub:readeck:x1", "Body", "By A", "About 3 minutes read", "2026-12-01"} {
 		if !strings.Contains(all.String(), want) {
 			t.Errorf("EPUB lacks %q", want)
 		}
+	}
+	if strings.Contains(all.String(), "Unwanted summary") {
+		t.Error("EPUB shows Readeck's description")
 	}
 }
 
