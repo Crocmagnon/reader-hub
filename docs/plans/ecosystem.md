@@ -10,7 +10,7 @@ ci-dessous sans être recopiés.
 | Dépôt | Rôle | Conception |
 |---|---|---|
 | `Crocmagnon/reader-hub` | serveur Go : sources → collections → liseuses, UI web | `docs/superpowers/specs/2026-11-28-reader-hub-design.md` et les specs/plans listés dans `CLAUDE.md` |
-| `Crocmagnon/reader-kobo` | client Kobo, fork de Plato (thataboy) | `docs/superpowers/specs/2026-11-29-reader-kobo-design.md`, `…/2026-12-01-sync-wifi-battery-design.md`, `docs/roadmap.md` |
+| `Crocmagnon/reader-kobo` | client Kobo, hard fork de Plato (par le fork de thataboy) | `docs/superpowers/specs/2026-11-29-reader-kobo-design.md`, `…/2026-12-01-sync-wifi-battery-design.md`, `docs/roadmap.md` |
 | `Crocmagnon/reader-xteink` | client Xteink X4 Pro, fork de CrossPoint Reader | `docs/reader-xteink/AGENTS.md` (règles du fork), `docs/superpowers/specs/2026-11-30-vision-and-dev-env-design.md`, `…/2026-12-01-reader-hub-client-design.md`, `…/2026-12-01-ota-via-reader-hub-design.md`, `docs/reader-xteink/benchmarks.md` |
 | `Crocmagnon/nixos-config` | déploiement srv-1 | `hosts/srv-1/services/reader-hub.nix` (dont la procédure de retour arrière), `bookorbit.nix` |
 
@@ -77,7 +77,8 @@ par `ssh srv-1 bash -s < script`).
   `.adds/reader-kobo-launch.sh`, NickelMenu `.adds/nm/reader-hub`
   (KOReader et ses lignes NickelMenu à côté), `Settings.toml` avec `[reader-hub]`, `libraries = []`,
   `selected-library = 0`. La bibliothèque « Reader hub » n'est jamais écrite dans `Settings.toml` :
-  retirer `[reader-hub]` rend le Plato de thataboy (retour arrière côté liseuse).
+  retirer `[reader-hub]` rend un Plato sans reader-hub (retour arrière côté liseuse), mais plus celui
+  de thataboy : reader-kobo en retire des fonctions depuis le hard fork du 30/12.
 - **Xteink X4 Pro** (tactile) : reçue le 9/12 et installée le jour même. Liseuse « x4pro » en prod
   (device `ea520bb920e18d1a`).
   - Firmware : le build de reader-xteink #52 (fusion d'upstream,
@@ -150,8 +151,6 @@ Valables pour la suite du travail sur l'écosystème :
 - Specs : 1 à 3 tours de relecture indépendante.
 - reader-xteink : les fusions d'upstream passent sur `main` en avance rapide (procédure dans
   `AGENTS.md`), puisque le dépôt n'autorise que le squash.
-- reader-kobo : une fusion de thataboy/plato se fait en merge commit, jamais en squash, sinon la
-  suivante reconflicte sur tous les commits.
 - Noter chaque décision prise à sa place à la fin de « À lire » dans [`arbitrages.md`](arbitrages.md).
 
 Pratique retenue (demande ponctuelle de Gabriel le 1/12, pas une règle confirmée) : un seul
@@ -176,8 +175,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
   `changed_at`.
 - **reader-kobo** : rien à faire côté fork Plato ; lenteurs attribuées au cœur unique, rien à faire
   côté logiciel.
-- **Fork de Plato** : suivre thataboy/plato ; hard fork seulement quand une fusion coûte plus d'un
-  jour ou que la réécriture de la base Plato est programmée (étude reader-kobo #65).
+- **Fork de Plato** : hard fork depuis le 2026-12-30. thataboy/plato n'est plus fusionné ; un commit
+  utile est recopié au cas par cas
+  ([décision](https://github.com/Crocmagnon/reader-kobo/blob/main/docs/decisions/2026-12-30-hard-fork.md)).
 - **Images des articles Miniflux** absentes sur la Kobo (3/12) : la cause était dans le moteur de
   mise en page de Plato, pas dans reader-hub. La liseuse ignore la mise en page fournie par le livre
   (`ignore-document-css`) : les images que reader-hub met les unes après les autres sont alors
