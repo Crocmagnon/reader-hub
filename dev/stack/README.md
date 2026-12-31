@@ -1,7 +1,8 @@
 # Local stack
 
 Real sources and reader-hub on local ports, for clients' integration tests and manual runs.
-Run by hand, not in CI.
+The clients' CI starts it for their end-to-end scenarios; this repository's CI runs those scenarios
+too (`.github/workflows/client-scenarios.yml`), on changes that may break a client.
 
 ```sh
 dev/stack/up.sh     # starts everything, writes dev/stack/run/env

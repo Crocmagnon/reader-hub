@@ -1,0 +1,34 @@
+name: client scenarios
+
+# The end-to-end scenarios of reader-kobo and reader-xteink (their main) against this branch: they
+# read the API, the EPUBs and dev/stack. On main too, to fill the caches that pull requests read.
+
+on:
+  pull_request:
+    paths: &paths
+      - .github/workflows/client-scenarios.yml
+      - cmd/**
+      - dev/stack/**
+      - internal/**
+      - '!internal/adapters/web/**'
+      - '!**_test.go'
+      - go.mod
+      - go.sum
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reader-kobo:
+    uses: Crocmagnon/reader-kobo/.github/workflows/e2e.yml@main
+    with:
+      reader-hub-ref: ${{ github.sha }}
+
+  reader-xteink:
+    uses: Crocmagnon/reader-xteink/.github/workflows/reader-xteink-e2e.yml@main
+    with:
+      reader-hub-ref: ${{ github.sha }}
