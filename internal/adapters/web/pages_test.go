@@ -130,6 +130,36 @@ func TestWeb_DeviceDates(t *testing.T) {
 	}
 }
 
+func TestWeb_DatesInBrowserTimeZone(t *testing.T) {
+	h := loggedIn(t)
+	added := time.Date(2026, 7, 14, 22, 30, 0, 0, time.UTC)
+	if err := h.store.PutDevice(t.Context(), "alice", "new", "Neuve", hub.CrossPoint, "h2", added); err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(h.ui.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ zone, want string }{
+		{"", "15/07/2026 00:30"}, // Paris
+		{"America/New_York", "14/07/2026 18:30"},
+		{"Asia/Kolkata", "15/07/2026 04:00"},
+		{"Etc/GMT+5", "14/07/2026 17:30"},
+		{"UTC", "14/07/2026 22:30"},
+		{"Local", "15/07/2026 00:30"},
+		{"Nowhere/Land", "15/07/2026 00:30"},
+		{"../../etc/passwd", "15/07/2026 00:30"},
+	} {
+		h.client.Jar.SetCookies(u, []*http.Cookie{{Name: "tz", Value: tc.zone, Path: "/web", Secure: true}})
+		r := h.get("/web/config")
+		wantStatus(t, r, http.StatusOK)
+		if line := configLine(r.body, "Neuve"); !strings.Contains(line, tc.want) {
+			t.Errorf("zone %q: no %q in %s", tc.zone, tc.want, line)
+		}
+	}
+	wantBody(t, h.get("/web/config"), `<script src="/web/static/timezone.js?v=`)
+}
+
 // configLine returns the configuration page's line of the device or source named name.
 func configLine(body, name string) string {
 	return regexp.MustCompile(`(?s)<li class="line"><span class="name">` + regexp.QuoteMeta(name) + `</span>.*?</li>`).FindString(body)

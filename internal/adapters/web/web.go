@@ -38,6 +38,8 @@ var (
 	faviconSVG []byte
 	//go:embed static/complete.js
 	completeJS []byte
+	//go:embed static/timezone.js
+	timezoneJS []byte
 )
 
 // Static files are served with a long cache: their URLs carry a hash of
@@ -49,7 +51,11 @@ var (
 	htmxURL     = "/web/static/htmx.min.js?v=" + version(htmxJS)
 	iconURL     = "/web/static/favicon.svg?v=" + version(faviconSVG)
 	completeURL = "/web/static/complete.js?v=" + version(completeJS)
+	timezoneURL = "/web/static/timezone.js?v=" + version(timezoneJS)
 )
+
+// zoneCookie is written by timezone.js.
+const zoneCookie = "tz"
 
 const staticCache = "public, max-age=31536000, immutable"
 
@@ -75,7 +81,7 @@ type server struct {
 	polls   *hub.ManualPolls
 	log     *slog.Logger
 	locales *locales
-	pages   map[*locale]map[string]*template.Template
+	pages   map[*locale]map[string]*template.Template // cloned for each render, never executed
 	paris   *time.Location
 
 	mu   sync.Mutex
@@ -105,8 +111,8 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, fw *firm
 		funcs := template.FuncMap{
 			"t":        l.t,
 			"lang":     l.lang,
-			"date":     func(t time.Time, unknown string) string { return s.date(l, t, unknown) },
-			"styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL },
+			"date":     func(time.Time, string) string { panic("web: date is bound to the visitor's zone by renderPart") },
+			"styleURL": func() string { return styleURL }, "htmxURL": func() string { return htmxURL }, "iconURL": func() string { return iconURL }, "completeURL": func() string { return completeURL }, "timezoneURL": func() string { return timezoneURL },
 			"percent": l.percent, "plural": l.plural, "repeatName": l.repeatName, "join": join,
 			"statusText": func(f hub.StatusFilter) string { return statusText(l, f) }, "canImport": s.canImport,
 		}
@@ -174,6 +180,11 @@ func New(cfg Config, manage *hub.ManageService, imp *importing.Service, fw *firm
 		w.Header().Set("Cache-Control", staticCache)
 		_, _ = w.Write(completeJS)
 	})
+	mux.HandleFunc("GET /web/static/timezone.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", staticCache)
+		_, _ = w.Write(timezoneJS)
+	})
 	mux.HandleFunc("GET /web/static/favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", staticCache)
@@ -210,7 +221,13 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 // renderPart renders the template part of page name: "layout" for the whole page.
 func (s *server) renderPart(w http.ResponseWriter, r *http.Request, status int, name, part string, data any) {
 	var buf bytes.Buffer
-	if err := s.pages[s.locale(r)][name].ExecuteTemplate(&buf, part, data); err != nil {
+	l, zone := s.locale(r), s.zone(r)
+	tmpl, err := s.pages[l][name].Clone()
+	if err == nil {
+		tmpl.Funcs(template.FuncMap{"date": func(t time.Time, unknown string) string { return date(l, zone, t, unknown) }})
+		err = tmpl.ExecuteTemplate(&buf, part, data)
+	}
+	if err != nil {
 		s.log.Error("render", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -241,12 +258,27 @@ func (s *server) sessionUser(r *http.Request) reading.UserID {
 	return user
 }
 
-// date formats t in Europe/Paris, or returns unknown for a zero time.
-func (s *server) date(l *locale, t time.Time, unknown string) string {
+// zone returns the time zone timezone.js read from the browser, or Europe/Paris
+// before the script ran or when the zone is unknown here.
+func (s *server) zone(r *http.Request) *time.Location {
+	c, err := r.Cookie(zoneCookie)
+	if err != nil || c.Value == "" || c.Value == "Local" { // LoadLocation takes both, for UTC and the server's zone
+		return s.paris
+	}
+	zone, err := time.LoadLocation(c.Value)
+	if err != nil {
+		s.log.Debug("unknown browser time zone", "zone", c.Value, "err", err)
+		return s.paris
+	}
+	return zone
+}
+
+// date formats t in zone, or returns unknown for a zero time.
+func date(l *locale, zone *time.Location, t time.Time, unknown string) string {
 	if t.IsZero() {
 		return unknown
 	}
-	return t.In(s.paris).Format(l.t("format.date"))
+	return t.In(zone).Format(l.t("format.date"))
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
