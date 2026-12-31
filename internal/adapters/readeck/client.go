@@ -153,7 +153,6 @@ func (c *Client) File(ctx context.Context, id string) (io.ReadCloser, error) {
 		SiteName    string     `json:"site_name"`
 		Authors     []string   `json:"authors"`
 		Lang        string     `json:"lang"`
-		Description string     `json:"description"`
 		URL         string     `json:"url"`
 		ReadingTime int        `json:"reading_time"`
 		Published   *time.Time `json:"published"`
@@ -172,7 +171,7 @@ func (c *Client) File(ctx context.Context, id string) (io.ReadCloser, error) {
 	}
 	a := articlebook.Article{
 		ID: "urn:reader-hub:readeck:" + id, Title: b.Title, Site: b.SiteName, URL: b.URL, Lang: b.Lang,
-		Description: b.Description, Authors: b.Authors, ReadingTime: b.ReadingTime, HTML: string(html),
+		Authors: b.Authors, ReadingTime: b.ReadingTime, HTML: string(html),
 	}
 	if b.Published != nil {
 		a.Date = *b.Published

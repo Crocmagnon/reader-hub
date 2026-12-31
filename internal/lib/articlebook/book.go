@@ -22,7 +22,6 @@ type Article struct {
 	ID          string // the complete dc:identifier, e.g. "urn:reader-hub:miniflux:<uid>"
 	Title, Site string
 	URL, Lang   string
-	Description string
 	Authors     []string
 	Date        time.Time
 	ReadingTime int
@@ -108,7 +107,6 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 
 	// Text XML cannot carry would make the chapter unreadable.
 	a.Title, a.Site, a.URL, a.Lang = xmlChars(a.Title), xmlChars(a.Site), xmlChars(a.URL), xmlChars(a.Lang)
-	a.Description = xmlChars(a.Description)
 	authors := make([]string, 0, len(a.Authors))
 	for _, name := range a.Authors {
 		if name != "" {
@@ -133,7 +131,6 @@ func Build(ctx context.Context, a Article, fetch FetchImage, lim Limits) ([]byte
 		"Title":       a.Title,
 		"Site":        a.Site,
 		"Date":        date,
-		"Description": a.Description,
 		"Authors":     strings.Join(authors, ", "),
 		"ReadingTime": a.ReadingTime,
 		"URL":         a.URL,
