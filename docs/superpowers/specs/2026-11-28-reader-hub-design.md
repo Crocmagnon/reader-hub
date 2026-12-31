@@ -301,10 +301,15 @@ services. The design must not block that.
   written by another device since the restore: reader-kobo issue 255.)*
   - Exception: when the restored server is in an earlier cycle than the device, the device's
     position is resent as a current update, since positions of two cycles do not compare.
+    Known gap: while the document is open or its file missing, the device still cites its own cycle,
+    which the server refuses; the position goes with the next page read there.
   - Accepted: a passage re-read further back just before the restore may give way to the further
-    position of the backup. Not detected: a device that wrote offline on a revision the restored
-    server has reached again with another write; its update passes for a current one. Telling them
-    apart would need the base's write ID in the protocol.
+    position of the backup.
+  - Not detected: a restored server that has already reached or passed the device's revision when
+    the device sees it again. Passed, its position is adopted like any newer one, even if less far;
+    reached, an update written offline passes for a current one. Writes coming from a source have
+    no write ID, so two of them at the same revision look the same. Detecting these would need more
+    in the protocol, such as an identifier that changes with each restore.
   - reader-kobo follows this rule; reader-xteink still resends as a current update.
 - Device updates also carry the device's wall-clock time, stored for information only. Trusting it
   for true conflicts (re-anchored per boot once NTP corrects the clock) is a possible later
