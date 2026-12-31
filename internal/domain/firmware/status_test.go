@@ -45,7 +45,7 @@ func TestStatusesBeforeAnyCheck(t *testing.T) {
 	b := newBlobs()
 	xs, _ := newService(t, newReleases(), b)
 	ks, _ := newBoardService(t, Board("kobo"), newReleases(), b)
-	got := NewBridge(b, xs, ks).Statuses()
+	got := NewBridge(xs, ks).Statuses()
 	want := []Status{{Board: "kobo"}, {Board: x4pro}}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("statuses = %+v, want %+v", got, want)
@@ -57,7 +57,7 @@ func TestStatusWhilePreparingThenReady(t *testing.T) {
 	gate := make(chan struct{})
 	r.onDownload = func(context.Context) io.Reader { return gatedReader{gate, bytes.NewReader(image)} }
 	s, _ := newService(t, r, b)
-	br := NewBridge(b, s)
+	br := NewBridge(s)
 	if _, err := s.Latest(t.Context()); !errors.Is(err, ErrPreparing) {
 		t.Fatalf("err = %v, want ErrPreparing", err)
 	}
@@ -76,7 +76,7 @@ func TestStatusWhilePreparingThenReady(t *testing.T) {
 func TestRefreshRetriesAFailedDownload(t *testing.T) {
 	r, b := newReleases(), newBlobs()
 	s, _ := newService(t, r, b)
-	br := NewBridge(b, s)
+	br := NewBridge(s)
 	s.downloadTimeout = 10 * time.Millisecond
 	r.onDownload = func(dctx context.Context) io.Reader { return blockingReader{dctx} }
 	_, _ = latest(t.Context(), s)
@@ -96,7 +96,7 @@ func TestRefreshRetriesAFailedDownload(t *testing.T) {
 func TestRefreshWithGitHubDownKeepsTheCache(t *testing.T) {
 	r, b := newReleases(), newBlobs()
 	s, c := newService(t, r, b)
-	br := NewBridge(b, s)
+	br := NewBridge(s)
 	offer, err := latest(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestStatusOfAnUnparsableTag(t *testing.T) {
 	r, b := newReleases(), newBlobs()
 	r.tag = "v2.1.0"
 	s, _ := newService(t, r, b)
-	br := NewBridge(b, s)
+	br := NewBridge(s)
 	refresh(t.Context(), br, s)
 	if got := status(t, br); got.Version != "" || got.Checked != start || got.Ready || !strings.Contains(got.Error, "v2.1.0") {
 		t.Fatalf("status = %+v", got)
@@ -141,7 +141,7 @@ func TestStatusIgnoresAnAbandonedCheck(t *testing.T) {
 	r.latestErr = context.Canceled
 	s, _ := newService(t, r, b)
 	_, _ = s.Latest(ctx)
-	if got := status(t, NewBridge(b, s)); got.Error != "" {
+	if got := status(t, NewBridge(s)); got.Error != "" {
 		t.Fatalf("status = %+v, a device giving up is no error", got)
 	}
 }
@@ -151,7 +151,7 @@ func TestRefreshRunsOnceAndNeverBlocks(t *testing.T) {
 	asked, gate := make(chan struct{}, 10), make(chan struct{})
 	r.onLatest = func() { asked <- struct{}{}; <-gate }
 	s, _ := newService(t, r, b)
-	br := NewBridge(b, s)
+	br := NewBridge(s)
 	ctx, cancel := context.WithCancel(t.Context())
 	within(t, "Refresh", func() { br.Refresh(ctx) })
 	cancel() // the browser is gone: the refresh goes on
@@ -177,7 +177,7 @@ func TestRefreshLogsItsOutcome(t *testing.T) {
 	r, b := newReleases(), newBlobs()
 	r.latestErr = errors.New("github down")
 	s := NewService(x4pro, xteink(t), r, b, time.Now, slog.New(slog.NewTextHandler(&logs, nil)))
-	refresh(t.Context(), NewBridge(b, s), s)
+	refresh(t.Context(), NewBridge(s), s)
 	for _, want := range []string{"firmware refresh requested", "firmware refresh failed", "github down", "board=x4pro"} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("no %q in the logs:\n%s", want, &logs)

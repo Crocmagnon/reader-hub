@@ -344,9 +344,6 @@ Défauts connus, aucun bloquant.
 - Pont firmware : le marqueur « en préparation » n'a qu'une case. Si une release A est en cours de
   téléchargement, puis une release B est publiée puis retirée, A peut être téléchargée deux fois.
   C'est rare et sans danger. Une map par tag le fermerait.
-- Le cache du pont firmware (`/var/cache/reader-hub/firmware`) n'est jamais purgé : environ 25 Mo
-  par release Kobo, et un `.tmp-*` reste si `serve` s'arrête pendant un téléchargement. Il est
-  retéléchargeable : le vider à la main si la place manque.
 - Numéro dans la série BookOrbit en texte : « 2.10 » et « 2.1 » donnent le même nombre.
 - Miniflux : l'EPUB d'une entrée n'est construit qu'une fois, au premier poll (reader-hub ne voit
   pas qu'une entrée Miniflux a changé). Une image dont le téléchargement échoue à ce moment-là
