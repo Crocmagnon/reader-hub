@@ -46,7 +46,7 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 |---|---|---|---|---|---|---|
 | xteink | **Vider le cache de lecture ne doit pas remettre à zéro les livres de reader-hub** ([X1](https://github.com/Crocmagnon/reader-xteink/issues/126)) | La position locale est effacée. Rouvrir puis fermer le livre envoie son début au serveur, comme position à jour. | Le livre rouvre à la dernière position connue de reader-hub. | Scénario : lire, synchroniser, vider, rouvrir, fermer ; le serveur garde la position. | Haute, S/M | relu ; acceptation par le serveur déduite de son code |
 | xteink | **Garder surlignages et marque-pages quand un livre change de version** ([X2](https://github.com/Crocmagnon/reader-xteink/issues/127)) | L'ancien fichier part avec ses surlignages ; les marque-pages, rangés sous son nom, deviennent introuvables. | Les transférer avant de supprimer l'ancien, comme la Kobo. | Scénario : surligner, changer la version, le surlignage est là. Une coupure ne perd rien. | Haute, M | relu |
-| xteink | **Compléter l'[issue 123](https://github.com/Crocmagnon/reader-xteink/issues/123), déjà ouverte** (restauration de reader-hub) | Toujours vraie. L'état ne garde pas l'identifiant de l'écriture adoptée. Cas en plus : livre « non lu » ici, position restaurée ailleurs, effacée sans être appliquée. | La règle de reader-kobo (PR 258), et un nouveau format d'état qui relit l'ancien. | Les tests actuels, qui figent l'ancienne règle, changent avec elle. | Haute, M | relu |
+| xteink | **Compléter l'[issue 123](https://github.com/Crocmagnon/reader-xteink/issues/123), déjà ouverte** (restauration de reader-hub) | Toujours vraie. L'état ne garde pas l'identifiant de l'écriture adoptée. Cas en plus : livre « non lu » ici, serveur restauré ; la position d'une autre liseuse est ignorée, puis écrasée. | La règle de reader-kobo (PR 258), et un nouveau format d'état qui relit l'ancien. | Les tests actuels, qui figent l'ancienne règle, changent avec elle. | Haute, M | relu |
 | kobo | **« Non lu » ne doit pas effacer surlignages, notes et marque-pages** ([K1](https://github.com/Crocmagnon/reader-kobo/issues/262)) | Tout l'état du livre est supprimé, même quand le « non lu » vient d'ailleurs : autre liseuse, Readeck, ou livre terminé rouvert puis refermé à la première page sur une autre Kobo (K6). | Seuls la position et le statut repartent à zéro. | Tests sur le geste local, sur le « non lu » reçu et sur le nouveau cycle né d'une réouverture ailleurs. | Haute, M | relu |
 | kobo | **Un retour en arrière ne doit pas être annulé après une réponse perdue** ([K2](https://github.com/Crocmagnon/reader-kobo/issues/263)) | Une position déjà envoyée est remplacée dans la file. Le serveur ne reconnaît pas la suivante et garde la plus avancée. | Comme la X4 Pro : une position partie n'est plus remplacée, la suivante la cite. | Test : réponse coupée, position en arrière, synchro ; elle est gardée. | Haute, S | relu |
 | kobo | **Ne pas écraser une position reçue qu'on n'a pas pu appliquer** ([K3](https://github.com/Crocmagnon/reader-kobo/issues/264)) | Elle est adoptée puis ignorée sans trace ; la page locale l'écrase ensuite. Un cas voisin (format de position inconnu) est déjà dans les points parqués d'`ecosystem.md` ; le chapitre hors limites est nouveau. | La révision n'avance que si la position s'applique ; sinon une ligne de journal. | Test avec un chapitre hors limites. | Moyenne (rare), S | relu |
@@ -110,7 +110,7 @@ Taille : S (petite), M (moyenne), L (grande). « D1 » renvoie aux décisions ci
 
 1. **Pertes de données** : X1, X2, issue 123, K1, K2, K3 et K6.
 2. **Filet de sécurité** : X14 et X15, puis H1. Les corrections suivantes en profitent.
-3. **Le plus visible au quotidien** : X3 et K4 (apostrophes), X5, X6, X18, X19, K7 à K11 et K19.
+3. **Le plus visible au quotidien** : X3 et K4 (apostrophes), X5, X7 puis X6, X18, X19, K7 à K11 et K19.
 4. **Le reste**, au fil de l'eau.
 
 Blocages, posés dans GitHub :
@@ -159,7 +159,7 @@ Blocages, posés dans GitHub :
 | Bandeau de veille | Rien si la synchro ne part pas | Toujours | X6 |
 | Réveil dans un livre | Synchro, début et résultat affichés | Synchro muette | K12 |
 | Écran au réveil | Livre, liste reader-hub ou Accueil | L'écran quitté | Voulu (le réveil redémarre la X4 Pro) |
-| Réveil sur une liste, puis livre ouvert | Aucune synchro ; ouvrir un livre arrête celle en cours | Aucune synchro ; celle en cours continue | X19, K19 |
+| Réveil sur une liste, puis livre ouvert | Aucune synchro ; ouvrir un livre arrête celle en cours | Aucune synchro ; celle en cours continue, sans poser la question si elle est automatique | X19, K19 |
 | Modes Wi-Fi | Toujours allumé, Autorisé, Éteint | Idem | Aucun |
 | Coupure sur inactivité | 3 min | 3 min | Aucun |
 | Attente du réseau | 10 s par réseau | 45 s | Voulu |
