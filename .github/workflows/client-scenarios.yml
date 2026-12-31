@@ -24,11 +24,11 @@ permissions:
 
 jobs:
   reader-kobo:
-    uses: Crocmagnon/reader-kobo/.github/workflows/e2e.yml@ci/e2e-from-reader-hub
+    uses: Crocmagnon/reader-kobo/.github/workflows/e2e.yml@main
     with:
       reader-hub-ref: ${{ github.sha }}
 
   reader-xteink:
-    uses: Crocmagnon/reader-xteink/.github/workflows/reader-xteink-e2e.yml@ci/e2e-from-reader-hub
+    uses: Crocmagnon/reader-xteink/.github/workflows/reader-xteink-e2e.yml@main
     with:
       reader-hub-ref: ${{ github.sha }}
