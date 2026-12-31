@@ -35,6 +35,9 @@ const (
 	// request and holds up the device checks meanwhile.
 	refreshTimeout = time.Minute
 	maxSumsSize    = 64 << 10
+	// keptOthers is how many packages stay besides the offered one: a device
+	// may still be downloading the release offered before.
+	keptOthers = 1
 )
 
 var (
@@ -125,26 +128,27 @@ type Releases interface {
 }
 
 // Blobs stores files by their sha256 (files.Store satisfies it as is). Put
-// fails, storing nothing, when reading r fails.
+// fails, storing nothing, when reading r fails. Prune deletes every file but
+// keep and the others most recently stored, and returns those deleted.
 type Blobs interface {
 	Put(r io.Reader) (reading.FileVersion, int64, error)
 	Open(v reading.FileVersion) (io.ReadSeekCloser, error)
+	Prune(keep reading.FileVersion, others int) ([]reading.FileVersion, error)
 }
 
 // Bridge routes a device's check to its board's service, and serves any
-// package of the cache the services share.
+// package of the services' caches.
 type Bridge struct {
 	services map[Board]*Service
-	blobs    Blobs
 }
 
-// NewBridge returns the bridge over services, which keep their packages in blobs.
-func NewBridge(blobs Blobs, services ...*Service) *Bridge {
+// NewBridge returns the bridge over services.
+func NewBridge(services ...*Service) *Bridge {
 	m := make(map[Board]*Service, len(services))
 	for _, s := range services {
 		m[s.board] = s
 	}
-	return &Bridge{services: m, blobs: blobs}
+	return &Bridge{services: m}
 }
 
 // Latest returns board b's newest verified firmware.
@@ -156,15 +160,19 @@ func (br *Bridge) Latest(ctx context.Context, b Board) (Offer, error) {
 	return s.Latest(ctx)
 }
 
-// Open returns the package of hash v. Only the services fill the cache, and
+// Open returns the package of hash v. Only the services fill their caches, and
 // only with packages whose hash matched their release's SHA256SUMS, so any of
 // them is served, offered since the last restart or not.
 func (br *Bridge) Open(_ context.Context, v reading.FileVersion) (io.ReadSeekCloser, error) {
-	f, err := br.blobs.Open(v)
-	if err != nil {
-		return nil, fmt.Errorf("firmware %s: %w: %w", v, ErrNoFirmware, err)
+	var errs []error
+	for _, s := range br.services {
+		f, err := s.blobs.Open(v)
+		if err == nil {
+			return f, nil
+		}
+		errs = append(errs, err)
 	}
-	return f, nil
+	return nil, fmt.Errorf("firmware %s: %w: %w", v, ErrNoFirmware, errors.Join(errs...))
 }
 
 // Status is what a board's service knows of its newest release.
@@ -230,7 +238,8 @@ type failure struct {
 }
 
 // NewService returns board b's service over the releases of src read from r,
-// keeping verified packages in blobs; now is the clock for the release reuse.
+// keeping verified packages in blobs, which no other board may share: older
+// packages are pruned from it; now is the clock for the release reuse.
 func NewService(b Board, src Source, r Releases, blobs Blobs, now func() time.Time, log *slog.Logger) *Service {
 	s := &Service{
 		board: b, src: src, releases: r, blobs: blobs, now: now, log: log.With("board", b),
@@ -363,6 +372,7 @@ func (s *Service) offer(ctx context.Context, rel Release, force bool) (Offer, er
 		}
 		o.Size = size
 		s.offers[rel.Tag] = o
+		s.prune(o)
 		return o, nil
 	}
 	s.preparing = rel.Tag
@@ -420,7 +430,24 @@ func (s *Service) prepare(ctx context.Context, tag string, a Asset, o Offer) {
 	s.log.Info("firmware download done", "asset", a.Name, "size", n, "duration", time.Since(start))
 	o.Size = n
 	s.offers[tag] = o
+	if s.release.Tag == tag { // else a newer release came meanwhile and prunes once offered
+		s.prune(o)
+	}
 	s.publish()
+}
+
+// prune deletes the packages older than offered's predecessor. The caller holds
+// mu. A failure only costs space.
+func (s *Service) prune(offered Offer) {
+	removed, err := s.blobs.Prune(offered.SHA256, keptOthers)
+	if err != nil {
+		s.log.Warn("firmware cache prune failed", "err", err)
+	}
+	if len(removed) == 0 {
+		return
+	}
+	s.log.Info("firmware cache pruned", "offered", offered.Version, "removed", removed)
+	maps.DeleteFunc(s.offers, func(_ string, o Offer) bool { return slices.Contains(removed, o.SHA256) })
 }
 
 // download stores asset a in Blobs if its hash is want, and returns its size.

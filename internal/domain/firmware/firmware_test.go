@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,7 +105,8 @@ type fakeBlobs struct {
 	mu     sync.Mutex
 	files  map[reading.FileVersion][]byte
 	putErr error
-	stored int // files stored by Put, removed since or not
+	stored int                   // files stored by Put, removed since or not
+	order  []reading.FileVersion // of the Puts
 }
 
 func newBlobs() *fakeBlobs { return &fakeBlobs{files: map[reading.FileVersion][]byte{}} }
@@ -122,6 +124,7 @@ func (b *fakeBlobs) Put(r io.Reader) (reading.FileVersion, int64, error) {
 	v := sha(data)
 	b.files[v] = data
 	b.stored++
+	b.order = append(b.order, v)
 	return v, int64(len(data)), nil
 }
 
@@ -140,6 +143,27 @@ func (b *fakeBlobs) Remove(v reading.FileVersion) error {
 	defer b.mu.Unlock()
 	delete(b.files, v)
 	return nil
+}
+
+func (b *fakeBlobs) Prune(keep reading.FileVersion, others int) ([]reading.FileVersion, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var kept, removed []reading.FileVersion
+	for _, v := range slices.Backward(b.order) {
+		switch {
+		case v == keep:
+			kept = append(kept, v)
+		case others > 0:
+			kept = append(kept, v)
+			others--
+		default:
+			delete(b.files, v)
+			removed = append(removed, v)
+		}
+	}
+	slices.Reverse(kept)
+	b.order = kept
+	return removed, nil
 }
 
 type clock struct {
@@ -209,7 +233,7 @@ func TestLatestPreparesThenOffers(t *testing.T) {
 	if r.downloads[binName] != 1 {
 		t.Fatalf("downloads = %d, want 1", r.downloads[binName])
 	}
-	f, err := NewBridge(b, s).Open(t.Context(), o.SHA256)
+	f, err := NewBridge(s).Open(t.Context(), o.SHA256)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +438,7 @@ func TestLatestHashMismatch(t *testing.T) {
 	if b.stored != 0 {
 		t.Fatalf("blobs stored %d files, want 0: Open would serve them", b.stored)
 	}
-	if _, err := NewBridge(b, s).Open(t.Context(), sha(image)); !errors.Is(err, ErrNoFirmware) {
+	if _, err := NewBridge(s).Open(t.Context(), sha(image)); !errors.Is(err, ErrNoFirmware) {
 		t.Fatalf("Open err = %v, want ErrNoFirmware", err)
 	}
 }
@@ -571,7 +595,7 @@ func TestBridgeRoutesByBoard(t *testing.T) {
 	b := newBlobs()
 	xs, _ := newService(t, newReleases(), b)
 	ks := NewService(kobo, ksrc, kr, b, time.Now, slog.New(slog.DiscardHandler))
-	br := NewBridge(b, xs, ks)
+	br := NewBridge(xs, ks)
 
 	for _, s := range []*Service{xs, ks} {
 		_, _ = s.Latest(t.Context())
@@ -594,7 +618,7 @@ func TestBridgeOpenServesTheCacheAfterRestart(t *testing.T) {
 	b := newBlobs()
 	v, _, _ := b.Put(bytes.NewReader(image)) // verified before the restart, not offered since
 	s, _ := newService(t, newReleases(), b)
-	br := NewBridge(b, s)
+	br := NewBridge(s)
 	f, err := br.Open(t.Context(), v)
 	if err != nil {
 		t.Fatal(err)
@@ -603,6 +627,51 @@ func TestBridgeOpenServesTheCacheAfterRestart(t *testing.T) {
 	if _, err := br.Open(t.Context(), sha([]byte("unknown"))); !errors.Is(err, ErrNoFirmware) {
 		t.Fatalf("unknown hash: err = %v, want ErrNoFirmware", err)
 	}
+}
+
+// publish makes release n of r's board the newest, with its own image.
+func (f *fakeReleases) publish(n int) reading.FileVersion {
+	img, name := fmt.Appendf(nil, "image %d", n), fmt.Sprintf("reader-xteink-2026.12.%d-x4pro.bin", n)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tag = fmt.Sprintf("xteink-2026.12.%d", n)
+	f.files = map[string][]byte{name: img, "SHA256SUMS": fmt.Appendf(nil, "%s  %s\n", sha(img), name)}
+	return sha(img)
+}
+
+func TestLatestPrunesAllButTheOfferedAndThePreviousPackage(t *testing.T) {
+	r, b := newReleases(), newBlobs()
+	s, c := newService(t, r, b)
+	var v []reading.FileVersion
+	offer := func(n int) {
+		t.Helper()
+		v = append(v, r.publish(n))
+		c.add(releaseReuse)
+		if o, err := latest(t.Context(), s); err != nil || o.SHA256 != v[len(v)-1] {
+			t.Fatalf("release %d: %+v, %v", n, o, err)
+		}
+	}
+	has := func(want ...bool) {
+		t.Helper()
+		for i, w := range want {
+			_, err := NewBridge(s).Open(t.Context(), v[i])
+			if (err == nil) != w {
+				t.Errorf("package %d cached: %v, want %v", i, err == nil, w)
+			}
+		}
+	}
+	offer(1)
+	offer(2)
+	has(true, true)
+	offer(3)
+	has(false, true, true)
+
+	s, c = newService(t, r, b) // a restart forgets the offers, not the packages
+	offer(4)
+	has(false, false, true, true)
+
+	offer(1) // later releases withdrawn: a pruned package is downloaded again
+	has(true, false, false, true)
 }
 
 func TestParseSums(t *testing.T) {

@@ -147,12 +147,13 @@ func newApp(ctx context.Context, cfg config.Config) (*app, error) {
 	}
 	var fw *firmware.Bridge
 	if c := cfg.Firmware; c != nil {
-		blobs, hc := files.New(c.CacheDir), githubClient()
+		hc := githubClient()
 		var services []*firmware.Service
 		for _, s := range c.Sources {
+			blobs := files.New(filepath.Join(c.CacheDir, string(s.Board)))
 			services = append(services, firmware.NewService(s.Board, s.Source, github.New(c.APIURL, s.Repo, s.MaxSize, hc), blobs, time.Now, log))
 		}
-		fw = firmware.NewBridge(blobs, services...)
+		fw = firmware.NewBridge(services...)
 	}
 	return &app{
 		store:            store,

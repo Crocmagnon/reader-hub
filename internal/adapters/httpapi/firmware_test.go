@@ -65,7 +65,7 @@ func setupFirmware(t *testing.T, r releases) fixture {
 	}
 	blobs := files.New(filepath.Join(t.TempDir(), "firmware"))
 	log := slog.New(slog.DiscardHandler)
-	fw := firmware.NewBridge(blobs, firmware.NewService("x4pro", src, r, blobs, time.Now, log))
+	fw := firmware.NewBridge(firmware.NewService("x4pro", src, r, blobs, time.Now, log))
 	f.h = httpapi.New(f.store, nil, fw, log)
 	return f
 }

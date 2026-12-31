@@ -10,10 +10,19 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/Crocmagnon/reader-hub/internal/domain/hub"
 	"github.com/Crocmagnon/reader-hub/internal/domain/reading"
 )
+
+// staleTemp is the age past which Prune takes a temporary file for abandoned;
+// no Put lasts that long.
+const staleTemp = 24 * time.Hour
+
+const tempPrefix = ".tmp-"
 
 // Store keeps files in one directory, as <dir>/<sha256>.
 type Store struct{ dir string }
@@ -27,7 +36,7 @@ func (s *Store) Put(r io.Reader) (reading.FileVersion, int64, error) {
 	if err := os.MkdirAll(s.dir, 0o750); err != nil {
 		return "", 0, err
 	}
-	f, err := os.CreateTemp(s.dir, ".tmp-*")
+	f, err := os.CreateTemp(s.dir, tempPrefix+"*")
 	if err != nil {
 		return "", 0, err
 	}
@@ -85,4 +94,48 @@ func (s *Store) Remove(v reading.FileVersion) error {
 		return err
 	}
 	return nil
+}
+
+// Prune deletes every file but keep and the others most recently stored, and
+// returns those deleted. It also deletes the temporary files an interrupted Put
+// left behind.
+func (s *Store) Prune(keep reading.FileVersion, others int) ([]reading.FileVersion, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	var stored []fs.FileInfo
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if strings.HasPrefix(e.Name(), tempPrefix) {
+			if time.Since(info.ModTime()) > staleTemp {
+				errs = append(errs, os.Remove(filepath.Join(s.dir, e.Name())))
+			}
+			continue
+		}
+		if _, err := s.path(reading.FileVersion(e.Name())); err == nil && e.Name() != string(keep) {
+			stored = append(stored, info)
+		}
+	}
+	slices.SortFunc(stored, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	var removed []reading.FileVersion
+	for _, info := range stored[min(others, len(stored)):] {
+		v := reading.FileVersion(info.Name())
+		if err := s.Remove(v); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		removed = append(removed, v)
+	}
+	return removed, errors.Join(errs...)
 }

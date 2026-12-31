@@ -49,7 +49,7 @@ func firmwareHarness(t *testing.T, r firmware.Releases) (*harness, *firmware.Bri
 		t.Fatal(err)
 	}
 	blobs := files.New(t.TempDir())
-	br := firmware.NewBridge(blobs, firmware.NewService("x4pro", src, r, blobs, time.Now, slog.New(slog.DiscardHandler)))
+	br := firmware.NewBridge(firmware.NewService("x4pro", src, r, blobs, time.Now, slog.New(slog.DiscardHandler)))
 	h := newHarnessAll(t, nil, br)
 	h.login()
 	return h, br
