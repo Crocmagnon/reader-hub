@@ -294,8 +294,6 @@ Défauts connus, aucun bloquant.
 - Un instantané pris pendant l'envoi d'une synchro peut précéder l'application du plan : faux geste.
 - Un document dont la nouvelle version n'est pas téléchargée manque aux instantanés : la lecture sur
   l'ancienne version n'est pas envoyée.
-- Une position serveur d'un format autre que 1 serait adoptée sans être appliquée (le serveur n'émet
-  que le format 1).
 - Fenêtre de course de quelques centaines de ms à l'ouverture d'un document pendant l'application
   d'un plan.
 - e2e : la vérification « pas d'erreur » de `mark_new_from_menu` peut lire une synchro précédente,
