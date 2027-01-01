@@ -1,6 +1,9 @@
 # Écosystème reader-hub : état et suivi
 
-Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 13 décembre 2026.
+Suivi transverse de reader-hub, reader-kobo, reader-xteink et BookOrbit. État au 13 décembre 2026, corrigé en
+partie le 1er janvier 2027 : les versions citées sous « Ce qui tourne » et « Suites ouvertes » datent de
+décembre (à jour : les releases GitHub, et le `flake.lock` de nixos-config pour reader-hub). Comparaison des
+deux clients : [`2027-01-01-seconde-comparaison-liseuses.md`](2027-01-01-seconde-comparaison-liseuses.md).
 Les décisions prises à la place de Gabriel sont dans [`arbitrages.md`](arbitrages.md). La conception
 de chaque morceau reste dans les specs et plans de chaque dépôt (`docs/superpowers/`), référencés
 ci-dessous sans être recopiés.
@@ -132,10 +135,9 @@ par `ssh srv-1 bash -s < script`).
 Valables pour la suite du travail sur l'écosystème :
 
 - La session principale (jamais un sous-agent) fusionne les PR qu'elle a ouvertes dans reader-hub,
-  reader-kobo et reader-xteink, sans demander, après relecture indépendante passée sur la tête et,
-  sauf PR de doc ou de plans seule : reader-hub, CI verte et essai réel (stack locale ou prod) ;
-  reader-kobo, essai sur la liseuse ; reader-xteink, CI verte et, pour le firmware ou l'outillage de
-  l'appareil, essai de Gabriel sur la X4 Pro. Claude pousse de force sur ses propres branches
+  reader-kobo et reader-xteink, sans demander. Les conditions (relecture, CI, essai) sont dans le
+  `CLAUDE.md` de reader-hub et de reader-kobo, et dans `docs/reader-xteink/AGENTS.md` de reader-xteink.
+  Claude pousse de force sur ses propres branches
   (`--force-with-lease`).
 - Déployer reader-hub et BookOrbit sur srv-1. nixos-config : toujours une PR, build local de srv-1,
   puis `gh pr merge N --repo Crocmagnon/nixos-config --squash --admin` sans attendre la GitHub Action
@@ -185,10 +187,12 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
   trouvait plus où couper la ligne et abandonnait tout le paragraphe sans message. Corrigé dans
   reader-kobo #53 (`212cf52`), validé sur la Libra Colour. Gabriel a choisi de ne rien contourner
   côté reader-hub (Readeck met chaque image dans son propre paragraphe, ce qui masquait le bug).
-- **X4 Pro** : écran reader-hub à côté de la bibliothèque locale ; synchro manuelle, et auto à la mise
-  en veille si un Wi-Fi connu est à portée et que la dernière synchro a plus d'1 h (ou s'il reste des
-  téléchargements 10 min après la dernière) ; nouvelle UI façon Bibliothèque CrossPoint.
-  OTA sans câble, déclenché à la main depuis Réglages, reader-hub sert de pont vers GitHub, versions
+- **X4 Pro** : écran reader-hub à côté de la bibliothèque locale ; synchro manuelle, et auto à
+  l'ouverture de la liste, au marquage « lu » ou « non lu », à l'ouverture d'un livre, au réveil dans un
+  livre et à la mise en veille (conditions : tableau « déclencheurs » de la
+  [seconde comparaison](2027-01-01-seconde-comparaison-liseuses.md)) ; nouvelle UI façon Bibliothèque CrossPoint.
+  OTA sans câble : installation à la main depuis Réglages, vérification automatique une fois par jour
+  au plus (reader-xteink #140) ; reader-hub sert de pont vers GitHub, versions
   calendaires `2026.12.N`, SHA-256 + TLS sans signature (cosign abandonné : ~68 modules, +18 Mo ;
   peut revenir). Certificat RSA côté serveur.
 - **X4 Pro, après les premiers essais** (demandes de Gabriel du 9 et du 11/12, livrées le 11/12) :
@@ -200,10 +204,7 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
     le livre rouvre au début (#46) ;
   - la liste montre le % d'une position venue d'un autre appareil tant qu'elle attend d'être
     appliquée (#51) ;
-  - le flash passe sans le stub d'esptool et garde la NVS (#45) ;
-  - les PR de reader-xteink se fusionnent désormais après relecture, CI verte et, pour le firmware ou
-    l'outillage de l'appareil, l'essai de Gabriel sur la X4 Pro. La règle qui permettait de fusionner
-    sur les seuls essais au simulateur est caduque.
+  - le flash passe sans le stub d'esptool et garde la NVS (#45).
 - **Méthode** : SDD (implémenteur et relecteur par tâche, PR draft par tâche, correctifs de relecture
   en commits séparés, relecture finale par tranche), titres de PR Conventional Commits sur
   reader-xteink.
@@ -258,8 +259,8 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    pas un désarchivage Readeck ni un « en cours » BookOrbit.
 5. **Plus tard** (Gabriel) : reports de la spec (couvertures, descriptions, report d'état après une
    fusion BookOrbit, webhooks BookOrbit, filtres Miniflux) ; réglages par collection générée ;
-   identifiant de collection `new` à réserver ; recherche X4 sur la série et les étiquettes (non
-   stockées sur la liseuse).
+   identifiant de collection `new` à réserver ; recherche X4 sur les étiquettes (non stockées sur la
+   liseuse).
    Mise à jour automatique de reader-kobo par reader-hub : **faite** le 4/12 (plan
    `docs/plans/2026-12-03-kobo-ota.md` de reader-kobo). Les deux Kobo sont passées de 2026.12.1 à
    2026.12.2 par le Wi-Fi. Désormais, une installation se fait par un tag `kobo-AAAA.M.N` sur
@@ -277,13 +278,9 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
    listé à la suite 1 (le
    journal SDD, hors git, est parti avec le worktree `xteink-sync`, supprimé le 12/12).
 9. **Taille de `files/`** sur srv-1 (713 Mo le 30/11) : à remesurer de temps en temps.
-10. **Suites de reader-kobo** (reader-kobo et reader-xteink ont les issues désactivées) :
+10. **Suites de reader-kobo** (les suites récentes sont dans les issues des deux clients) :
     - crash de la Libra Colour du 2/12 : à la prochaine occurrence, lire dans `info.log` les lignes
       `boot:` / `plato-supervisor:` et le dmesg du premier refus de veille ;
-    - dictionnaire de Plato : la première recherche charge l'index entier (Wiktionnaire français :
-      8,8 s sur la Colour, 15,8 s sur la H₂O ; anglais : 4,8 s et 8,9 s ; reader-kobo #71), accepté
-      pour l'instant. Pistes : chargement en tâche de fond à l'ouverture du livre, index pré-trié,
-      index compact (moins de mémoire, utile sur les 512 Mo de la H₂O) ;
     - Wi-Fi de Plato plus lent que celui de Nickel : mesurer puis comparer.
 
 ## Points parqués
@@ -310,8 +307,7 @@ Défauts connus, aucun bloquant.
 **reader-xteink**
 - Changement de version d'un fichier : corrigé mais testé sur hôte seulement.
 - OTA : fenêtre de redémarrage entre la première image et le passage suivant de `loop()` (faux retour
-  arrière rare, corrigé en refaisant la mise à jour) ; erreurs 4xx affichées « injoignable » ; premier
-  contrôle en échec (15 s) pendant que reader-hub télécharge l'image, la nouvelle tentative marche ;
+  arrière rare, corrigé en refaisant la mise à jour) ;
   « Taille: » sans espace avant les deux-points ; valeurs de retour mbedtls ; `HeapLow` dans
   `SyncRunner.h` ; règle `-rc` / `strcmp` de `FirmwareOffer` gardée par fidélité à upstream ; nommage
   des images dupliqué entre dépôts et scripts.
@@ -338,7 +334,7 @@ Défauts connus, aucun bloquant.
 
 **reader-hub**
 - Pont firmware : tant que reader-hub télécharge l'image d'une nouvelle release, les vérifications
-  répondent 503. La X4 l'affiche comme une erreur (« réessaie »).
+  répondent 503 ; les deux clients affichent que la mise à jour est en préparation.
 - Pont firmware : le marqueur « en préparation » n'a qu'une case. Si une release A est en cours de
   téléchargement, puis une release B est publiée puis retirée, A peut être téléchargée deux fois.
   C'est rare et sans danger. Une map par tag le fermerait.
