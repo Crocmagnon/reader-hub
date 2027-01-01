@@ -34,22 +34,27 @@ Usable as a library (import stack) or as a CLI:
     stack.py epub <out> <title> <author> <lang> <chapter.html>…
                                                      an EPUB, one chapter per article's <article>
     stack.py wait-url <url>                          wait until something answers at the URL
+    stack.py reserve-port                            print a free port, reserved for this stack
+    stack.py release-ports                           give back this stack's ports
 
-Except `readeck token`, `miniflux key`, `bookorbit seed`, `github-release`, `feed` and `epub`, the
-commands read URLs and tokens from run/env.
+Except `readeck token`, `miniflux key`, `bookorbit seed`, `github-release`, `feed`, `epub`,
+`reserve-port` and `release-ports`, the commands read URLs and tokens from run/env.
 Standard library only.
 """
 
 import base64
 import contextlib
+import fcntl
 import glob
 import html
 import http.cookiejar
 import json
 import mimetypes
 import os
+import random
 import re
 import shutil
+import socket
 import sqlite3
 import sys
 import time
@@ -63,6 +68,54 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RUN = os.path.realpath(os.environ.get("STACK_RUN") or os.path.join(HERE, "run"))
 ENV_FILE = os.path.join(RUN, "env")
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+# Not under HERE: stacks of other clones and worktrees share the machine's ports.
+PORTS_DIR = os.path.expanduser("~/.cache/reader-hub-stack-ports")
+# Below Linux's ephemeral range (32768-60999), so that no outgoing connection takes one meanwhile.
+PORTS = range(20000, 32768)
+
+
+@contextlib.contextmanager
+def _reservations():
+    """Holds the lock that every stack of the user takes to read or change the reservations."""
+    os.makedirs(PORTS_DIR, exist_ok=True)
+    with open(os.path.join(PORTS_DIR, "lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _owner(path):
+    """The run directory named by a reservation, None if there is none."""
+    try:
+        with open(path) as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def reserve_port():
+    """A port nobody listens on, kept for this stack until release_ports or the removal of RUN."""
+    with _reservations():
+        for port in random.sample(PORTS, len(PORTS)):
+            path = os.path.join(PORTS_DIR, str(port))
+            owner = _owner(path)
+            if owner and os.path.isdir(owner):
+                continue
+            with socket.socket() as s:
+                try:
+                    s.bind(("127.0.0.1", port))
+                except OSError:
+                    continue
+            with open(path, "w") as f:
+                f.write(RUN)
+            return port
+    raise SystemExit("no free port to reserve")
+
+
+def release_ports():
+    with _reservations():
+        for path in glob.glob(os.path.join(PORTS_DIR, "[0-9]*")):
+            if _owner(path) == RUN:
+                os.remove(path)
 
 
 def read_env(path=ENV_FILE):
@@ -434,6 +487,10 @@ def main(args):
             hub_group(gid, name, libraries)
         case ["hub", "ungroup", gid]:
             hub_ungroup(gid)
+        case ["reserve-port"]:
+            print(reserve_port())
+        case ["release-ports"]:
+            release_ports()
         case ["wait-url", url]:
             wait(lambda: answers(url), 30, what=url)
         case _:
