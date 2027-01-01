@@ -303,12 +303,13 @@ services. The design must not block that.
     position is resent as a current update, since positions of two cycles do not compare. The
     earlier cycle is enough to show the restore, whether the server's revision is lower than the
     device's base, equal to it or higher. This too only holds if the document was read on the
-    device: one marked read there without ever being opened has no position to send, only its
-    "read" goes, and the device takes the server's position. (A document marked unread on the
-    device and not read since takes the server's position too, once the server had taken that
-    "unread" before the restore; one still queued or refused follows "Refused changes".) Known
-    gap: while the document is open or its file missing, a device may still cite its own cycle,
-    which the server refuses; the position goes with the next page read there.
+    device in its current cycle: one marked read without being opened since that cycle began has
+    no position to send, only its "read" goes, and the device takes the server's position. (A
+    document marked unread on the device and not read since takes the server's position too, once
+    the server had taken that "unread" before the restore; one still queued or refused follows
+    "Refused changes".) Known gap: while the document is open or its file missing, a device may
+    still cite its own cycle, which the server refuses; the position goes with the next page read
+    there.
   - **Refused changes**: the server refuses an update made in a cycle it has not reached, and
     ignores that update's ID from then on. So a status change of a later cycle than the reply's is
     sent again, under a new ID, in the server's cycle, and so is whatever cites the token of a
