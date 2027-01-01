@@ -339,7 +339,9 @@ services. The design must not block that.
     - if the other device had moved forward in that cycle before the "unread" the server never
       took, and has done nothing since, that reset does not happen;
     - with two "unread" of one book in a sync whose reply is lost, then a cycle opened elsewhere,
-      the page read next on this device is lost.
+      the page read next on this device is lost;
+    - a document opened at its start with no page turned, then marked read, counts as read there:
+      its position 0 may replace the one of a server restored in an earlier cycle.
   - Not detected: a restored server, in the device's cycle or a later one, that has already reached
     or passed the device's revision when the device sees it again. Passed, its position is adopted
     like any newer one, even if less far; reached, an update written offline passes for a current
