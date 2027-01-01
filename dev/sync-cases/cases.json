@@ -58,6 +58,127 @@
     ]
   },
   {
+    "name": "restore: an earlier cycle there at a higher revision, the page read here is current",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.2, "rev": 3, "write": "other"}},
+      {"read": 0.3, "as": "w1"},
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.3, "rev": 4, "write": "w1"}},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.9, "rev": 6, "write": "elsewhere"}},
+      {"expect": {"queue": [{"kind": "set_position", "fraction": 0.3, "cycle": 1, "base_rev": 6}], "position": 0.3}}
+    ]
+  },
+  {
+    "name": "restore: a read lost without any revision moving is sent again",
+    "steps": [
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 3, "write": "other"}},
+      {"mark": "read", "as": "r"},
+      {"sync": {"cycle": 1, "status": "read", "fraction": 0.5, "rev": 3, "write": "other"}},
+      {"expect": {"queue": [], "status": "read"}},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 3, "write": "other"}},
+      {"expect": {"queue": [{"kind": "mark_read", "cycle": 1}], "position": 0.5, "status": "read"}},
+      {"sync": {"cycle": 1, "status": "read", "fraction": 0.5, "rev": 3, "write": "other"}},
+      {"expect": {"queue": [], "position": 0.5, "status": "read"}}
+    ]
+  },
+  {
+    "name": "restore: a read refused by an earlier cycle is sent again in the server's, with the page",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.2, "rev": 5, "write": "other"}},
+      {"read": 0.3, "as": "w1"},
+      {"mark": "read", "as": "r"},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.9, "rev": 2, "write": "elsewhere"}},
+      {"expect": {"queue": [{"kind": "mark_read", "cycle": 1}, {"kind": "set_position", "fraction": 0.3, "cycle": 1, "base_rev": 2}], "position": 0.3, "status": "read"}},
+      {"lost": true},
+      {"sync": {"cycle": 1, "status": "read", "fraction": 0.4, "rev": 4, "write": "further"}},
+      {"expect": {"queue": [], "position": 0.4, "status": "read"}}
+    ]
+  },
+  {
+    "name": "restore: a newer cycle there takes no read back",
+    "steps": [
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 3, "write": "other"}},
+      {"mark": "read", "as": "r"},
+      {"sync": {"cycle": 1, "status": "read", "fraction": 0.5, "rev": 3, "write": "other"}},
+      {"sync": {"cycle": 2, "status": "unread", "fraction": 0, "rev": 4, "write": "elsewhere"}},
+      {"expect": {"queue": [], "position": 0, "status": "unread"}},
+      {"sync": {"cycle": 2, "status": "unread", "fraction": 0, "rev": 4, "write": "elsewhere"}},
+      {"expect": {"queue": [], "position": 0, "status": "unread"}}
+    ]
+  },
+  {
+    "name": "restore: a refused unread is sent again, and the pages read since arrive",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.5, "rev": 5, "write": "other"}},
+      {"mark": "unread", "as": "u", "token": "t"},
+      {"read": 0.2, "as": "w1"},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 2, "write": "elsewhere"}},
+      {"expect": {"queue": [{"kind": "mark_unread", "cycle": 1, "new_cycle_token": "t"}, {"kind": "set_position", "fraction": 0.2, "cycle_token": "t"}], "position": 0.2, "status": "reading"}},
+      {"lost": true},
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.6, "rev": 5, "write": "further"}, "tokens": {"t": 2}},
+      {"expect": {"queue": [], "position": 0.6, "status": "reading"}},
+      {"read": 0.7, "as": "w2"},
+      {"expect": {"queue": [{"kind": "set_position", "fraction": 0.7, "cycle": 2, "base_rev": 5}], "position": 0.7}}
+    ]
+  },
+  {
+    "name": "restore: after a refusal, a later page replaces the last one waiting",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.5, "rev": 5, "write": "other"}},
+      {"mark": "unread", "as": "u", "token": "t"},
+      {"read": 0.4, "as": "w1"},
+      {"lost": true},
+      {"read": 0.6, "as": "w2"},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 2, "write": "elsewhere"}},
+      {"read": 0.55, "as": "w3"},
+      {"expect": {"queue": [{"kind": "mark_unread", "cycle": 1, "new_cycle_token": "t"}, {"kind": "set_position", "fraction": 0.4, "cycle_token": "t"}, {"kind": "set_position", "fraction": 0.55, "cycle_token": "t", "as": "w3"}], "position": 0.55}}
+    ]
+  },
+  {
+    "name": "restore: two unreads refused, the number answered for the second is not adopted",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.9, "rev": 5, "write": "other"}},
+      {"mark": "unread", "as": "u1", "token": "t1"},
+      {"read": 0.2, "as": "w1"},
+      {"mark": "unread", "as": "u2", "token": "t2"},
+      {"read": 0.4, "as": "w2"},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 2, "write": "elsewhere"}, "tokens": {"t2": 1}},
+      {"expect": {"queue": [{"kind": "mark_unread", "cycle": 1, "new_cycle_token": "t1"}, {"kind": "set_position", "fraction": 0.2, "cycle_token": "t1"}, {"kind": "mark_unread", "cycle_token": "t1", "new_cycle_token": "t2"}, {"kind": "set_position", "fraction": 0.4, "cycle_token": "t2"}], "position": 0.4, "status": "reading"}},
+      {"lost": true},
+      {"sync": {"cycle": 3, "status": "reading", "fraction": 0.6, "rev": 7, "write": "further"}, "tokens": {"t1": 2, "t2": 3}},
+      {"expect": {"queue": [], "position": 0.6, "status": "reading"}},
+      {"read": 0.7, "as": "w3"},
+      {"expect": {"queue": [{"kind": "set_position", "fraction": 0.7, "cycle": 3, "base_rev": 7}], "position": 0.7}}
+    ]
+  },
+  {
+    "name": "restore: an unread the server never took is not sent again once its cycle is reached",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.5, "rev": 5, "write": "other"}},
+      {"mark": "unread", "as": "u", "token": "t"},
+      {"lost": true},
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.6, "rev": 4, "write": "elsewhere"}},
+      {"expect": {"queue": [], "position": 0.6, "status": "reading"}},
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.6, "rev": 4, "write": "elsewhere"}},
+      {"expect": {"queue": [], "position": 0.6, "status": "reading"}},
+      {"read": 0.7, "as": "w1"},
+      {"expect": {"queue": [{"kind": "set_position", "fraction": 0.7, "cycle": 2, "base_rev": 4}], "position": 0.7}}
+    ]
+  },
+  {
+    "name": "restore: pages read after an unread the server never took spare the reading made elsewhere",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.5, "rev": 5, "write": "other"}},
+      {"mark": "unread", "as": "u", "token": "t"},
+      {"read": 0.2, "as": "w1"},
+      {"lost": true},
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.6, "rev": 4, "write": "elsewhere"}},
+      {"sync": {"cycle": 2, "status": "reading", "fraction": 0.6, "rev": 4, "write": "elsewhere"}},
+      {"expect": {"queue": [], "position": 0.6, "status": "reading"}},
+      {"read": 0.7, "as": "w2"},
+      {"expect": {"queue": [{"kind": "set_position", "fraction": 0.7, "cycle": 2, "base_rev": 4}], "position": 0.7}}
+    ]
+  },
+  {
     "name": "conflict: the server kept the further position of another device",
     "steps": [
       {"sync": {"cycle": 1, "status": "reading", "fraction": 0.1, "rev": 3, "write": "other"}},

@@ -21,6 +21,7 @@ document 0.
 | `{"lost": true}` | The whole queue is sent and the answer never comes. |
 | `{"read": 0.3, "as": "w1"}` | The document is opened, read to that fraction and closed. `as` names the update it queues. |
 | `{"mark": "unread", "as": "u", "token": "t"}` | The document is marked unread. `token` names the cycle token the client generates. |
+| `{"mark": "read", "as": "r"}` | The document is marked read. |
 | `{"expect": {…}}` | What must be true now, see below. |
 
 STATE: `cycle`, `status`, `fraction`, `rev` (position revision), `write` (ID of the position's last
@@ -30,6 +31,6 @@ write: a name given by `as`, otherwise another writer's), `file` (version, `v1` 
 
 - `queue`: every update waiting, in order. Only the fields listed are compared: `kind`, `fraction`,
   `file`, `cycle`, `cycle_token`, `new_cycle_token`, `base_rev`, `prev_write` (a name, `""` for
-  none), `as` (it is the update of that name);
+  none), `as` (it is the update of that name). An update sent again under a new ID has no name;
 - `position` (optional): where the document opens, `0` when the client knows no position;
 - `status` (optional): `unread`, `reading` or `read`, as the client shows it.

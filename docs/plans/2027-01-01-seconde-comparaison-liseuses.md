@@ -1,6 +1,6 @@
 # Seconde comparaison de reader-xteink et reader-kobo
 
-Date : 2027-01-01. État : analyse faite, choix des issues en attente de Gabriel. Code lu : reader-xteink `12b978c6`, reader-kobo `3ee87152`, reader-hub `f8a08b9`. Suite de la [comparaison du 2026-12-31](2026-12-31-comparaison-liseuses.md) ([issue 146](https://github.com/Crocmagnon/reader-hub/issues/146)).
+Date : 2027-01-01. État : choix fait, propositions 1 à 8, 10, 11 et 13 créées, pas 9 ni 12 ([reader-hub 153](https://github.com/Crocmagnon/reader-hub/issues/153), [reader-hub 154](https://github.com/Crocmagnon/reader-hub/issues/154) ; [reader-xteink 183](https://github.com/Crocmagnon/reader-xteink/issues/183), [reader-xteink 184](https://github.com/Crocmagnon/reader-xteink/issues/184), [reader-xteink 185](https://github.com/Crocmagnon/reader-xteink/issues/185) ; [reader-kobo 327](https://github.com/Crocmagnon/reader-kobo/issues/327), [reader-kobo 328](https://github.com/Crocmagnon/reader-kobo/issues/328), [reader-kobo 329](https://github.com/Crocmagnon/reader-kobo/issues/329), [reader-kobo 330](https://github.com/Crocmagnon/reader-kobo/issues/330), [reader-kobo 331](https://github.com/Crocmagnon/reader-kobo/issues/331), [reader-kobo 332](https://github.com/Crocmagnon/reader-kobo/issues/332)). Code lu : reader-xteink `12b978c6`, reader-kobo `3ee87152`, reader-hub `f8a08b9`. Suite de la [comparaison du 2026-12-31](2026-12-31-comparaison-liseuses.md) ([issue 146](https://github.com/Crocmagnon/reader-hub/issues/146)).
 
 But : savoir s'il reste du travail pour que la X4 Pro et les Kobo offrent la même expérience, chacune reprenant ce que l'autre fait mieux.
 
@@ -21,7 +21,7 @@ But : savoir s'il reste du travail pour que la X4 Pro et les Kobo offrent la mê
 
 ## Issues proposées
 
-Aucune n'est créée : Gabriel choisit. Taille : S (petite), M (moyenne), L (grande).
+Celles que Gabriel a retenues sont créées (voir « État »). Taille : S (petite), M (moyenne), L (grande).
 
 | Nº, dépôt | Issue | Ce qui se passe aujourd'hui | Ce qu'on veut | Réussite | Valeur, taille, preuve |
 |---|---|---|---|---|---|
