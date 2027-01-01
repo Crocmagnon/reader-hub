@@ -302,11 +302,14 @@ services. The design must not block that.
   - Exception: when the restored server is in an earlier cycle than the device, the device's
     position is resent as a current update, since positions of two cycles do not compare. The
     earlier cycle is enough to show the restore, whether the server's revision is lower than the
-    device's base, equal to it or higher. (A document marked unread on the device and not read since
-    takes the server's position, once the server had taken that "unread" before the restore; one
-    still queued or refused follows "Refused changes".) Known gap: while the document is open or its file missing, a
-    device may still cite its own cycle, which the server refuses; the position goes with the next
-    page read there.
+    device's base, equal to it or higher. This too only holds if the document was read on the
+    device in its current cycle: one marked read without being opened since that cycle began has
+    no position to send, only its "read" goes, and the device takes the server's position. (A
+    document marked unread on the device and not read since takes the server's position too, once
+    the server had taken that "unread" before the restore; one still queued or refused follows
+    "Refused changes".) Known gap: while the document is open or its file missing, a device may
+    still cite its own cycle, which the server refuses; the position goes with the next page read
+    there.
   - **Refused changes**: the server refuses an update made in a cycle it has not reached, and
     ignores that update's ID from then on. So a status change of a later cycle than the reply's is
     sent again, under a new ID, in the server's cycle, and so is whatever cites the token of a
@@ -337,7 +340,10 @@ services. The design must not block that.
     - if the other device had moved forward in that cycle before the "unread" the server never
       took, and has done nothing since, that reset does not happen;
     - with two "unread" of one book in a sync whose reply is lost, then a cycle opened elsewhere,
-      the page read next on this device is lost.
+      the page read next on this device is lost;
+    - a document being read but still at its very start, or opened there with no page turned then
+      marked read, counts as read there: its position 0 may replace the one of a server restored
+      in an earlier cycle.
   - Not detected: a restored server, in the device's cycle or a later one, that has already reached
     or passed the device's revision when the device sees it again. Passed, its position is adopted
     like any newer one, even if less far; reached, an update written offline passes for a current

@@ -94,6 +94,17 @@
     ]
   },
   {
+    "name": "restore: marked read without being opened, an earlier cycle there keeps its position",
+    "steps": [
+      {"sync": {"cycle": 2, "status": "unread", "fraction": 0, "rev": 4, "write": "other"}},
+      {"mark": "read", "as": "r"},
+      {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 3, "write": "elsewhere"}},
+      {"expect": {"queue": [{"kind": "mark_read", "cycle": 1}], "position": 0.5, "status": "read"}},
+      {"sync": {"cycle": 1, "status": "read", "fraction": 0.5, "rev": 3, "write": "elsewhere"}},
+      {"expect": {"queue": [], "position": 0.5, "status": "read"}}
+    ]
+  },
+  {
     "name": "restore: a newer cycle there takes no read back",
     "steps": [
       {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 3, "write": "other"}},
