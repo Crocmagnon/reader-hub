@@ -12,7 +12,7 @@ dev/stack/down.sh   # stops everything, removes dev/stack/run/
 Everything of one stack lives in one directory, `dev/stack/run` unless `STACK_RUN` names another
 (a relative path is taken from the current directory; no spaces or quotes in it). Give the same
 `STACK_RUN` to `up.sh`, `down.sh` and `stack.py`: stacks in different directories run side by side.
-Only `.cache/` is shared. Below, `run/` is that directory.
+Only `.cache/` and the port reservations are shared. Below, `run/` is that directory.
 
 ```sh
 STACK_RUN=/some/dir dev/stack/up.sh
@@ -76,8 +76,10 @@ Needs `bash`, `curl`, `docker`, `go` and `python3` (standard library only). Linu
   (tag `kobo-<version>`), offered on `?board=kobo`. Both can be set at once. The first check of
   each board answers 503 while reader-hub downloads the package: check again.
 
-Every port is picked free at startup, except devauth's with `WEB_PORT=<port>` (a stable URL to
-bookmark). `up.sh` refuses to start while `run/` exists; logs are
+Every port is picked free at startup between 20000 and 32767 and reserved in
+`~/.cache/reader-hub-stack-ports/`, shared by all the user's stacks, until `down.sh` (or until the
+stack's directory is gone). devauth's is not with `WEB_PORT=<port>` (a stable URL to bookmark).
+`up.sh` refuses to start while `run/` exists; logs are
 in `run/*.log` while the stack runs.
 
 ## `run/env`

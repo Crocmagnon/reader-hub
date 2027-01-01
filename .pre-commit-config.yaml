@@ -11,5 +11,5 @@ repos:
         name: mise run test
         entry: mise run test
         language: system
-        files: '\.go$|^go\.(mod|sum)$'
+        files: '\.go$|^go\.(mod|sum)$|^dev/stack/.*\.py$'
         pass_filenames: false

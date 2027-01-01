@@ -15,7 +15,7 @@ run = "go build ./..."
 
 [tasks.test]
 description = "Run the tests"
-run = "go test ./..."
+run = ["go test ./...", "python3 -B -m unittest discover -s dev/stack"]
 
 [tasks.lint]
 description = "Run golangci-lint"

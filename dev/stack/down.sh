@@ -49,5 +49,6 @@ if command -v docker >/dev/null; then
 		exit 1
 	fi
 fi
+python3 "$here/stack.py" release-ports
 rm -rf "$run"
 echo "Stack down"
