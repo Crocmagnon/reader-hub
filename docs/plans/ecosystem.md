@@ -187,9 +187,10 @@ déploiement reader-hub en prod à la fois ; avant de déployer, regarder les au
   trouvait plus où couper la ligne et abandonnait tout le paragraphe sans message. Corrigé dans
   reader-kobo #53 (`212cf52`), validé sur la Libra Colour. Gabriel a choisi de ne rien contourner
   côté reader-hub (Readeck met chaque image dans son propre paragraphe, ce qui masquait le bug).
-- **X4 Pro** : écran reader-hub à côté de la bibliothèque locale ; synchro manuelle, et auto à la mise
-  en veille si un Wi-Fi connu est à portée et que la dernière synchro a plus d'1 h (ou s'il reste des
-  téléchargements 10 min après la dernière) ; nouvelle UI façon Bibliothèque CrossPoint.
+- **X4 Pro** : écran reader-hub à côté de la bibliothèque locale ; synchro manuelle, et auto à
+  l'ouverture de la liste, au marquage « lu » ou « non lu », à l'ouverture d'un livre, au réveil dans un
+  livre et à la mise en veille (conditions : tableau « déclencheurs » de la
+  [seconde comparaison](2027-01-01-seconde-comparaison-liseuses.md)) ; nouvelle UI façon Bibliothèque CrossPoint.
   OTA sans câble : installation à la main depuis Réglages, vérification automatique une fois par jour
   au plus (reader-xteink #140) ; reader-hub sert de pont vers GitHub, versions
   calendaires `2026.12.N`, SHA-256 + TLS sans signature (cosign abandonné : ~68 modules, +18 Mo ;

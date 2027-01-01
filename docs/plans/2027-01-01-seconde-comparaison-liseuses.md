@@ -4,14 +4,14 @@ Date : 2027-01-01. État : analyse faite, choix des issues en attente de Gabriel
 
 But : savoir s'il reste du travail pour que la X4 Pro et les Kobo offrent la même expérience, chacune reprenant ce que l'autre fait mieux.
 
-**Méthode.** Cinq lectures indépendantes du code, une par domaine, puis relecture dans le code de chaque constat proposé en issue. Rien n'a été lancé : ni test, ni simulateur, ni liseuse. Chaque correction de bug commence donc par un test qui échoue. La colonne « Preuve » dit **relu** (retrouvé une seconde fois dans le code), **lu** (une seule lecture) ou **estimé** (déduit).
+**Méthode.** Cinq lectures indépendantes du code, une par domaine, puis relecture dans le code de chaque constat proposé en issue. Rien n'a été lancé : ni test, ni simulateur, ni liseuse. Chaque correction de bug commence donc par un test qui échoue. La preuve, dans la dernière colonne des issues proposées, est **relu** (retrouvé une seconde fois dans le code), **lu** (une seule lecture) ou **estimé** (déduit).
 
 ## Conclusion
 
 - **Le travail de la première comparaison est fait.** Les écarts sont comblés dans le code, sauf deux en partie : le numéro de tome, cherché sur la X4 Pro seulement (X10), et les notes de version de la Kobo, prêtes mais jamais exercées (K15).
 - **Aucune nouvelle perte de données** trouvée dans l'usage courant.
 - **Mais aucune version de reader-kobo ne contient encore ces corrections.** La dernière, 2026.12.9, est le code comparé le 31/12 ; `main` a 32 commits de plus, dont K1, K2, K3 et K6. La X4 Pro a les siennes dans la 2027.1.1.
-- **Il reste de petits écarts**, aucun grave : douze issues proposées, presque toutes petites. Le plus visible s'est inversé : c'est maintenant la X4 Pro qui mélange français et anglais.
+- **Il reste de petits écarts**, aucun grave : treize issues proposées, presque toutes petites. Le plus visible s'est inversé : c'est maintenant la X4 Pro qui mélange français et anglais.
 
 > [!WARNING]
 > Tant qu'une Kobo a la version 2026.12.9 ou une plus ancienne :
@@ -23,27 +23,26 @@ But : savoir s'il reste du travail pour que la X4 Pro et les Kobo offrent la mê
 
 Aucune n'est créée : Gabriel choisit. Taille : S (petite), M (moyenne), L (grande).
 
-| Nº | Dépôt | Issue | Ce qui se passe aujourd'hui | Ce qu'on veut | Réussite | Valeur, taille | Preuve |
-|---|---|---|---|---|---|---|---|
-| 1 | xteink | **Finir le français, avec les mots de la Kobo** | 189 des 727 textes manquent dans `french.yaml` et s'affichent en anglais ; une partie appartient à des fonctions masquées. Visibles d'après le code : « Clip » dans la barre de sélection, « Clipping Removed », « Go to Passage », « System », « Connectivity », « Tap Zones », « Word Spacing »… De plus, « Rechercher » ouvre le dictionnaire sur la X4 Pro, mais fouille le livre sur la Kobo. | Traduire les textes visibles. « Dictionnaire » et « Surligner » dans la barre de sélection, avec une nouvelle clé pour le premier (`STR_LOOKUP` sert à plusieurs écrans). | Un contrôle échoue si un texte visible manque en français ; captures de la sélection et des réglages. | Haute, S/M | relu ; visibilité déduite du code |
-| 2 | kobo | **Chercher dans le dictionnaire un mot déjà surligné** | L'appui long sur un surlignage ouvre un menu qui ne propose que la suppression et la note. L'appui très long ne fait rien. C'est le miroir de X9, corrigé sur la X4 Pro. | « Dictionnaire » dans ce menu, et l'appui très long qui ouvre la définition. | Scénario : surligner un mot, le chercher ; la définition s'affiche, le surlignage reste. | Moyenne, S | relu |
-| 3 | kobo | **Afficher et chercher comme la X4 Pro : site d'un article, numéro de tome** | Un article qui a un auteur n'affiche que lui ; son site n'est gardé nulle part, donc chercher le nom du journal ne le trouve pas. « saga 2 » ne trouve pas le tome 2, pourtant affiché « (Saga #2) ». | Le site affiché pour un article, le site et les auteurs cherchés, « série numéro » cherché. Attention à « Rechercher l'auteur », qui lit le même champ. | Mêmes cas dans les deux dépôts : site, auteur, « saga 2 », « Saga #2 ». | Moyenne, S | relu |
-| 4 | kobo | **À l'ouverture d'un livre, montrer le résultat de la synchro** | Au mieux « Wi-Fi connecté », même si le serveur est arrêté ou refuse le jeton : on croit la position vérifiée. Le réveil, lui, montre le résultat (K12). | La règle du réveil : le résultat remplace « Wi-Fi connecté » ; rien hors réseau, en pause ou si la question de position s'affiche. | Scénario : ouverture, serveur arrêté, « Serveur injoignable ». | Moyenne, S | relu |
-| 5 | kobo | **Un livre « non lu » seulement entrouvert reste « non lu »** | Ouvert puis fermé à la première page, il passe « en cours » sur cette Kobo seule ; reader-hub et la X4 Pro le gardent « non lu ». | Comme la X4 Pro et la spec : « en cours » commence à la première position après le début. | Test : ouvrir puis fermer au début, rien n'est envoyé et le livre reste « non lu » ; tourner une page le passe « en cours ». | Moyenne à basse, S | relu |
-| 6 | xteink | **Un téléchargement raté n'est pas un échec de synchro** | Les positions sont parties, mais un seul fichier en échec affiche « Échec de la synchronisation ». Tant qu'il échoue, la vérification quotidienne des mises à jour ne part pas non plus. | « Synchronisé à…, n à télécharger », texte qui existe déjà ; la vérification a lieu. La cause reste dans `sync.log`. | Scénario avec un fichier en 404 : « 1 à télécharger », et la vérification part. | Moyenne à basse, S | relu |
-| 7 | kobo | **Césure des livres dont la langue est notée `fra`** | La césure ne reconnaît que `fr` : un livre `fra` n'est pas coupé, et un livre sans langue l'est avec les règles anglaises. Le dictionnaire convertit déjà ces codes. | La même conversion pour la césure ; pas de règles anglaises pour une langue inconnue. | Test de mise en page : mêmes coupures avec `fr` et `fra`. | Moyenne à basse, S | relu ; effet visible non constaté |
-| 8 | kobo | **Retirer « Ouvrir le dossier » pour un livre de reader-hub** | Ces fichiers sont tous dans le même dossier : l'entrée fait quitter la collection et montre tout, choix gardé au redémarrage. | La masquer, comme « Renommer » et « Supprimer ». | Test : le menu d'un livre synchronisé ne l'a pas. | Basse, S ; peut rejoindre la 3 | relu |
-| 9 | xteink | **Dire où porte la recherche** | Pendant une recherche, le nom de la collection disparaît : « Aucun document ne correspond » peut se lire « nulle part ». | Le nom de la collection dans le titre : « “mot” · Articles ». | Le scénario `readerhub-browse` attend ce titre. | Basse, S ; facultative | relu |
-| 10 | hub | **Pile locale : ne plus se disputer un port** | `dev/stack/up.sh` choisit un port libre, puis le service démarre plus tard ; une pile lancée en parallèle peut le prendre. Quatre CI de reader-kobo rouges sans raison les 30 et 31/12, relancées à la main. | Réserver les ports entre piles, ou réessayer avec un autre. | Test : deux piles forcées sur le même port démarrent toutes les deux. | Moyenne, S | relu |
-| 11 | xteink | **Lancer en CI les 8 scénarios encore locaux** | `smoke`, `menus`, `usb-drive`, `highlight-delete`, `plugin-on-card`, `footnotes` et les deux `dictionaries` ne tournent qu'à la main, alors que la règle des essais s'appuie sur les scénarios. | Un groupe de plus dans le job existant ; durée à mesurer. | Remettre l'effacement d'un surlignage à l'appui long rend la PR rouge. | Moyenne, S | relu |
-| 12 | xteink | **Tester ce qui marche déjà : « non lu » et livre terminé** | Aucun test trouvé pour « “non lu” garde les surlignages » ni pour « rouvrir un livre terminé ne change rien ». La Kobo les a. | Étendre `readerhub-mark-new`, ajouter la réouverture. | Casser l'un des deux comportements rend la PR rouge. | Basse, S ; facultative | lu |
+| Nº, dépôt | Issue | Ce qui se passe aujourd'hui | Ce qu'on veut | Réussite | Valeur, taille, preuve |
+|---|---|---|---|---|---|
+| 1, xteink | **Finir le français, avec les mots de la Kobo** | 189 des 727 textes manquent dans `french.yaml` et s'affichent en anglais ; 18 n'ont rien à traduire (« 50% », « +1 px »…) et une partie appartient à des fonctions masquées ou retirées (OPDS, extensions, Bluetooth) : le travail réel est plus petit. Visibles d'après le code : « Clip » dans la barre de sélection, « Clipping Removed », « Go to Passage », « System », « Connectivity », « Tap Zones », « Word Spacing »… De plus, « Rechercher » ouvre le dictionnaire sur la X4 Pro, mais fouille le livre sur la Kobo. | Traduire les textes visibles. « Dictionnaire » et « Surligner » dans la barre de sélection, avec une nouvelle clé pour le premier (`STR_LOOKUP` sert à plusieurs écrans). | Un contrôle échoue si un texte visible manque en français, avec une liste des textes exclus ; captures de la sélection et des réglages. | Haute, S/M ; relu ; visibilité déduite du code |
+| 2, kobo | **Chercher dans le dictionnaire un mot déjà surligné** | L'appui long sur un surlignage ouvre un menu qui ne propose que la suppression et la note. L'appui très long ne fait rien. C'est le miroir de X9, corrigé sur la X4 Pro. | « Dictionnaire » dans ce menu, et l'appui très long qui ouvre la définition. | Scénario : surligner un mot, le chercher ; la définition s'affiche, le surlignage reste. | Moyenne, S ; relu |
+| 3, kobo | **Afficher et chercher comme la X4 Pro : site d'un article, numéro de tome** | Un article qui a un auteur n'affiche que lui ; son site, pourtant enregistré avec l'état de synchro, n'arrive ni à la liste ni à la recherche : chercher le nom du journal ne le trouve pas. « saga 2 » ne trouve pas le tome 2, pourtant affiché « (Saga #2) ». | Le site affiché pour un article, le site et les auteurs cherchés, « série numéro » cherché. Attention à « Rechercher l'auteur », qui lit le même champ. | Mêmes cas dans les deux dépôts : site, auteur, « saga 2 », « Saga #2 ». | Moyenne, S ; relu |
+| 4, kobo | **À l'ouverture d'un livre, montrer le résultat de la synchro** | Au mieux « Wi-Fi connecté », même si le serveur est arrêté ou refuse le jeton : on croit la position vérifiée. Le réveil, lui, montre le résultat (K12). | La règle du réveil : le résultat remplace « Wi-Fi connecté » ; rien hors réseau, en pause ou si la question de position s'affiche. | Scénario : ouverture, serveur arrêté, « Serveur injoignable ». | Moyenne, S ; relu |
+| 5, kobo | **Un livre « non lu » seulement entrouvert reste « non lu »** | Ouvert puis fermé à la première page, il passe « en cours » sur cette Kobo seule ; reader-hub et la X4 Pro le gardent « non lu ». | Comme la X4 Pro et la spec : « en cours » commence à la première position après le début. | Test : ouvrir puis fermer au début, rien n'est envoyé et le livre reste « non lu » ; tourner une page le passe « en cours ». | Moyenne à basse, S ; relu |
+| 6, xteink | **Un téléchargement raté n'est pas un échec de synchro** | Les positions sont parties, mais un seul fichier en échec affiche « Échec de la synchronisation ». Tant qu'il échoue, la vérification quotidienne des mises à jour ne part pas non plus. | « Synchronisé à…, n à télécharger », texte qui existe déjà ; la vérification a lieu. La cause reste dans `sync.log`. | Scénario avec un fichier en 404 : « 1 à télécharger », et la vérification part. | Moyenne à basse, S ; relu |
+| 7, kobo | **Césure des livres dont la langue est notée `fra`** | La césure ne reconnaît que `fr` : un livre `fra` n'est pas coupé, et un livre sans langue l'est avec les règles anglaises. Le dictionnaire convertit déjà ces codes. | La même conversion pour la césure ; pas de règles anglaises pour une langue inconnue. | Test de mise en page : mêmes coupures avec `fr` et `fra`. | Moyenne à basse, S ; relu ; effet visible non constaté |
+| 8, kobo | **Retirer « Ouvrir le dossier » pour un livre de reader-hub** | Ces fichiers sont tous dans le même dossier : l'entrée fait quitter la collection et montre tout, choix gardé au redémarrage. | La masquer, comme « Renommer » et « Supprimer ». | Test : le menu d'un livre synchronisé ne l'a pas. | Basse, S ; peut rejoindre la 3 ; relu |
+| 9, xteink | **Dire où porte la recherche** | Pendant une recherche, le nom de la collection disparaît : « Aucun document ne correspond » peut se lire « nulle part ». | Le nom de la collection dans le titre : « “mot” · Articles ». | Le scénario `readerhub-browse` attend ce titre. | Basse, S ; facultative ; relu |
+| 10, hub | **Pile locale : ne plus se disputer un port** | `dev/stack/up.sh` choisit un port libre, puis le service démarre plus tard ; une pile lancée en parallèle peut le prendre. Quatre CI de reader-kobo rouges sans raison les 30 et 31/12, relancées à la main. | Réserver les ports entre piles, ou réessayer avec un autre. | Test : deux piles forcées sur le même port démarrent toutes les deux. | Moyenne, S ; relu |
+| 11, xteink | **Lancer en CI les 8 scénarios encore locaux** | `smoke`, `menus`, `usb-drive`, `highlight-delete`, `plugin-on-card`, `footnotes` et les deux `dictionaries` ne tournent qu'à la main, alors que la règle des essais s'appuie sur les scénarios. | Un groupe de plus dans le job existant ; durée à mesurer. | Remettre l'effacement d'un surlignage à l'appui long rend la PR rouge. | Moyenne, S ; relu |
+| 12, xteink | **Tester ce qui marche déjà : « non lu » et livre terminé** | Aucun test trouvé pour « “non lu” garde les surlignages » ni pour « rouvrir un livre terminé ne change rien ». La Kobo les a. | Étendre `readerhub-mark-new`, ajouter la réouverture. | Casser l'un des deux comportements rend la PR rouge. | Basse, S ; facultative ; lu |
+| 13, hub | **Écrire la règle commune après une restauration du serveur** | La spec ne dit pas comment renvoyer un « lu » ou un « non lu » que le serveur restauré a perdu. Elle se contredit aussi quand il est dans un cycle antérieur mais que sa révision dépasse celle de la liseuse : la Kobo renvoie sa position comme à jour, la X4 Pro adopte celle du serveur. Très rare. Devait suivre l'[issue 145](https://github.com/Crocmagnon/reader-hub/issues/145), fermée depuis. | La règle du statut suivie par les deux clients, et celle de la Kobo pour le cycle antérieur, dans la spec et les cas partagés ; la X4 Pro corrigée pour ce cycle. Après la fusion de reader-kobo PR 326. | Les deux clients passent les nouveaux cas partagés. | Moyenne, S/M ; relu |
 
 > [!TIP]
-> Recommandation : créer les issues 1 à 8, 10 et 11 (la 8 dans la même PR que la 3), et laisser la 9 et la 12 de côté. Commencer par la 10, qui évite des CI rouges pour rien, puis la 1.
+> Recommandation : créer les issues 1 à 8, 10, 11 et 13 (la 8 dans la même PR que la 3), et laisser la 9 et la 12 de côté. Commencer par la 10, qui évite des CI rouges pour rien, puis la 1.
 
 **À décider aussi : publier une version de reader-kobo.** Un tag publie une version immuable ; elle apporterait toutes les corrections aux Kobo et prouverait K15. Recommandation : dès que le statut après restauration (PR 326) est fusionné.
-
-**Sans nouvelle issue, avec la suite de l'[issue 145](https://github.com/Crocmagnon/reader-hub/issues/145)** : la spec dit deux choses quand le serveur restauré est dans un cycle antérieur mais que sa révision dépasse celle de la liseuse. La Kobo renvoie sa position comme à jour ; la X4 Pro adopte celle du serveur. Proposition : la règle de la Kobo, écrite dans la spec, avec un cas partagé. Très rare.
 
 ## Issues de la première comparaison : l'écart est-il comblé ?
 
@@ -51,7 +50,7 @@ X : reader-xteink ; K : reader-kobo ; H : reader-hub.
 
 | Issue | Verdict | Ce qui diffère encore |
 |---|---|---|
-| 123, restauration du serveur | Comblé pour la position | Le statut est en cours (voir « En cours ailleurs ») ; serveur à un cycle antérieur : voir ci-dessus |
+| 123, restauration du serveur | Comblé pour la position | Le statut est corrigé sur la X4 Pro, en cours sur la Kobo (voir « En cours ailleurs ») ; serveur à un cycle antérieur : proposition 13 |
 | X1, vider le cache de lecture | Comblé | |
 | X2, surlignages et nouvelle version | Comblé | |
 | X3 et K4, apostrophes | Comblé | La Kobo montre deux fois la définition de « d'abord », « aujourd'hui » et « c'est » |
@@ -108,8 +107,8 @@ X : reader-xteink ; K : reader-kobo ; H : reader-hub.
 | Marquer « non lu » | Garde les annotations | Idem | Aucun (K1 comblé) |
 | Livre « non lu » entrouvert | Reste « non lu » | « En cours » sur la Kobo seule | **Nouveau**, proposition 5 |
 | Rouvrir un livre terminé | Reste « lu » | Idem | Aucun (K6 comblé) |
-| Restauration du serveur : position | La plus avancée gagne | Idem | Comblé (123) ; cycle antérieur : avec la suite de 145 |
-| Restauration du serveur : statut | En cours | En cours | xteink PR 177 et 179, kobo 307 |
+| Restauration du serveur : position | La plus avancée gagne | Idem | Comblé (123) ; cycle antérieur : proposition 13 |
+| Restauration du serveur : statut | Corrigé après le code comparé (PR 177 et 179) | En cours (PR 326) | Voir « En cours ailleurs » ; spec : proposition 13 |
 | Adoption de la réponse | Avant les téléchargements | Après | Écart gardé, toujours vrai |
 | Fichier reçu | Taille et sha256 | Idem | Aucun (K10 comblé) |
 | Fichier manqué : texte | « Échec de la synchronisation » | « n à télécharger » | Proposition 6 |
@@ -302,7 +301,7 @@ Tous tiennent encore, sauf un : la X4 Pro n'est pas vraiment en français (propo
 
 ## En cours ailleurs
 
-Statut « lu » ou « non lu » après une restauration de reader-hub : reader-xteink PR 177 et 179, reader-kobo issue 307 (PR 326). La spec et les cas partagés suivront (issue 145).
+Statut « lu » ou « non lu » après une restauration de reader-hub : reader-xteink PR 177 et 179, fusionnées le 2027-01-01 après le code comparé, donc absentes de la version 2027.1.1 ; reader-kobo issue 307, PR 326 encore en brouillon. La spec et les cas partagés : proposition 13.
 
 ## Non vérifié
 
