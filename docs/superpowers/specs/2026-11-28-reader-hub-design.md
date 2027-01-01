@@ -310,7 +310,6 @@ services. The design must not block that.
     reached, an update written offline passes for a current one. Writes coming from a source have
     no write ID, so two of them at the same revision look the same. Detecting these would need more
     in the protocol, such as an identifier that changes with each restore.
-  - reader-kobo follows this rule; reader-xteink still resends as a current update.
 - Device updates also carry the device's wall-clock time, stored for information only. Trusting it
   for true conflicts (re-anchored per boot once NTP corrects the clock) is a possible later
   refinement that would not change the stored data.
