@@ -1,6 +1,6 @@
 # Comparaison de reader-xteink et reader-kobo
 
-Date : 2026-12-31. État : décisions prises et issues créées le 2026-12-31 ; à refaire quand elles seront toutes fermées ([issue 146](https://github.com/Crocmagnon/reader-hub/issues/146)). Code lu : reader-xteink `d632b96f`, reader-kobo `216853e8`, reader-hub `e0a835e`.
+Date : 2026-12-31. État : décisions prises et issues créées le 2026-12-31 ; toutes fermées le 2027-01-01. Suite : [seconde comparaison](2027-01-01-seconde-comparaison-liseuses.md). Code lu : reader-xteink `d632b96f`, reader-kobo `216853e8`, reader-hub `e0a835e`.
 
 But : une expérience uniforme sur la X4 Pro et les Kobo, chaque liseuse reprenant ce que l'autre fait mieux.
 
