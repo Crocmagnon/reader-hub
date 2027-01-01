@@ -300,16 +300,49 @@ services. The design must not block that.
   *(Raised in review; it was resent as a current update, which could replace a further position
   written by another device since the restore: reader-kobo issue 255.)*
   - Exception: when the restored server is in an earlier cycle than the device, the device's
-    position is resent as a current update, since positions of two cycles do not compare.
-    Known gap: while the document is open or its file missing, the device still cites its own cycle,
-    which the server refuses; the position goes with the next page read there.
-  - Accepted: a passage re-read further back just before the restore may give way to the further
-    position of the backup.
-  - Not detected: a restored server that has already reached or passed the device's revision when
-    the device sees it again. Passed, its position is adopted like any newer one, even if less far;
-    reached, an update written offline passes for a current one. Writes coming from a source have
-    no write ID, so two of them at the same revision look the same. Detecting these would need more
-    in the protocol, such as an identifier that changes with each restore.
+    position is resent as a current update, since positions of two cycles do not compare. The
+    earlier cycle is enough to show the restore, whether the server's revision is lower than the
+    device's base, equal to it or higher. (A document marked unread on the device and not read since
+    takes the server's position.) Known gap: while the document is open or its file missing, a
+    device may still cite its own cycle, which the server refuses; the position goes with the next
+    page read there.
+  - **Refused changes**: the server refuses an update made in a cycle it has not reached, and
+    ignores that update's ID from then on. So a status change of a later cycle than the reply's is
+    sent again, under a new ID, in the server's cycle, and so is whatever cites the token of a
+    refused "unread", in order. With two "unread" queued, the server takes the second, which cites a
+    token it does not know, as already done and answers its token with the current cycle: when both
+    are sent again, that number is not adopted. After a refusal, a page turned replaces the last
+    unsent position citing the same token.
+  - **A lost "read"**: a restore can lose a "read" without moving any revision. A device that holds
+    a document as read, with no status change of it queued or in flight, and receives it not read,
+    in its own cycle or an earlier one, sends one "read" again, once, in the server's cycle and under
+    a new ID. A later cycle on the server is another reading, and gets nothing. A token the server
+    numbers resets the status the device holds to unread, so that the "read" made before that
+    "unread" is not sent again.
+  - **An "unread" the server never took**: the server answers the token of every "unread" it took,
+    now or before. One it does not answer, although its cycle has caught up with the one the
+    "unread" was made in (a refusal whose reply was lost, then an "unread" made elsewhere), is not
+    sent again: it would open one more cycle and erase what was read elsewhere. The device forgets
+    its token, only once it has adopted the document (before that, a later "unread" would have no
+    cycle to cite), and joins the server's cycle. The reading made elsewhere is kept, the pages
+    turned afterwards reach the server, nothing is sent again and again, and a "read" made after
+    that "unread" is sent again in the server's cycle. A position already queued under the token is
+    not sent again.
+  - Accepted:
+    - a passage re-read further back just before the restore may give way to the further position
+      of the backup;
+    - an "unread" made elsewhere after the restore, which lands on the same cycle number as the
+      device's, is erased by the "read" sent again;
+    - if the other device had moved forward in that cycle before the "unread" the server never
+      took, and has done nothing since, that reset does not happen;
+    - with two "unread" of one book in a sync whose reply is lost, then a cycle opened elsewhere,
+      the page read next on this device is lost.
+  - Not detected: a restored server, in the device's cycle or a later one, that has already reached
+    or passed the device's revision when the device sees it again. Passed, its position is adopted
+    like any newer one, even if less far; reached, an update written offline passes for a current
+    one. Writes coming from a source have no write ID, so two of them at the same revision look the
+    same. Detecting these would need more in the protocol, such as an identifier that changes with
+    each restore.
 - Device updates also carry the device's wall-clock time, stored for information only. Trusting it
   for true conflicts (re-anchored per boot once NTP corrects the clock) is a possible later
   refinement that would not change the stored data.
