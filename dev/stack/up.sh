@@ -70,7 +70,7 @@ stack wait-url "$ARTICLES_URL/"
 readeck=$cache/readeck-$READECK_VERSION
 if [[ ! -x $readeck ]]; then
 	part=$readeck.$$.part # another stack may be downloading it too
-	curl -fsSL --max-time 300 -o "$part" \
+	curl -fsSL --retry 5 --max-time 300 -o "$part" \
 		"https://codeberg.org/readeck/readeck/releases/download/$READECK_VERSION/readeck-$READECK_VERSION-linux-amd64"
 	echo "$READECK_SHA256  $part" | sha256sum -c --quiet
 	chmod +x "$part"
@@ -118,7 +118,7 @@ docker exec "$pg_container" pg_isready -q -h 127.0.0.1
 miniflux=$cache/miniflux-$MINIFLUX_VERSION
 if [[ ! -x $miniflux ]]; then
 	part=$miniflux.$$.part # another stack may be downloading it too
-	curl -fsSL --max-time 300 -o "$part" \
+	curl -fsSL --retry 5 --max-time 300 -o "$part" \
 		"https://github.com/miniflux/v2/releases/download/$MINIFLUX_VERSION/miniflux-linux-amd64"
 	echo "$MINIFLUX_SHA256  $part" | sha256sum -c --quiet
 	chmod +x "$part"
