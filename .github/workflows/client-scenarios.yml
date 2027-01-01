@@ -9,6 +9,7 @@ on:
       - .github/workflows/client-scenarios.yml
       - cmd/**
       - dev/stack/**
+      - dev/sync-cases/**
       - internal/**
       - '!internal/adapters/web/**'
       - '!**_test.go'
