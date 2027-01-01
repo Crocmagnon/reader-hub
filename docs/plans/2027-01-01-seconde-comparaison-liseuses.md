@@ -21,7 +21,7 @@ But : savoir s'il reste du travail pour que la X4 Pro et les Kobo offrent la mê
 
 ## Issues proposées
 
-Aucune n'est créée : Gabriel choisit. Taille : S (petite), M (moyenne), L (grande).
+Celles que Gabriel a retenues sont créées (voir « État »). Taille : S (petite), M (moyenne), L (grande).
 
 | Nº, dépôt | Issue | Ce qui se passe aujourd'hui | Ce qu'on veut | Réussite | Valeur, taille, preuve |
 |---|---|---|---|---|---|

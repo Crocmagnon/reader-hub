@@ -303,7 +303,8 @@ services. The design must not block that.
     position is resent as a current update, since positions of two cycles do not compare. The
     earlier cycle is enough to show the restore, whether the server's revision is lower than the
     device's base, equal to it or higher. (A document marked unread on the device and not read since
-    takes the server's position.) Known gap: while the document is open or its file missing, a
+    takes the server's position, once the server had taken that "unread" before the restore; one
+    still queued or refused follows "Refused changes".) Known gap: while the document is open or its file missing, a
     device may still cite its own cycle, which the server refuses; the position goes with the next
     page read there.
   - **Refused changes**: the server refuses an update made in a cycle it has not reached, and
