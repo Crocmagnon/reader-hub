@@ -58,10 +58,10 @@
   },
   {
     "name": "short-chapter",
-    "why": "Under 500 characters: no dominant paragraph, the spaces stay, even small or undeclared, small text and the indent are still set.",
+    "why": "Under 500 characters: no dominant paragraph, the spaces stay, even small or undeclared, small text and the indent are still set, the margins of body are ignored.",
     "kind": "book",
     "blocks": [
-      {"id": "a", "size": 1, "indent": 1.2},
+      {"id": "a", "size": 1, "indent": 1.2, "left": 0, "right": 0},
       {"id": "b", "size": 1, "indent": 1.2, "gap": 1},
       {"id": "c", "size": 1, "indent": 1.2, "gap": 1},
       {"id": "d", "gap": 0.3},
@@ -107,6 +107,26 @@
       {"id": "b", "gap": 0, "left": 0},
       {"id": "item", "indent": 0, "gap": 1, "left": 2, "right": 0},
       {"id": "after", "gap": 1, "left": 0, "right": 0}
+    ]
+  },
+  {
+    "name": "boxes-and-titles",
+    "why": "Automatic margins count as zero and the width of a text block or of a block around it is ignored; a title made of blocks stays a title, with no indent and only the publisher's space between its lines.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 0, "left": 0, "right": 0},
+      {"id": "b", "gap": 0.6},
+      {"id": "auto", "gap": 2, "left": 0, "right": 0},
+      {"id": "between", "gap": 2, "left": 0, "right": 0},
+      {"id": "column", "gap": 1, "left": 2, "right": 2},
+      {"id": "after", "gap": 1, "left": 0, "right": 0},
+      {"id": "narrow", "gap": 0.6, "left": 0, "right": 0},
+      {"id": "span1", "size": 1.5, "indent": 0, "gap": 1.25, "align": "left", "bold": true},
+      {"id": "span2", "size": 1.5, "indent": 0, "gap": 0, "align": "left", "bold": true},
+      {"id": "middle", "gap": 1.25},
+      {"id": "line1", "size": 1.17, "indent": 0, "gap": 1.17, "align": "left", "bold": true},
+      {"id": "line2", "size": 1.17, "indent": 0, "gap": 0.47, "align": "left", "bold": true},
+      {"id": "end", "gap": 1.17}
     ]
   },
   {
@@ -167,6 +187,7 @@
       {"id": "item1", "size": 1, "gap": 0.6, "left": 1.5},
       {"id": "item2", "gap": 0.3, "left": 1.5},
       {"id": "f", "gap": 0.6, "left": 0},
+      {"id": "attribute", "gap": 0.6, "align": "reader"},
       {"id": "quote", "size": 1, "gap": 0.6, "left": 1, "right": 0},
       {"id": "code", "size": 0.85, "gap": 0.6, "left": 0, "align": "left"},
       {"id": "g", "gap": 0.6, "bold": true},
