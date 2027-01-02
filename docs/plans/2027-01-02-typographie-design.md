@@ -1,0 +1,137 @@
+# Typographie et mise en page communes aux deux liseuses
+
+État : proposé, à approuver par Gabriel. Les valeurs chiffrées se règlent sur les rendus.
+
+## But
+
+Ouvrir un livre et retrouver une page de livre imprimé, pareille sur la Kobo et sur la X4 Pro, sans
+rien régler par livre. Les articles gardent une mise en page d'article.
+
+Aujourd'hui, sur la Kobo, il faut choisir entre deux défauts :
+
+- **avec le style du livre**, les titres et l'alinéa sont ceux d'un livre, mais la taille choisie
+  n'est pas respectée (« La Huitième Couleur » la réduit à environ 0,83) ;
+- **sans**, la taille est respectée, mais les paragraphes sont espacés sans alinéa, les titres sont
+  ternes et les pictogrammes de séparation partent à gauche.
+
+La référence est le livre papier (photos de Gabriel) : alinéa court, aucun blanc entre paragraphes,
+texte justifié avec césures, répliques en alinéa comme le reste, blanc ou pictogramme centré entre
+les scènes.
+
+## Objectifs
+
+- La taille, la police et l'interligne choisis par le lecteur sont toujours ceux du texte courant.
+- Le même fichier donne les mêmes décisions sur les deux liseuses : alinéa ou non, blanc ou non,
+  centré ou non, taille relative. Les coupures de lignes et de pages peuvent différer.
+- Ce que l'éditeur a voulu d'exceptionnel reste visible : titre, séparation, lettre, citation,
+  petites capitales.
+
+## Hors du sujet
+
+- Reproduire la maquette exacte de l'éditeur.
+- Un réglage par livre.
+- Réparer les fichiers mal faits : on corrige le fichier (fait le 2 janvier pour le « È » de La Mort).
+
+## Approches
+
+| Approche | Pour | Contre |
+|---|---|---|
+| A. Style de l'éditeur, sauf taille et police du texte courant | La plus simple | Le rendu change d'un livre à l'autre : les Lupin ont alinéa et blancs |
+| B. Profil « livre » fixe, style ignoré | Uniforme | Il faut deviner titres, séparations, lettres et poèmes |
+| **C. Notre profil pour le texte courant, l'éditeur pour les exceptions** | Uniforme, et garde l'éditeur là où il compte | Il faut reconnaître le texte courant |
+
+**Choisie par Gabriel le 2 janvier 2027 : C.**
+
+## Livre ou article
+
+Un document est un **article** si le manifeste de reader-hub lui donne la source `readeck` ou
+`miniflux`. Tout le reste est un **livre**, y compris un EPUB copié à la main. Le manifeste envoie déjà
+la source ; la X4 Pro doit apprendre à la lire et à la garder.
+
+## Reconnaître le texte courant d'un livre
+
+Par chapitre (fichier de la spine), avant la mise en page, deux mesures pondérées par le nombre de
+caractères, hors titres, listes, tableaux, code et notes :
+
+1. **Taille de référence** : la taille calculée qui porte le plus de caractères.
+2. **Paragraphe dominant** : parmi les paragraphes non centrés et non alignés à droite, hors citation,
+   le couple (retrait de première ligne, marges) qui porte le plus de caractères.
+   Un même paragraphe sans retrait (début de chapitre) ne compte pas comme un autre style.
+
+Un chapitre sans paragraphe dominant (page de titre, dédicace, chapitre tout en images) garde le
+style de l'éditeur, avec la taille de référence et les bornes ci-dessous.
+
+La mesure peut se limiter au début du chapitre si la mémoire ou le temps l'imposent ; la limite est
+alors la même sur les deux liseuses. La X4 Pro parcourt déjà le début d'un chapitre pour trouver sa
+police dominante (`detectBodyFont`), la même technique peut servir.
+
+## Règles pour un livre
+
+| Élément | Règle |
+|---|---|
+| Taille | Celle de l'éditeur divisée par la taille de référence, bornée entre 0,7 et 2. Le texte courant est donc à la taille du lecteur |
+| Police, interligne | Ceux du lecteur. La police à chasse fixe du code reste |
+| Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé |
+| Blanc entre paragraphes | Celui de l'éditeur moins celui du paragraphe dominant. Sous 0,5 em : aucun. Au plus 2 em. Les blancs de scène restent, ceux des Lupin disparaissent |
+| Marges de côté | Celles de l'éditeur moins celles du paragraphe dominant, au plus 2 em par côté |
+| Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
+| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure |
+| Répliques | Des paragraphes comme les autres |
+| Petites capitales, italique, gras, exposants, texte masqué, saut de page | L'éditeur |
+
+**Livre sans alinéa dominant** (technique, pratique) : pas d'alinéa, et 0,6 em de blanc entre
+paragraphes. Une réplique qui en suit une autre reste collée, comme aujourd'hui.
+
+Ces règles l'emportent aussi sur un `!important` de l'éditeur.
+
+## Règles pour un article
+
+Le style contenu dans le fichier est ignoré, sauf ce qui porte du sens (italique, gras, exposants,
+texte masqué), avec la règle déjà commune aux deux liseuses. Les articles déjà stockés sont donc
+traités comme les nouveaux, sans changement dans reader-hub.
+
+| Élément | Règle |
+|---|---|
+| Paragraphe | Pas d'alinéa, 0,6 em de blanc, alignement et césures du lecteur |
+| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em en gras ; plus de blanc avant qu'après ; jamais justifiés |
+| Liste | Retrait de 1,5 em, 0,3 em entre éléments |
+| Citation | Retrait de 1 em à gauche, sans cadre ni fond |
+| Code | Chasse fixe, 0,85 em, aligné à gauche, sans césure |
+| Image | Centrée, largeur bornée à la page, sans cadre ; légende à 0,85 em dessous |
+
+## Réglages
+
+À la fin, les deux liseuses offrent les mêmes : taille, interligne, marges, police, alignement.
+« Style du livre » (Kobo), « Style intégré », retrait et espacement (X4 Pro) disparaissent **une fois
+les rendus validés**, pas avant. Une valeur enregistrée auparavant est alors ignorée sans erreur.
+
+## Déroulement
+
+1. Prototype jetable et rendus dans chaque dépôt, sur les mêmes fichiers et les mêmes passages.
+   La Kobo ouvre la voie ; la X4 Pro mesure en parallèle le coût de la reconnaissance en mémoire et en temps.
+2. Rendus côte à côte, avant et après. **Gabriel valide sur l'ordinateur.** Rien n'est installé avant.
+3. Valeurs figées ici, puis cas partagés dans `dev/typography-cases/` : de petits chapitres, et pour
+   chaque paragraphe le retrait, le blanc, l'alignement et la taille attendus en em. Chaque liseuse a
+   un test qui les joue, comme pour `dev/sync-cases/`.
+4. Code définitif, tests, relecture indépendante et CI dans chaque dépôt.
+5. Avec l'accord de Gabriel, installation et essai court sur chaque liseuse, puis fusion.
+
+Passages à rendre : La Mort, une séparation de scène et un début de chapitre de « La Huitième
+Couleur » ; une page centrée de « Au Guet ! » ; un début de chapitre et un dialogue de « Arsène Lupin
+gentleman-cambrioleur » ; une page de « Alfie » ; une page avec titre et code de « Lean TDD » ; un
+article Readeck et un article Miniflux.
+
+## Risques
+
+- **Mémoire de la X4 Pro.** Repli si la mesure est trop chère : reader-hub calcule la taille de
+  référence et le paragraphe dominant, et les envoie.
+- **Chapitre atypique** (une longue lettre en retrait) : son style devient le dominant de ce chapitre.
+  Accepté, à revoir si un livre réel le montre.
+- **Positions de lecture** : la mise en page change, pas le texte. Les positions, notes et surlignages
+  doivent rester au même endroit ; à vérifier dans les tests des deux dépôts.
+
+## Plus tard
+
+- Séparation de scène sans style de l'éditeur (`***` non centré).
+- Lettrines et polices décoratives de l'éditeur.
+- Poèmes et théâtre, au-delà des marges gardées.
