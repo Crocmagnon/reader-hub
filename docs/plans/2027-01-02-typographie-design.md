@@ -91,6 +91,7 @@ Détails communs :
 - **Marges de côté** : celles du paragraphe et des blocs qui l'entourent, espacement intérieur (`padding`)
   compris, sans `html` ni `body`, dont les marges sont ignorées. Un pourcentage se prend sur la largeur de
   la ligne, entre les marges du lecteur.
+- **Note** : bloc dont `epub:type` ou `role` contient « note ». Un `aside` sans cela n'en est pas une.
 - **Défaut de CSS** pour `blockquote`, `ul` et `ol` : 40 px de côté, soit 2 em une fois bornés.
 
 ## Règles pour un livre
@@ -106,7 +107,7 @@ Détails communs :
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
 | Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS ; ses marges, sans seuil ni borne |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses marges de côté restent, au plus 2 em |
-| Liste | Retrait et blancs de l'éditeur, au plus 2 em par niveau, sans alinéa ajouté |
+| Liste | Retrait de l'éditeur moins la marge de côté dominante, au plus 2 em par niveau ; blancs de l'éditeur, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
 | Tableau, note | Comme aujourd'hui, dans les bornes de taille |
 | Répliques | Des paragraphes comme les autres |
@@ -128,7 +129,7 @@ traités comme les nouveaux, sans changement dans reader-hub.
 |---|---|
 | Paragraphe | Pas d'alinéa, 0,6 em de blanc, alignement et césures du lecteur |
 | Informations en tête (`ul.info`) | Une ligne par élément, 0,85 em, sans puce, retrait, cadre ni blanc entre les lignes |
-| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em de blanc avant, 0,5 em après ; jamais justifiés |
+| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em du lecteur de blanc avant, 0,5 em après ; jamais justifiés |
 | Liste | Retrait de 1,5 em, 0,3 em entre éléments, 0,6 em autour |
 | Citation | Retrait de 1 em à gauche, 0,6 em autour, sans cadre ni fond |
 | Code | Chasse fixe, 0,85 em, aligné à gauche, sans césure ni fond, 0,6 em autour |
