@@ -1,6 +1,7 @@
 # Typographie et mise en page communes aux deux liseuses
 
-État : proposé, à approuver par Gabriel. Les valeurs chiffrées se règlent sur les rendus.
+État : règles approuvées par Gabriel le 2 janvier 2027. Les valeurs chiffrées se règlent sur les rendus,
+qu'il valide avant le code définitif.
 
 ## But
 
@@ -119,9 +120,17 @@ traités comme les nouveaux, sans changement dans reader-hub.
 
 ## Réglages
 
-À la fin, les deux liseuses offrent les mêmes : taille, interligne, marges, police, alignement.
-« Style du livre » (Kobo), « Style intégré », retrait et espacement (X4 Pro) disparaissent **une fois
-les rendus validés**, pas avant. Une valeur enregistrée auparavant est alors ignorée sans erreur.
+Les réglages actuels restent sur les deux liseuses dans un premier temps, comme repli (décision de
+Gabriel, 2 janvier 2027) :
+
+- « Style du livre » (Kobo) et « Style intégré » (X4 Pro) passent de deux à trois valeurs :
+  **Automatique**, les règles de ce document, nouvelle valeur par défaut ; **Oui** et **Non**, les deux
+  comportements d'aujourd'hui, inchangés. Le choix vaut aussi pour les articles.
+- À l'installation, toutes les liseuses passent une fois à Automatique, quel que soit le choix enregistré.
+- Retrait et espacement (X4 Pro) n'agissent que sur Oui et Non.
+
+Leur retrait est une étape à part, que Gabriel décidera après usage. Les deux liseuses n'auraient alors
+plus que taille, interligne, marges, police et alignement.
 
 Les lettrines et le réglage des polices de l'éditeur (X4 Pro) restent comme aujourd'hui dans cette
 version ; ce réglage est coupé pour les rendus, afin de comparer la même chose.
@@ -154,6 +163,7 @@ article Readeck et un article Miniflux.
 
 ## Plus tard
 
+- Retirer « Style du livre », « Style intégré », retrait et espacement, sur décision de Gabriel.
 - Séparation de scène sans style de l'éditeur (`***` non centré).
 - Aligner les deux liseuses sur les lettrines et les polices décoratives de l'éditeur.
 - Poèmes et théâtre, au-delà des marges gardées.
