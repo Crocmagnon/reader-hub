@@ -106,7 +106,7 @@ Détails communs :
 |---|---|
 | Taille | Celle de l'éditeur divisée par la taille de référence, bornée entre 0,7 et 2. Le texte courant est donc à la taille du lecteur |
 | Police, interligne | Ceux du lecteur. La police à chasse fixe du code reste |
-| Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé, et la marge gauche vaut alors au moins ce retrait : la première ligne ne sort pas de la page |
+| Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé, au plus 2 em, et la marge gauche vaut alors au moins ce retrait : la première ligne ne sort pas de la page |
 | Blanc entre paragraphes | Pour chaque paragraphe, marge du haut et marge du bas séparément : celle de l'éditeur moins la dominante ; sous 0,5 em, aucune ; au plus 2 em. Puis fusion CSS habituelle entre voisins. Les blancs de scène restent, ceux des Lupin disparaissent |
 | Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
 | Marges de côté | Celles de l'éditeur, hors citations et listes, moins celles du paragraphe dominant : entre 0 et 2 em par côté. S'y ajoutent celles de chaque citation et de chaque liste qui entourent le paragraphe |
