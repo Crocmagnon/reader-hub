@@ -48,18 +48,31 @@ Un document est un **article** si le manifeste de reader-hub lui donne la source
 `miniflux`. Tout le reste est un **livre**, y compris un EPUB copié à la main. Le manifeste envoie déjà
 la source ; la X4 Pro doit apprendre à la lire et à la garder.
 
+## Unités et valeurs par défaut
+
+- Dans ce document, **1 em est la taille de police choisie par le lecteur**, en pixels : la taille
+  nominale, pas la hauteur des ascendantes ni l'interligne.
+- Une longueur de l'éditeur est calculée selon CSS (en `em`, sur la taille du paragraphe), puis divisée
+  par la taille de référence du chapitre. Une longueur absolue compte 16 px ou 12 pt pour 1 em du
+  lecteur, sans cette division.
+- Une marge que l'éditeur ne déclare pas vaut celle de CSS, la même sur les deux liseuses : 1 em en
+  haut et en bas pour `p`, `blockquote`, `ul`, `ol` et `dl`, 0 pour `div` et `section`. La Kobo met
+  aujourd'hui 1,12 em, la X4 Pro 0.
+
 ## Reconnaître le texte courant d'un livre
 
 Par chapitre (fichier de la spine), avant la mise en page, deux mesures pondérées par le nombre de
 caractères, hors titres, listes, tableaux, code et notes :
 
 1. **Taille de référence** : la taille calculée qui porte le plus de caractères.
-2. **Paragraphe dominant** : parmi les paragraphes non centrés et non alignés à droite, hors citation,
-   le couple (retrait de première ligne, marges) qui porte le plus de caractères.
-   Un même paragraphe sans retrait (début de chapitre) ne compte pas comme un autre style.
+2. **Paragraphe dominant** : parmi les paragraphes non centrés, non alignés à droite et hors citation,
+   on groupe ceux qui ont les mêmes marges (haut, bas, côtés, arrondies à 0,1 em), quel que soit leur
+   retrait. Le groupe qui porte le plus de caractères donne les marges dominantes. Le chapitre est
+   **avec alinéa** si au moins un quart des caractères du groupe ont un retrait positif.
 
-Un chapitre sans paragraphe dominant (page de titre, dédicace, chapitre tout en images) garde le
-style de l'éditeur, avec la taille de référence et les bornes ci-dessous.
+Un groupe de moins de 500 caractères ne compte pas. Un chapitre sans paragraphe dominant (page de
+titre, dédicace, chapitre tout en images) garde le style de l'éditeur, avec la taille de référence et
+les bornes ci-dessous.
 
 La mesure peut se limiter au début du chapitre si la mémoire ou le temps l'imposent ; la limite est
 alors la même sur les deux liseuses. La X4 Pro parcourt déjà le début d'un chapitre pour trouver sa
@@ -72,15 +85,20 @@ police dominante (`detectBodyFont`), la même technique peut servir.
 | Taille | Celle de l'éditeur divisée par la taille de référence, bornée entre 0,7 et 2. Le texte courant est donc à la taille du lecteur |
 | Police, interligne | Ceux du lecteur. La police à chasse fixe du code reste |
 | Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé |
-| Blanc entre paragraphes | Celui de l'éditeur moins celui du paragraphe dominant. Sous 0,5 em : aucun. Au plus 2 em. Les blancs de scène restent, ceux des Lupin disparaissent |
+| Blanc entre paragraphes | Pour chaque paragraphe, marge du haut et marge du bas séparément : celle de l'éditeur moins la dominante ; sous 0,5 em, aucune ; au plus 2 em. Puis fusion CSS habituelle entre voisins. Les blancs de scène restent, ceux des Lupin disparaissent |
+| Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
 | Marges de côté | Celles de l'éditeur moins celles du paragraphe dominant, au plus 2 em par côté |
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
 | Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure |
+| Citation | Ses paragraphes suivent les règles ci-dessus ; ses marges de côté restent, au plus 2 em |
+| Liste | Retrait et blancs de l'éditeur, au plus 2 em par niveau, sans alinéa ajouté |
+| Tableau, code, note | Comme aujourd'hui, dans les bornes de taille |
 | Répliques | Des paragraphes comme les autres |
 | Petites capitales, italique, gras, exposants, texte masqué, saut de page | L'éditeur |
 
-**Livre sans alinéa dominant** (technique, pratique) : pas d'alinéa, et 0,6 em de blanc entre
-paragraphes. Une réplique qui en suit une autre reste collée, comme aujourd'hui.
+**Chapitre sans alinéa** (livre technique ou pratique, parfois une préface) : 0,6 em de blanc entre
+paragraphes, ou plus si la règle du blanc donne plus (séparation de scène). Un paragraphe isolé que
+l'éditeur met en retrait garde son alinéa de 1,2 em. Une réplique qui en suit une autre reste collée, comme aujourd'hui.
 
 Ces règles l'emportent aussi sur un `!important` de l'éditeur.
 
@@ -105,6 +123,9 @@ traités comme les nouveaux, sans changement dans reader-hub.
 « Style du livre » (Kobo), « Style intégré », retrait et espacement (X4 Pro) disparaissent **une fois
 les rendus validés**, pas avant. Une valeur enregistrée auparavant est alors ignorée sans erreur.
 
+Les lettrines et le réglage des polices de l'éditeur (X4 Pro) restent comme aujourd'hui dans cette
+version ; ce réglage est coupé pour les rendus, afin de comparer la même chose.
+
 ## Déroulement
 
 1. Prototype jetable et rendus dans chaque dépôt, sur les mêmes fichiers et les mêmes passages.
@@ -125,13 +146,14 @@ article Readeck et un article Miniflux.
 
 - **Mémoire de la X4 Pro.** Repli si la mesure est trop chère : reader-hub calcule la taille de
   référence et le paragraphe dominant, et les envoie.
-- **Chapitre atypique** (une longue lettre en retrait) : son style devient le dominant de ce chapitre.
-  Accepté, à revoir si un livre réel le montre.
+- **Chapitre atypique** : une longue lettre en retrait devient le style dominant de son chapitre, et une
+  préface sans alinéa a des blancs dans un roman qui n'en a pas. Accepté plutôt que de parcourir tout le
+  livre, à revoir si un livre réel le montre.
 - **Positions de lecture** : la mise en page change, pas le texte. Les positions, notes et surlignages
   doivent rester au même endroit ; à vérifier dans les tests des deux dépôts.
 
 ## Plus tard
 
 - Séparation de scène sans style de l'éditeur (`***` non centré).
-- Lettrines et polices décoratives de l'éditeur.
+- Aligner les deux liseuses sur les lettrines et les polices décoratives de l'éditeur.
 - Poèmes et théâtre, au-delà des marges gardées.
