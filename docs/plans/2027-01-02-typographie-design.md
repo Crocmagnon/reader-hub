@@ -94,7 +94,7 @@ Détails communs :
   compris, sans `html` ni `body`, dont les marges sont ignorées, en haut et en bas aussi. Une marge `auto` vaut 0, et la
   largeur (`width`, `max-width`) d'un paragraphe, d'un titre ou d'un bloc qui les entoure est ignorée. Un pourcentage se prend sur la largeur de
   la ligne, entre les marges du lecteur.
-- **Image seule dans un bloc** : centrée, même si le bloc l'est par des marges `auto`.
+- **Image seule dans un bloc d'un livre** : centrée si le bloc l'est, par des marges `auto` ou en pourcentage.
 - **Note** : bloc dont `epub:type` ou `role` contient « note ». Un `aside` sans cela n'en est pas une.
 - **Tailles nommées**, table de CSS : `xx-small` 0,6, `x-small` 0,75, `small` 0,89, `medium` 1, `large` 1,2,
   `x-large` 1,5, `xx-large` 2 ; `smaller` 0,83 et `larger` 1,2 fois la taille du parent.
@@ -217,12 +217,15 @@ article Readeck et un article Miniflux.
 
 Cas rares, sans cas partagé :
 
-- **Bloc de texte flottant** (encart, `float: right; width: 40%`) : la Kobo garde sa largeur et le texte coule à
-  côté. La X4 Pro ne gère `float` que pour les lettrines : l'encart y prend toute la ligne.
+- **Bloc de texte flottant** (encart, `float: right; width: 40%`) : la Kobo garde sa largeur et ses
+  marges de côté (au plus 2 em), et le texte coule à côté. La X4 Pro ne gère `float` que pour les lettrines : l'encart y prend toute la ligne.
 - **Image seule dans un bloc à largeur réduite** (`width: 60%`) : la Kobo suit cette largeur, la X4 Pro ne la lit pas.
+- **Image seule dans un bloc non centré** : la Kobo la laisse où l'éditeur la met, la X4 Pro la centre toujours,
+  hors tableau.
 - **Marges du haut et du bas du code d'un livre** : au plus 2 em sur la Kobo, celles de l'éditeur sur la X4 Pro.
 - **Marges de côté d'un tableau ou d'une note** : la Kobo borne ensemble les siennes et celles des blocs autour ; la
-  X4 Pro garde les siennes telles quelles.
+  X4 Pro garde les siennes telles quelles. Sur la Kobo, les marges `auto` et la largeur d'un tableau restent celles de
+  l'éditeur.
 
 ## Plus tard
 
