@@ -92,7 +92,7 @@ Détails communs :
 - **Paragraphe** : bloc qui porte du texte et ne contient pas d'autre bloc (`p`, `div`).
 - **Marges de côté** : celles du paragraphe et des blocs qui l'entourent, espacement intérieur (`padding`)
   compris, sans `html` ni `body`, dont les marges sont ignorées, en haut et en bas aussi. Une marge `auto` vaut 0, et la
-  largeur (`width`) d'un bloc de texte est ignorée. Un pourcentage se prend sur la largeur de
+  largeur (`width`, `max-width`) d'un paragraphe, d'un titre ou d'un bloc qui les entoure est ignorée. Un pourcentage se prend sur la largeur de
   la ligne, entre les marges du lecteur.
 - **Note** : bloc dont `epub:type` ou `role` contient « note ». Un `aside` sans cela n'en est pas une.
 - **Tailles nommées**, table de CSS : `xx-small` 0,6, `x-small` 0,75, `small` 0,89, `medium` 1, `large` 1,2,
@@ -110,7 +110,7 @@ Détails communs :
 | Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
 | Marges de côté | Celles de l'éditeur, hors citations et listes, moins celles du paragraphe dominant : entre 0 et 2 em par côté. S'y ajoutent celles de chaque citation et de chaque liste qui entourent le paragraphe |
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
-| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure, sans alinéa. Un titre fait de plusieurs blocs (`<h2><p>…`) reste un titre, sans blanc ajouté entre ses lignes. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS. Marges du haut et du bas de l'éditeur, sans seuil ni borne ; celles de côté suivent la règle ci-dessus |
+| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure, sans alinéa. Un titre fait de plusieurs blocs (`<h2><p>…`) reste un titre : entre ses lignes, les marges de l'éditeur, sans rien en retirer ni y ajouter. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS. Marges du haut et du bas de l'éditeur, sans seuil ni borne ; celles de côté suivent la règle ci-dessus |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses propres marges de côté restent, sans rien en retirer, au plus 2 em par citation |
 | Liste | De chaque côté, retrait de l'éditeur, entre 0 et 2 em par niveau. Au premier niveau, on en retire d'abord ce qui reste de la marge dominante après la règle des marges de côté : rien si le paragraphe ou un bloc (hors citation) qui entoure la liste la porte déjà, toute la marge si aucun ne la porte ; blancs de l'éditeur, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
@@ -197,3 +197,5 @@ article Readeck et un article Miniflux.
   police du lecteur. En ajouter une prend de la mémoire flash. Remis à plus tard par Gabriel le 2 janvier 2027 :
   [reader-xteink#197](https://github.com/Crocmagnon/reader-xteink/issues/197).
 - Poèmes et théâtre, au-delà des marges gardées.
+- Attribut `align` dans un livre : comme aujourd'hui sur chaque liseuse. Aucun des livres de référence n'en a.
+- Citation mise en retrait par sa seule largeur (`width: 80%; margin: 1em auto`) : elle perd ce retrait.
