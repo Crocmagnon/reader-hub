@@ -51,8 +51,8 @@ la source ; la X4 Pro doit apprendre à la lire et à la garder.
 
 ## Unités et valeurs par défaut
 
-- Dans ce document, **1 em est la taille de police choisie par le lecteur**, en pixels : la taille
-  nominale, pas la hauteur des ascendantes ni l'interligne.
+- Dans ce document, **1 em est la taille de police choisie par le lecteur** (la taille affichée, si la
+  police n'existe pas dans la taille choisie), en pixels : la taille nominale, pas la hauteur des ascendantes ni l'interligne.
 - Une longueur de l'éditeur est calculée selon CSS (en `em`, sur la taille du paragraphe), puis divisée
   par la taille de référence du chapitre. Une longueur absolue compte 16 px ou 12 pt pour 1 em du
   lecteur, sans cette division.
@@ -152,19 +152,29 @@ Gabriel, 2 janvier 2027) :
 
 - « Style du livre » (Kobo) et « Style intégré » (X4 Pro) passent de deux à trois valeurs :
   **Automatique**, les règles de ce document, nouvelle valeur par défaut ; **Oui** et **Non**, les deux
-  comportements d'aujourd'hui, inchangés. Le choix vaut aussi pour les articles.
+  comportements d'aujourd'hui, inchangés sauf la police des articles ci-dessous. Le choix vaut aussi pour les articles.
 - À l'installation, toutes les liseuses passent une fois à Automatique, quel que soit le choix enregistré.
 - Retrait et espacement (X4 Pro) n'agissent que sur Oui et Non.
+
+Leur retrait est une étape à part, que Gabriel décidera après usage. Les deux liseuses n'auraient alors
+plus que taille, interligne, marges, police des livres, police des articles et alignement.
+
+Les lettrines et le réglage des polices de l'éditeur (X4 Pro) restent comme aujourd'hui dans cette
+version ; ce réglage est coupé pour les rendus, afin de comparer la même chose.
 
 Un réglage s'ajoute sur les deux liseuses, **« Police des articles »** (décision de Gabriel, 2 janvier 2027 :
 une police à empattement pour les livres, une plus discrète pour les articles) :
 
-- **Noto Sans** par défaut, avec le même choix de polices que le réglage actuel. Celui-ci ne sert plus
-  qu'aux livres ; sa valeur ne change pas à l'installation.
-- Il vaut pour tout article (source `readeck` ou `miniflux`), quel que soit le réglage de style ci-dessus.
+- **Noto Sans** par défaut. Le réglage actuel ne sert plus qu'aux livres ; sa valeur ne change pas à l'installation.
+- La liste des polices est la même pour les deux réglages, et Noto Sans y est toujours. Sur la Kobo, elle est livrée
+  avec l'application mais absente du menu d'aujourd'hui : elle s'y ajoute.
+- Partout où le réglage actuel se change (page web de la X4 Pro comprise), les deux figurent, chacun sous son nom.
+- Il vaut pour tout article (source `readeck` ou `miniflux`), quel que soit le réglage de style ci-dessus. Avec Oui, une
+  police déclarée par le fichier garde la priorité qu'elle a aujourd'hui.
 - Changer la police pendant la lecture d'un article modifie ce réglage ; pendant la lecture d'un livre,
   celui des livres.
-- Si la police choisie n'est plus sur la liseuse, l'article s'affiche en Noto Sans.
+- Si la police choisie n'est plus sur la liseuse, l'article s'affiche en Noto Sans. Le choix enregistré est
+  gardé ou effacé comme aujourd'hui sur chaque liseuse.
 - La taille, l'interligne et les marges restent communs aux livres et aux articles.
 - Si la police n'existe pas dans la taille choisie (X4 Pro : Noto Sans en 12, 14, 16 et 18 pt seulement), le
   document s'affiche dans la taille disponible la plus proche, la plus petite à égalité. Le réglage ne
@@ -173,12 +183,6 @@ une police à empattement pour les livres, une plus discrète pour les articles)
   Serif, est un fichier sur la carte SD. Le temps de rechargement entre un livre et un article est à
   mesurer sur la liseuse.
 - Aucun cas partagé ne le couvre, car la police n'y est pas mesurée : chaque liseuse a son propre test.
-
-Leur retrait est une étape à part, que Gabriel décidera après usage. Les deux liseuses n'auraient alors
-plus que taille, interligne, marges, police des livres, police des articles et alignement.
-
-Les lettrines et le réglage des polices de l'éditeur (X4 Pro) restent comme aujourd'hui dans cette
-version ; ce réglage est coupé pour les rendus, afin de comparer la même chose.
 
 ## Déroulement
 
