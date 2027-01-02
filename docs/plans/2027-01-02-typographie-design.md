@@ -58,7 +58,8 @@ la source ; la X4 Pro doit apprendre à la lire et à la garder.
   lecteur, sans cette division.
 - Une marge que l'éditeur ne déclare pas vaut celle de CSS, la même sur les deux liseuses : 1 em en
   haut et en bas pour `p`, `blockquote`, `ul`, `ol` et `dl` (0 pour une liste dans une liste), 0 pour `div`
-  et `section`. Exception à CSS : 0 aussi pour `pre`, comme aujourd'hui. La Kobo met aujourd'hui 1,12 em, la X4 Pro 0.
+  et `section`. La Kobo met aujourd'hui 1,12 em entre les paragraphes, la X4 Pro 0. Exception à CSS : 0 aussi pour
+  `pre`, comme aujourd'hui sur les deux.
 - De même pour les titres, de `h1` à `h6` : taille 2, 1,5, 1,17, 1, 0,83 et 0,67 em ; marges du haut et du
   bas 0,67, 0,83, 1, 1,33, 1,67 et 2,33 em, sur la taille du titre.
 
