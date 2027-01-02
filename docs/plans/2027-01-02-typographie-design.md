@@ -137,8 +137,9 @@ traités comme les nouveaux, sans changement dans reader-hub.
 | Élément | Règle |
 |---|---|
 | Paragraphe | Pas d'alinéa, 0,6 em de blanc sauf devant une réplique, alignement et césures du lecteur |
+| Police | Celle du réglage « Police des articles » (voir « Réglages ») |
 | Informations en tête (`ul.info`) | Une ligne par élément, 0,85 em, sans puce, retrait, cadre ni blanc entre les lignes ; 0,6 em du lecteur autour |
-| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em du lecteur de blanc avant, 0,5 em après (0,6 devant un paragraphe, par fusion des marges) ; à gauche |
+| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em du lecteur de blanc avant, 0,5 em après (0,6 devant un paragraphe, par fusion des marges) ; à gauche ; aucun blanc entre les lignes d'un titre fait de plusieurs blocs |
 | Liste | Retrait de 1,5 em, 0,3 em entre éléments, 0,6 em autour |
 | Citation | Retrait de 1 em à gauche, 0,6 em autour, sans cadre ni fond |
 | Code | Chasse fixe, 0,85 em, aligné à gauche, sans césure ni fond, 0,6 em autour |
@@ -155,8 +156,23 @@ Gabriel, 2 janvier 2027) :
 - À l'installation, toutes les liseuses passent une fois à Automatique, quel que soit le choix enregistré.
 - Retrait et espacement (X4 Pro) n'agissent que sur Oui et Non.
 
+Un réglage s'ajoute sur les deux liseuses, **« Police des articles »** (décision de Gabriel, 2 janvier 2027 :
+une police à empattement pour les livres, une plus discrète pour les articles) :
+
+- **Noto Sans** par défaut, avec le même choix de polices que le réglage actuel. Celui-ci ne sert plus
+  qu'aux livres ; sa valeur ne change pas à l'installation.
+- Il vaut pour tout article (source `readeck` ou `miniflux`), quel que soit le réglage de style ci-dessus.
+- Changer la police pendant la lecture d'un article modifie ce réglage ; pendant la lecture d'un livre,
+  celui des livres.
+- Si la police choisie n'est plus sur la liseuse, l'article s'affiche en Noto Sans.
+- La taille, l'interligne et les marges restent communs aux livres et aux articles.
+- Sur la X4 Pro, seule Noto Sans est dans le firmware : une police à empattement pour les livres, comme Noto
+  Serif, est un fichier sur la carte SD. Le temps de rechargement entre un livre et un article est à
+  mesurer sur la liseuse.
+- Aucun cas partagé ne le couvre, car la police n'y est pas mesurée : chaque liseuse a son propre test.
+
 Leur retrait est une étape à part, que Gabriel décidera après usage. Les deux liseuses n'auraient alors
-plus que taille, interligne, marges, police et alignement.
+plus que taille, interligne, marges, police des livres, police des articles et alignement.
 
 Les lettrines et le réglage des polices de l'éditeur (X4 Pro) restent comme aujourd'hui dans cette
 version ; ce réglage est coupé pour les rendus, afin de comparer la même chose.
