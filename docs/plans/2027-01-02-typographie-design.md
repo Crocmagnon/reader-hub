@@ -78,9 +78,11 @@ titre, dédicace, chapitre tout en images) garde le style de l'éditeur, avec la
 les bornes ci-dessous. Un retrait positif y vaut quand même 1,2 em, pour que l'alinéa ne change pas d'un
 chapitre court à l'autre.
 
-La mesure peut se limiter au début du chapitre si la mémoire ou le temps l'imposent ; la limite est
-alors la même sur les deux liseuses. La X4 Pro parcourt déjà le début d'un chapitre pour trouver sa
-police dominante (`detectBodyFont`), la même technique peut servir.
+La mesure porte sur les 65 536 premiers octets du fichier XHTML décompressé, sur les deux liseuses. Un
+bloc compte s'il se ferme avant cette limite, sinon il est ignoré en entier. Mesuré le 2 janvier 2027
+sur la X4 Pro émulée : environ 2 ms par Ko, soit 130 ms au plus par chapitre, et 4 Ko de mémoire, rendus
+avant la mise en page. Sur les quatre chapitres essayés, les 8 premiers Ko donnaient déjà le résultat du
+chapitre entier. Le temps reste à confirmer sur une vraie liseuse.
 
 ## Règles pour un livre
 
@@ -157,7 +159,7 @@ article Readeck et un article Miniflux.
 
 ## Risques
 
-- **Mémoire de la X4 Pro.** Repli si la mesure est trop chère : reader-hub calcule la taille de
+- **Coût sur la X4 Pro.** Faible dans l'émulateur. Repli s'il est trop élevé sur la liseuse : reader-hub calcule la taille de
   référence et le paragraphe dominant, et les envoie.
 - **Chapitre atypique** : une longue lettre en retrait devient le style dominant de son chapitre, et une
   préface sans alinéa a des blancs dans un roman qui n'en a pas. Accepté plutôt que de parcourir tout le
