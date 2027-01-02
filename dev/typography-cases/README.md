@@ -4,6 +4,10 @@ Small chapters, and how their paragraphs must be laid out. The tests of reader-k
 reader-xteink both play them. The rules are in the
 [spec](../../docs/plans/2027-01-02-typographie-design.md) (in French).
 
+Each client plays the files of this repository's `main` in its workflow. Try a new case on a branch
+here with both clients before merging it. Lay out the chapter files as they are, byte for byte:
+`measured-part` depends on the position of its paragraphs in the file.
+
 `cases.json` is a list of cases. Each one is laid out alone, with the e-reader's setting on
 "Automatic" and the reader's text justified:
 

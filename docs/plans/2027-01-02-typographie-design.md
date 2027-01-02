@@ -72,7 +72,7 @@ caractères, hors titres, listes, tableaux, code et notes :
    partie ») garde ainsi son grand titre, et un texte court mais petit revient à la taille du lecteur.
 2. **Paragraphe dominant** : parmi les paragraphes non centrés, non alignés à droite et hors citation,
    on groupe ceux qui ont les mêmes marges (haut, bas, côtés, arrondies à 0,1 em), quel que soit leur
-   retrait. Le groupe qui porte le plus de caractères donne les marges dominantes. Le chapitre est
+   retrait. Le groupe qui porte le plus de caractères donne les marges dominantes, à 0,1 em près. Le chapitre est
    **avec alinéa** si au moins un quart des caractères du groupe ont un retrait positif.
 
 Un groupe de moins de 500 caractères ne compte pas. Un chapitre sans paragraphe dominant (page de
@@ -107,11 +107,11 @@ Détails communs :
 | Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé |
 | Blanc entre paragraphes | Pour chaque paragraphe, marge du haut et marge du bas séparément : celle de l'éditeur moins la dominante ; sous 0,5 em, aucune ; au plus 2 em. Puis fusion CSS habituelle entre voisins. Les blancs de scène restent, ceux des Lupin disparaissent |
 | Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
-| Marges de côté | Celles de l'éditeur moins celles du paragraphe dominant, au plus 2 em par côté |
+| Marges de côté | Celles de l'éditeur, hors citations et listes, moins celles du paragraphe dominant : entre 0 et 2 em par côté. S'y ajoutent celles de chaque citation et de chaque liste qui entourent le paragraphe |
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
-| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS ; ses marges, sans seuil ni borne |
-| Citation | Ses paragraphes suivent les règles ci-dessus ; ses marges de côté restent, au plus 2 em |
-| Liste | Retrait de l'éditeur moins la marge de côté dominante, au plus 2 em par niveau ; blancs de l'éditeur, sans alinéa ajouté |
+| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure, sans alinéa. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS. Marges du haut et du bas de l'éditeur, sans seuil ni borne ; celles de côté suivent la règle ci-dessus |
+| Citation | Ses paragraphes suivent les règles ci-dessus ; ses propres marges de côté restent, sans rien en retirer, au plus 2 em par citation |
+| Liste | Retrait de l'éditeur, sans rien en retirer, au plus 2 em par niveau ; blancs de l'éditeur, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
 | Tableau, note | Comme aujourd'hui, dans les bornes de taille |
 | Répliques | Des paragraphes comme les autres |
@@ -119,7 +119,11 @@ Détails communs :
 
 **Chapitre sans alinéa** (livre technique ou pratique, parfois une préface) : 0,6 em de blanc entre
 paragraphes, ou plus si la règle du blanc donne plus (séparation de scène). Un paragraphe isolé que
-l'éditeur met en retrait garde son alinéa de 1,2 em. Une réplique qui en suit une autre reste collée, comme aujourd'hui.
+l'éditeur met en retrait garde son alinéa de 1,2 em.
+
+**Réplique** : paragraphe qui commence par un tiret (`—`, `–`, `―`, ou `-` suivi d'une espace), juste après un
+paragraphe qui commence par un tiret ou un guillemet (`«`, `“`, `„`, `"`). Les 0,6 em ne s'appliquent pas entre
+les deux, dans un livre comme dans un article ; un blanc de scène de l'éditeur reste, dans un livre.
 
 Ces règles l'emportent aussi sur un `!important` de l'éditeur.
 
@@ -131,8 +135,8 @@ traités comme les nouveaux, sans changement dans reader-hub.
 
 | Élément | Règle |
 |---|---|
-| Paragraphe | Pas d'alinéa, 0,6 em de blanc, alignement et césures du lecteur |
-| Informations en tête (`ul.info`) | Une ligne par élément, 0,85 em, sans puce, retrait, cadre ni blanc entre les lignes |
+| Paragraphe | Pas d'alinéa, 0,6 em de blanc sauf devant une réplique, alignement et césures du lecteur |
+| Informations en tête (`ul.info`) | Une ligne par élément, 0,85 em, sans puce, retrait, cadre ni blanc entre les lignes ; 0,6 em du lecteur autour |
 | Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em du lecteur de blanc avant, 0,5 em après (0,6 devant un paragraphe, par fusion des marges) ; à gauche |
 | Liste | Retrait de 1,5 em, 0,3 em entre éléments, 0,6 em autour |
 | Citation | Retrait de 1 em à gauche, 0,6 em autour, sans cadre ni fond |

@@ -30,7 +30,7 @@
   },
   {
     "name": "technical-book",
-    "why": "No indent: a space between paragraphs, code to the left, and a lone indented paragraph keeps its indent.",
+    "why": "No indent: a space between paragraphs but not between replies, a scene break of 2 em at most, code to the left, and a lone indented paragraph keeps its indent.",
     "kind": "book",
     "blocks": [
       {"id": "a", "size": 1, "indent": 0},
@@ -40,6 +40,9 @@
       {"id": "d", "gap": 0.6},
       {"id": "indented", "indent": 1.2, "gap": 0.6},
       {"id": "scene", "gap": 2},
+      {"id": "speech", "gap": 0.6},
+      {"id": "reply", "gap": 0},
+      {"id": "late-reply", "gap": 2},
       {"id": "code", "size": 0.9, "align": "left"}
     ]
   },
@@ -55,12 +58,13 @@
   },
   {
     "name": "short-chapter",
-    "why": "Under 500 characters: no dominant paragraph, the publisher's spaces stay, small text and the indent are still set.",
+    "why": "Under 500 characters: no dominant paragraph, the spaces stay, even small or undeclared, small text and the indent are still set.",
     "kind": "book",
     "blocks": [
       {"id": "a", "size": 1, "indent": 1.2},
       {"id": "b", "size": 1, "indent": 1.2, "gap": 1},
-      {"id": "c", "size": 1, "indent": 1.2, "gap": 1}
+      {"id": "c", "size": 1, "indent": 1.2, "gap": 1},
+      {"id": "d", "gap": 0.3}
     ]
   },
   {
@@ -74,7 +78,7 @@
   },
   {
     "name": "side-margins",
-    "why": "The margins of most paragraphs are dropped; a letter and a quote keep what they add, 2 em at most.",
+    "why": "The margins of most paragraphs are dropped; a letter keeps what it adds and a quote its own margins, 2 em at most.",
     "kind": "book",
     "blocks": [
       {"id": "a", "indent": 1.2, "left": 0, "right": 0},
@@ -83,15 +87,18 @@
       {"id": "letter2", "gap": 0, "left": 1, "right": 0},
       {"id": "between", "gap": 1, "left": 0},
       {"id": "quote", "size": 1, "indent": 1.2, "gap": 1, "left": 2, "right": 2},
-      {"id": "after", "gap": 1, "left": 0, "right": 0}
+      {"id": "after", "gap": 1, "left": 0, "right": 0},
+      {"id": "flush", "gap": 1, "left": 2, "right": 2},
+      {"id": "heading", "size": 1, "gap": 1, "left": 0, "align": "left"},
+      {"id": "end", "gap": 1, "left": 0}
     ]
   },
   {
     "name": "css-defaults",
-    "why": "What the publisher does not declare has the CSS value: quote, lists, title; a hanging indent stays.",
+    "why": "What the publisher does not declare has the CSS value: quote, lists, title; titles and lists have no indent, a hanging one stays.",
     "kind": "book",
     "blocks": [
-      {"id": "heading", "size": 1.5, "align": "left", "bold": true},
+      {"id": "heading", "size": 1.5, "indent": 0, "align": "left", "bold": true},
       {"id": "a", "gap": 1.25, "indent": 1.2},
       {"id": "b", "gap": 0},
       {"id": "quote", "indent": 1.2, "gap": 1, "left": 2, "right": 2},
@@ -133,7 +140,9 @@
       {"id": "f", "gap": 0.6, "left": 0},
       {"id": "quote", "size": 1, "gap": 0.6, "left": 1, "right": 0},
       {"id": "code", "size": 0.85, "gap": 0.6, "left": 0, "align": "left"},
-      {"id": "g", "gap": 0.6}
+      {"id": "g", "gap": 0.6, "bold": true},
+      {"id": "speech", "gap": 0.6, "bold": false},
+      {"id": "reply", "gap": 0}
     ]
   }
 ]
