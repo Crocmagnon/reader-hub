@@ -75,7 +75,8 @@ caractères, hors titres, listes, tableaux, code et notes :
 
 Un groupe de moins de 500 caractères ne compte pas. Un chapitre sans paragraphe dominant (page de
 titre, dédicace, chapitre tout en images) garde le style de l'éditeur, avec la taille de référence et
-les bornes ci-dessous.
+les bornes ci-dessous. Un retrait positif y vaut quand même 1,2 em, pour que l'alinéa ne change pas d'un
+chapitre court à l'autre.
 
 La mesure peut se limiter au début du chapitre si la mémoire ou le temps l'imposent ; la limite est
 alors la même sur les deux liseuses. La X4 Pro parcourt déjà le début d'un chapitre pour trouver sa
@@ -95,7 +96,8 @@ police dominante (`detectBodyFont`), la même technique peut servir.
 | Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure. Gras si l'éditeur ne déclare pas de graisse, comme en CSS |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses marges de côté restent, au plus 2 em |
 | Liste | Retrait et blancs de l'éditeur, au plus 2 em par niveau, sans alinéa ajouté |
-| Tableau, code, note | Comme aujourd'hui, dans les bornes de taille |
+| Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
+| Tableau, note | Comme aujourd'hui, dans les bornes de taille |
 | Répliques | Des paragraphes comme les autres |
 | Petites capitales, italique, gras, exposants, texte masqué, saut de page | L'éditeur |
 
