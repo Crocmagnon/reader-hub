@@ -58,7 +58,7 @@ la source ; la X4 Pro doit apprendre à la lire et à la garder.
   lecteur, sans cette division.
 - Une marge que l'éditeur ne déclare pas vaut celle de CSS, la même sur les deux liseuses : 1 em en
   haut et en bas pour `p`, `blockquote`, `ul`, `ol` et `dl` (0 pour une liste dans une liste), 0 pour `div`
-  et `section`. La Kobo met aujourd'hui 1,12 em, la X4 Pro 0.
+  et `section`. Exception à CSS : 0 aussi pour `pre`, comme aujourd'hui. La Kobo met aujourd'hui 1,12 em, la X4 Pro 0.
 - De même pour les titres, de `h1` à `h6` : taille 2, 1,5, 1,17, 1, 0,83 et 0,67 em ; marges du haut et du
   bas 0,67, 0,83, 1, 1,33, 1,67 et 2,33 em, sur la taille du titre.
 
@@ -220,8 +220,8 @@ Cas rares, sans cas partagé :
 - **Bloc de texte flottant** (encart, `float: right; width: 40%`) : la Kobo garde sa largeur et ses
   marges de côté (au plus 2 em), et le texte coule à côté. La X4 Pro ne gère `float` que pour les lettrines : l'encart y prend toute la ligne.
 - **Image seule dans un bloc à largeur réduite** (`width: 60%`) : la Kobo suit cette largeur, la X4 Pro ne la lit pas.
-- **Image seule dans un bloc non centré** : la Kobo la laisse où l'éditeur la met, la X4 Pro la centre toujours,
-  hors tableau.
+- **Image seule dans un bloc non centré** : la Kobo la laisse où l'éditeur la met (marges de côté d'au plus 2 em si le
+  bloc n'a pas de largeur), la X4 Pro la centre toujours.
 - **Marges du haut et du bas du code d'un livre** : au plus 2 em sur la Kobo, celles de l'éditeur sur la X4 Pro.
 - **Marges de côté d'un tableau ou d'une note** : la Kobo borne ensemble les siennes et celles des blocs autour ; la
   X4 Pro garde les siennes telles quelles. Sur la Kobo, les marges `auto` et la largeur d'un tableau restent celles de
@@ -238,5 +238,5 @@ Cas rares, sans cas partagé :
 - Poèmes et théâtre, au-delà des marges gardées.
 - Attribut `align` dans un livre : comme aujourd'hui sur chaque liseuse. Aucun des livres de référence n'en a.
 - Citation mise en retrait par sa seule largeur (`width: 80%; margin: 1em auto`) : elle perd ce retrait.
-- `rem` sur la X4 Pro quand `html` a sa propre taille (`font-size: 62.5%`) : la taille de référence le compense,
-  sauf dans un chapitre de moins de 500 caractères.
+- `rem` sur la X4 Pro quand `html` a sa propre taille (`font-size: 62.5%`) : la taille de référence ne le compense
+  que si le texte courant est lui aussi en `rem` et porte au moins 500 caractères. Sinon, ce qui est en `rem` sort trop grand.
