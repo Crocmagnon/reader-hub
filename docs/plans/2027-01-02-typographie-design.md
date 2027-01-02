@@ -92,6 +92,8 @@ Détails communs :
   compris, sans `html` ni `body`, dont les marges sont ignorées. Un pourcentage se prend sur la largeur de
   la ligne, entre les marges du lecteur.
 - **Note** : bloc dont `epub:type` ou `role` contient « note ». Un `aside` sans cela n'en est pas une.
+- **Tailles nommées**, table de CSS : `xx-small` 0,6, `x-small` 0,75, `small` 0,89, `medium` 1, `large` 1,2,
+  `x-large` 1,5, `xx-large` 2 ; `smaller` 0,83 et `larger` 1,2 fois la taille du parent.
 - **Défaut de CSS** pour `blockquote`, `ul` et `ol` : 40 px de côté, soit 2 em une fois bornés.
 
 ## Règles pour un livre
