@@ -43,7 +43,7 @@
       {"id": "speech", "gap": 0.6},
       {"id": "reply", "gap": 0},
       {"id": "late-reply", "gap": 2},
-      {"id": "code", "size": 0.9, "align": "left"}
+      {"id": "code", "size": 0.9, "gap": 0.6, "align": "left"}
     ]
   },
   {
