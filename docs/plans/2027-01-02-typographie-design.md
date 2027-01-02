@@ -72,7 +72,7 @@ caractères, hors titres, listes, tableaux, code et notes :
    partie ») garde ainsi son grand titre, et un texte court mais petit revient à la taille du lecteur.
 2. **Paragraphe dominant** : parmi les paragraphes non centrés, non alignés à droite et hors citation,
    on groupe ceux qui ont les mêmes marges (haut, bas, côtés, arrondies à 0,1 em), quel que soit leur
-   retrait. Le groupe qui porte le plus de caractères donne les marges dominantes, à 0,1 em près. Le chapitre est
+   retrait. Le groupe qui porte le plus de caractères donne les marges dominantes, arrondies à 0,1 em. Le chapitre est
    **avec alinéa** si au moins un quart des caractères du groupe ont un retrait positif.
 
 Un groupe de moins de 500 caractères ne compte pas. Un chapitre sans paragraphe dominant (page de
@@ -111,7 +111,7 @@ Détails communs :
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
 | Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure, sans alinéa. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS. Marges du haut et du bas de l'éditeur, sans seuil ni borne ; celles de côté suivent la règle ci-dessus |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses propres marges de côté restent, sans rien en retirer, au plus 2 em par citation |
-| Liste | Retrait de l'éditeur moins la marge de côté dominante (retirée une fois, au premier niveau), entre 0 et 2 em par niveau ; blancs de l'éditeur, sans alinéa ajouté |
+| Liste | De chaque côté, retrait de l'éditeur, entre 0 et 2 em par niveau. Au premier niveau, on en retire d'abord ce qui reste de la marge dominante après la règle des marges de côté : rien si le paragraphe ou un bloc qui entoure la liste la porte déjà, toute la marge si aucun ne la porte ; blancs de l'éditeur, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
 | Tableau, note | Comme aujourd'hui, dans les bornes de taille |
 | Répliques | Des paragraphes comme les autres |

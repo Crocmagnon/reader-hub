@@ -79,7 +79,7 @@
   },
   {
     "name": "side-margins",
-    "why": "The margins of most paragraphs are dropped; a letter and a list keep what they add, a quote its own margins, 2 em at most.",
+    "why": "The margins of most paragraphs are dropped; a letter and a list keep what they add, a quote its own margins, 2 em at most. They are dropped once: a list keeps its own when its paragraph has them.",
     "kind": "book",
     "blocks": [
       {"id": "a", "indent": 1.2, "left": 0, "right": 0},
@@ -93,7 +93,20 @@
       {"id": "heading", "size": 1, "gap": 1, "left": 0, "align": "left"},
       {"id": "end", "gap": 1, "left": 0},
       {"id": "slight", "gap": 0, "left": 0},
-      {"id": "item", "gap": 1, "left": 0.5}
+      {"id": "item", "gap": 1, "left": 0.5, "right": 0},
+      {"id": "item-text", "gap": 1, "left": 2, "right": 0},
+      {"id": "narrow", "gap": 1, "left": 1, "right": 1}
+    ]
+  },
+  {
+    "name": "wrapped-text",
+    "why": "The margins come from a block around the whole text, already dropped there: the list inside keeps its own.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "indent": 1.2, "left": 0, "right": 0},
+      {"id": "b", "gap": 0, "left": 0},
+      {"id": "item", "indent": 0, "gap": 1, "left": 2, "right": 0},
+      {"id": "after", "gap": 1, "left": 0, "right": 0}
     ]
   },
   {
