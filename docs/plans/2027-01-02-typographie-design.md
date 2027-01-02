@@ -1,7 +1,7 @@
 # Typographie et mise en page communes aux deux liseuses
 
-État : règles approuvées par Gabriel le 2 janvier 2027. Les valeurs chiffrées se règlent sur les rendus,
-qu'il valide avant le code définitif.
+État : règles et rendus approuvés par Gabriel le 2 janvier 2027. Les valeurs ci-dessous sont figées, et
+jouées par les cas partagés de `dev/typography-cases/`.
 
 ## But
 
@@ -57,8 +57,10 @@ la source ; la X4 Pro doit apprendre à la lire et à la garder.
   par la taille de référence du chapitre. Une longueur absolue compte 16 px ou 12 pt pour 1 em du
   lecteur, sans cette division.
 - Une marge que l'éditeur ne déclare pas vaut celle de CSS, la même sur les deux liseuses : 1 em en
-  haut et en bas pour `p`, `blockquote`, `ul`, `ol` et `dl`, 0 pour `div` et `section`. La Kobo met
-  aujourd'hui 1,12 em, la X4 Pro 0.
+  haut et en bas pour `p`, `blockquote`, `ul`, `ol` et `dl` (0 pour une liste dans une liste), 0 pour `div`
+  et `section`. La Kobo met aujourd'hui 1,12 em, la X4 Pro 0.
+- De même pour les titres, de `h1` à `h6` : taille 2, 1,5, 1,17, 1, 0,83 et 0,67 em ; marges du haut et du
+  bas 0,67, 0,83, 1, 1,33, 1,67 et 2,33 em, sur la taille du titre.
 
 ## Reconnaître le texte courant d'un livre
 
@@ -75,7 +77,7 @@ caractères, hors titres, listes, tableaux, code et notes :
 
 Un groupe de moins de 500 caractères ne compte pas. Un chapitre sans paragraphe dominant (page de
 titre, dédicace, chapitre tout en images) garde le style de l'éditeur, avec la taille de référence et
-les bornes ci-dessous. Un retrait positif y vaut quand même 1,2 em, pour que l'alinéa ne change pas d'un
+les bornes ci-dessous, mais sans le seuil de 0,5 em : ses blancs restent. Un retrait positif y vaut quand même 1,2 em, pour que l'alinéa ne change pas d'un
 chapitre court à l'autre.
 
 La mesure porte sur les 65 536 premiers octets du fichier XHTML décompressé, sur les deux liseuses. Un
@@ -131,7 +133,7 @@ traités comme les nouveaux, sans changement dans reader-hub.
 |---|---|
 | Paragraphe | Pas d'alinéa, 0,6 em de blanc, alignement et césures du lecteur |
 | Informations en tête (`ul.info`) | Une ligne par élément, 0,85 em, sans puce, retrait, cadre ni blanc entre les lignes |
-| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em du lecteur de blanc avant, 0,5 em après ; jamais justifiés |
+| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em du lecteur de blanc avant, 0,5 em après (0,6 devant un paragraphe, par fusion des marges) ; à gauche |
 | Liste | Retrait de 1,5 em, 0,3 em entre éléments, 0,6 em autour |
 | Citation | Retrait de 1 em à gauche, 0,6 em autour, sans cadre ni fond |
 | Code | Chasse fixe, 0,85 em, aligné à gauche, sans césure ni fond, 0,6 em autour |
@@ -159,6 +161,7 @@ version ; ce réglage est coupé pour les rendus, afin de comparer la même chos
 1. Prototype jetable et rendus dans chaque dépôt, sur les mêmes fichiers et les mêmes passages.
    La Kobo ouvre la voie ; la X4 Pro mesure en parallèle le coût de la reconnaissance en mémoire et en temps.
 2. Rendus côte à côte, avant et après. **Gabriel valide sur l'ordinateur.** Rien n'est installé avant.
+   Fait le 2 janvier 2027.
 3. Valeurs figées ici, puis cas partagés dans `dev/typography-cases/` : de petits chapitres, et pour
    chaque paragraphe le retrait, le blanc, l'alignement et la taille attendus en em. Chaque liseuse a
    un test qui les joue, comme pour `dev/sync-cases/`.
@@ -186,5 +189,6 @@ article Readeck et un article Miniflux.
 - Séparation de scène sans style de l'éditeur (`***` non centré).
 - Aligner les deux liseuses sur les lettrines et les polices décoratives de l'éditeur.
 - Code à chasse fixe sur la X4 Pro : son firmware n'a pas de police à chasse fixe, le code y reste dans la
-  police du lecteur. En ajouter une prend de la mémoire flash.
+  police du lecteur. En ajouter une prend de la mémoire flash. Remis à plus tard par Gabriel le 2 janvier 2027 :
+  [reader-xteink#197](https://github.com/Crocmagnon/reader-xteink/issues/197).
 - Poèmes et théâtre, au-delà des marges gardées.
