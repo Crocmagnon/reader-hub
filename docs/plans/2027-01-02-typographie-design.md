@@ -79,10 +79,19 @@ les bornes ci-dessous. Un retrait positif y vaut quand même 1,2 em, pour que l'
 chapitre court à l'autre.
 
 La mesure porte sur les 65 536 premiers octets du fichier XHTML décompressé, sur les deux liseuses. Un
-bloc compte s'il se ferme avant cette limite, sinon il est ignoré en entier. Mesuré le 2 janvier 2027
+bloc compte si sa balise fermante, `>` compris, finit au plus tard à cette limite, sinon il est ignoré en entier. Mesuré le 2 janvier 2027
 sur la X4 Pro émulée : environ 2 ms par Ko, soit 130 ms au plus par chapitre, et 4 Ko de mémoire, rendus
 avant la mise en page. Sur les quatre chapitres essayés, les 8 premiers Ko donnaient déjà le résultat du
 chapitre entier. Le temps reste à confirmer sur une vraie liseuse.
+
+Détails communs :
+
+- **Caractères** : points de code du texte décodé, hors espaces et texte masqué.
+- **Paragraphe** : bloc qui porte du texte et ne contient pas d'autre bloc (`p`, `div`).
+- **Marges de côté** : celles du paragraphe et des blocs qui l'entourent, espacement intérieur (`padding`)
+  compris, sans `html` ni `body`, dont les marges sont ignorées. Un pourcentage se prend sur la largeur de
+  la ligne, entre les marges du lecteur.
+- **Défaut de CSS** pour `blockquote`, `ul` et `ol` : 40 px de côté, soit 2 em une fois bornés.
 
 ## Règles pour un livre
 
@@ -95,7 +104,7 @@ chapitre entier. Le temps reste à confirmer sur une vraie liseuse.
 | Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
 | Marges de côté | Celles de l'éditeur moins celles du paragraphe dominant, au plus 2 em par côté |
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
-| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure. Gras si l'éditeur ne déclare pas de graisse, comme en CSS |
+| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS ; ses marges, sans seuil ni borne |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses marges de côté restent, au plus 2 em |
 | Liste | Retrait et blancs de l'éditeur, au plus 2 em par niveau, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
@@ -118,11 +127,12 @@ traités comme les nouveaux, sans changement dans reader-hub.
 | Élément | Règle |
 |---|---|
 | Paragraphe | Pas d'alinéa, 0,6 em de blanc, alignement et césures du lecteur |
-| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em en gras ; plus de blanc avant qu'après ; jamais justifiés |
-| Liste | Retrait de 1,5 em, 0,3 em entre éléments |
-| Citation | Retrait de 1 em à gauche, sans cadre ni fond |
-| Code | Chasse fixe, 0,85 em, aligné à gauche, sans césure |
-| Image | Centrée, largeur bornée à la page, sans cadre ; légende à 0,85 em dessous |
+| Informations en tête (`ul.info`) | Une ligne par élément, 0,85 em, sans puce, retrait, cadre ni blanc entre les lignes |
+| Titres | 1,5 em, 1,3 em, 1,15 em, puis 1 em ; en gras ; 1,2 em de blanc avant, 0,5 em après ; jamais justifiés |
+| Liste | Retrait de 1,5 em, 0,3 em entre éléments, 0,6 em autour |
+| Citation | Retrait de 1 em à gauche, 0,6 em autour, sans cadre ni fond |
+| Code | Chasse fixe, 0,85 em, aligné à gauche, sans césure ni fond, 0,6 em autour |
+| Image | Centrée, 1 px CSS = ppp / 96 pixels écran, largeur bornée à la page, sans cadre ; légende à 0,85 em dessous |
 
 ## Réglages
 
@@ -172,4 +182,6 @@ article Readeck et un article Miniflux.
 - Retirer « Style du livre », « Style intégré », retrait et espacement, sur décision de Gabriel.
 - Séparation de scène sans style de l'éditeur (`***` non centré).
 - Aligner les deux liseuses sur les lettrines et les polices décoratives de l'éditeur.
+- Code à chasse fixe sur la X4 Pro : son firmware n'a pas de police à chasse fixe, le code y reste dans la
+  police du lecteur. En ajouter une prend de la mémoire flash.
 - Poèmes et théâtre, au-delà des marges gardées.
