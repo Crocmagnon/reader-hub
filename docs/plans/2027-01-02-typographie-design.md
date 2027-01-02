@@ -111,7 +111,7 @@ Détails communs :
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
 | Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure, sans alinéa. Gras et à gauche si l'éditeur ne déclare rien, comme en CSS. Marges du haut et du bas de l'éditeur, sans seuil ni borne ; celles de côté suivent la règle ci-dessus |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses propres marges de côté restent, sans rien en retirer, au plus 2 em par citation |
-| Liste | Retrait de l'éditeur, sans rien en retirer, au plus 2 em par niveau ; blancs de l'éditeur, sans alinéa ajouté |
+| Liste | Retrait de l'éditeur moins la marge de côté dominante (retirée une fois, au premier niveau), entre 0 et 2 em par niveau ; blancs de l'éditeur, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
 | Tableau, note | Comme aujourd'hui, dans les bornes de taille |
 | Répliques | Des paragraphes comme les autres |

@@ -64,7 +64,8 @@
       {"id": "a", "size": 1, "indent": 1.2},
       {"id": "b", "size": 1, "indent": 1.2, "gap": 1},
       {"id": "c", "size": 1, "indent": 1.2, "gap": 1},
-      {"id": "d", "gap": 0.3}
+      {"id": "d", "gap": 0.3},
+      {"id": "e", "size": 1, "gap": 0.4}
     ]
   },
   {
@@ -78,7 +79,7 @@
   },
   {
     "name": "side-margins",
-    "why": "The margins of most paragraphs are dropped; a letter keeps what it adds and a quote its own margins, 2 em at most.",
+    "why": "The margins of most paragraphs are dropped; a letter and a list keep what they add, a quote its own margins, 2 em at most.",
     "kind": "book",
     "blocks": [
       {"id": "a", "indent": 1.2, "left": 0, "right": 0},
@@ -90,7 +91,9 @@
       {"id": "after", "gap": 1, "left": 0, "right": 0},
       {"id": "flush", "gap": 1, "left": 2, "right": 2},
       {"id": "heading", "size": 1, "gap": 1, "left": 0, "align": "left"},
-      {"id": "end", "gap": 1, "left": 0}
+      {"id": "end", "gap": 1, "left": 0},
+      {"id": "slight", "gap": 0, "left": 0},
+      {"id": "item", "gap": 1, "left": 0.5}
     ]
   },
   {
@@ -107,6 +110,19 @@
       {"id": "nested", "left": 4},
       {"id": "after", "gap": 1, "left": 0},
       {"id": "hanging", "indent": -1, "left": 1, "gap": 0}
+    ]
+  },
+  {
+    "name": "notes",
+    "why": "Notes are not measured, though they hold the most text; a plain aside is.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 1.2},
+      {"id": "b", "size": 1, "gap": 0},
+      {"id": "c", "gap": 0},
+      {"id": "aside1", "size": 1, "indent": 1.2, "gap": 0},
+      {"id": "aside2", "size": 1, "indent": 1.2, "gap": 0},
+      {"id": "aside3", "size": 1, "indent": 1.2, "gap": 0}
     ]
   },
   {
