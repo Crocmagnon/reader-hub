@@ -65,7 +65,9 @@ la source ; la X4 Pro doit apprendre à la lire et à la garder.
 Par chapitre (fichier de la spine), avant la mise en page, deux mesures pondérées par le nombre de
 caractères, hors titres, listes, tableaux, code et notes :
 
-1. **Taille de référence** : la taille calculée qui porte le plus de caractères.
+1. **Taille de référence** : la taille calculée qui porte le plus de caractères. Si elle en porte moins
+   de 500, elle est ramenée à 1 em quand elle le dépasse : une page qui n'a qu'un titre (« Première
+   partie ») garde ainsi son grand titre, et un texte court mais petit revient à la taille du lecteur.
 2. **Paragraphe dominant** : parmi les paragraphes non centrés, non alignés à droite et hors citation,
    on groupe ceux qui ont les mêmes marges (haut, bas, côtés, arrondies à 0,1 em), quel que soit leur
    retrait. Le groupe qui porte le plus de caractères donne les marges dominantes. Le chapitre est
@@ -90,7 +92,7 @@ police dominante (`detectBodyFont`), la même technique peut servir.
 | Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
 | Marges de côté | Celles de l'éditeur moins celles du paragraphe dominant, au plus 2 em par côté |
 | Alignement | Centré et à droite : l'éditeur. Sinon le réglage du lecteur, justifié avec césures par défaut |
-| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure |
+| Titres | Style de l'éditeur, dans les bornes de taille, jamais justifiés ni coupés par une césure. Gras si l'éditeur ne déclare pas de graisse, comme en CSS |
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses marges de côté restent, au plus 2 em |
 | Liste | Retrait et blancs de l'éditeur, au plus 2 em par niveau, sans alinéa ajouté |
 | Tableau, code, note | Comme aujourd'hui, dans les bornes de taille |
