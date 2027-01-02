@@ -94,6 +94,7 @@ Détails communs :
   compris, sans `html` ni `body`, dont les marges sont ignorées, en haut et en bas aussi. Une marge `auto` vaut 0, et la
   largeur (`width`, `max-width`) d'un paragraphe, d'un titre ou d'un bloc qui les entoure est ignorée. Un pourcentage se prend sur la largeur de
   la ligne, entre les marges du lecteur.
+- **Image seule dans un bloc** : centrée, même si le bloc l'est par des marges `auto`.
 - **Note** : bloc dont `epub:type` ou `role` contient « note ». Un `aside` sans cela n'en est pas une.
 - **Tailles nommées**, table de CSS : `xx-small` 0,6, `x-small` 0,75, `small` 0,89, `medium` 1, `large` 1,2,
   `x-large` 1,5, `xx-large` 2 ; `smaller` 0,83 et `larger` 1,2 fois la taille du parent.
@@ -105,7 +106,7 @@ Détails communs :
 |---|---|
 | Taille | Celle de l'éditeur divisée par la taille de référence, bornée entre 0,7 et 2. Le texte courant est donc à la taille du lecteur |
 | Police, interligne | Ceux du lecteur. La police à chasse fixe du code reste |
-| Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé |
+| Alinéa | 1,2 em si le paragraphe a un retrait positif. Aucun si l'éditeur n'en met pas à ce paragraphe. Un retrait négatif est gardé, et la marge gauche vaut alors au moins ce retrait : la première ligne ne sort pas de la page |
 | Blanc entre paragraphes | Pour chaque paragraphe, marge du haut et marge du bas séparément : celle de l'éditeur moins la dominante ; sous 0,5 em, aucune ; au plus 2 em. Puis fusion CSS habituelle entre voisins. Les blancs de scène restent, ceux des Lupin disparaissent |
 | Bloc qui entoure des paragraphes (`div`, `section`) | Ses marges et espacements verticaux ont le même seuil et la même borne, sans soustraction |
 | Marges de côté | Celles de l'éditeur, hors citations et listes, moins celles du paragraphe dominant : entre 0 et 2 em par côté. S'y ajoutent celles de chaque citation et de chaque liste qui entourent le paragraphe |
@@ -114,12 +115,13 @@ Détails communs :
 | Citation | Ses paragraphes suivent les règles ci-dessus ; ses propres marges de côté restent, sans rien en retirer, au plus 2 em par citation |
 | Liste | De chaque côté, retrait de l'éditeur, entre 0 et 2 em par niveau. Au premier niveau, on en retire d'abord ce qui reste de la marge dominante après la règle des marges de côté : rien si le paragraphe ou un bloc (hors citation) qui entoure la liste la porte déjà, toute la marge si aucun ne la porte ; blancs de l'éditeur, sans alinéa ajouté |
 | Code | Aligné à gauche, sans césure, dans les bornes de taille ; le reste comme aujourd'hui |
-| Tableau, note | Comme aujourd'hui, dans les bornes de taille |
+| Tableau, note | Comme aujourd'hui, dans les bornes de taille. Les marges de côté des blocs qui l'entourent suivent la règle des marges de côté, pour rester aligné avec le texte |
 | Répliques | Des paragraphes comme les autres |
 | Petites capitales, italique, gras, exposants, texte masqué, saut de page | L'éditeur |
 
 **Chapitre sans alinéa** (livre technique ou pratique, parfois une préface) : 0,6 em de blanc entre
-paragraphes, ou plus si la règle du blanc donne plus (séparation de scène). Un paragraphe isolé que
+paragraphes, ou plus si la règle du blanc donne plus (séparation de scène). C'est une marge du paragraphe, en
+haut et en bas : elle vaut aussi entre un paragraphe et le code ou le tableau qui le suit. Un paragraphe isolé que
 l'éditeur met en retrait garde son alinéa de 1,2 em.
 
 **Réplique** : paragraphe qui commence par un tiret (`—`, `–`, `―`, ou `-` suivi d'une espace), juste après un
@@ -211,6 +213,17 @@ article Readeck et un article Miniflux.
 - **Positions de lecture** : la mise en page change, pas le texte. Les positions, notes et surlignages
   doivent rester au même endroit ; à vérifier dans les tests des deux dépôts.
 
+## Écarts acceptés entre les deux liseuses
+
+Cas rares, sans cas partagé :
+
+- **Bloc de texte flottant** (encart, `float: right; width: 40%`) : la Kobo garde sa largeur et le texte coule à
+  côté. La X4 Pro ne gère `float` que pour les lettrines : l'encart y prend toute la ligne.
+- **Image seule dans un bloc à largeur réduite** (`width: 60%`) : la Kobo suit cette largeur, la X4 Pro ne la lit pas.
+- **Marges du haut et du bas du code d'un livre** : au plus 2 em sur la Kobo, celles de l'éditeur sur la X4 Pro.
+- **Marges de côté d'un tableau ou d'une note** : la Kobo borne ensemble les siennes et celles des blocs autour ; la
+  X4 Pro garde les siennes telles quelles.
+
 ## Plus tard
 
 - Retirer « Style du livre », « Style intégré », retrait et espacement, sur décision de Gabriel.
@@ -222,3 +235,5 @@ article Readeck et un article Miniflux.
 - Poèmes et théâtre, au-delà des marges gardées.
 - Attribut `align` dans un livre : comme aujourd'hui sur chaque liseuse. Aucun des livres de référence n'en a.
 - Citation mise en retrait par sa seule largeur (`width: 80%; margin: 1em auto`) : elle perd ce retrait.
+- `rem` sur la X4 Pro quand `html` a sa propre taille (`font-size: 62.5%`) : la taille de référence le compense,
+  sauf dans un chapitre de moins de 500 caractères.
