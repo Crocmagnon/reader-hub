@@ -1,0 +1,177 @@
+[
+  {
+    "name": "printed-novel",
+    "why": "Small text with an indent and no space: the reader's size, the publisher's title, separator and exceptions.",
+    "kind": "book",
+    "blocks": [
+      {"id": "title", "size": 1.35, "indent": 0, "align": "center", "bold": false},
+      {"id": "first", "size": 1, "indent": 0, "gap": 1.35, "left": 0, "right": 0, "align": "reader"},
+      {"id": "text", "size": 1, "indent": 1.2, "gap": 0, "align": "reader"},
+      {"id": "reply", "size": 1, "indent": 1.2, "gap": 0},
+      {"id": "separator", "size": 1, "indent": 0, "gap": 1, "align": "center"},
+      {"id": "after", "size": 1, "indent": 1.2, "gap": 1},
+      {"id": "forced", "indent": 1.2},
+      {"id": "signature", "indent": 0, "gap": 0, "align": "right"},
+      {"id": "tiny", "size": 0.7},
+      {"id": "huge", "size": 2}
+    ]
+  },
+  {
+    "name": "spaced-novel",
+    "why": "Large text, with both an indent and a space: the space goes, a scene break keeps what exceeds it.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 1.2},
+      {"id": "b", "size": 1, "indent": 1.2, "gap": 0},
+      {"id": "scene", "size": 1, "indent": 1.2, "gap": 1.5},
+      {"id": "slight", "gap": 0},
+      {"id": "e", "gap": 0}
+    ]
+  },
+  {
+    "name": "technical-book",
+    "why": "No indent: a space between paragraphs but not between replies, a scene break of 2 em at most, code to the left, and a lone indented paragraph keeps its indent.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 0},
+      {"id": "b", "size": 1, "indent": 0, "gap": 0.6, "align": "reader"},
+      {"id": "heading", "size": 1.5, "indent": 0, "gap": 1.25, "align": "left", "bold": true},
+      {"id": "c", "gap": 1.25},
+      {"id": "d", "gap": 0.6},
+      {"id": "indented", "indent": 1.2, "gap": 0.6},
+      {"id": "scene", "gap": 2},
+      {"id": "speech", "gap": 0.6},
+      {"id": "reply", "gap": 0},
+      {"id": "late-reply", "gap": 2},
+      {"id": "code", "size": 0.9, "align": "left"}
+    ]
+  },
+  {
+    "name": "some-indents",
+    "why": "Three paragraphs in ten are indented, more than a quarter: the chapter has indents, so no space.",
+    "kind": "book",
+    "blocks": [
+      {"id": "p1", "indent": 0},
+      {"id": "p2", "indent": 1.2, "gap": 0},
+      {"id": "p3", "indent": 0, "gap": 0}
+    ]
+  },
+  {
+    "name": "short-chapter",
+    "why": "Under 500 characters: no dominant paragraph, the spaces stay, even small or undeclared, small text and the indent are still set.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 1.2},
+      {"id": "b", "size": 1, "indent": 1.2, "gap": 1},
+      {"id": "c", "size": 1, "indent": 1.2, "gap": 1},
+      {"id": "d", "gap": 0.3},
+      {"id": "e", "size": 1, "gap": 0.4}
+    ]
+  },
+  {
+    "name": "part-title",
+    "why": "A page with only a title keeps it large.",
+    "kind": "book",
+    "blocks": [
+      {"id": "part", "size": 1.5, "indent": 0, "align": "center", "bold": true},
+      {"id": "name", "size": 1.5, "gap": 0, "align": "center", "bold": true}
+    ]
+  },
+  {
+    "name": "side-margins",
+    "why": "The margins of most paragraphs are dropped; a letter and a list keep what they add, a quote its own margins, 2 em at most. They are dropped once: a list keeps its own when its paragraph has them.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "indent": 1.2, "left": 0, "right": 0},
+      {"id": "b", "gap": 0, "left": 0, "right": 0},
+      {"id": "letter1", "size": 1, "indent": 1.2, "gap": 1, "left": 1, "right": 0},
+      {"id": "letter2", "gap": 0, "left": 1, "right": 0},
+      {"id": "between", "gap": 1, "left": 0},
+      {"id": "quote", "size": 1, "indent": 1.2, "gap": 1, "left": 2, "right": 2},
+      {"id": "after", "gap": 1, "left": 0, "right": 0},
+      {"id": "flush", "gap": 1, "left": 2, "right": 2},
+      {"id": "heading", "size": 1, "gap": 1, "left": 0, "align": "left"},
+      {"id": "end", "gap": 1, "left": 0},
+      {"id": "slight", "gap": 0, "left": 0},
+      {"id": "item", "gap": 1, "left": 0.5, "right": 0},
+      {"id": "item-text", "gap": 1, "left": 2, "right": 0},
+      {"id": "narrow", "gap": 1, "left": 1, "right": 1}
+    ]
+  },
+  {
+    "name": "wrapped-text",
+    "why": "The margins come from a block around the whole text, already dropped there: the list inside keeps its own.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "indent": 1.2, "left": 0, "right": 0},
+      {"id": "b", "gap": 0, "left": 0},
+      {"id": "item", "indent": 0, "gap": 1, "left": 2, "right": 0},
+      {"id": "after", "gap": 1, "left": 0, "right": 0}
+    ]
+  },
+  {
+    "name": "css-defaults",
+    "why": "What the publisher does not declare has the CSS value: quote, lists, title; titles and lists have no indent, a hanging one stays.",
+    "kind": "book",
+    "blocks": [
+      {"id": "heading", "size": 1.5, "indent": 0, "align": "left", "bold": true},
+      {"id": "a", "gap": 1.25, "indent": 1.2},
+      {"id": "b", "gap": 0},
+      {"id": "quote", "indent": 1.2, "gap": 1, "left": 2, "right": 2},
+      {"id": "between", "gap": 1, "left": 0},
+      {"id": "item1", "size": 1, "indent": 0, "gap": 1, "left": 2},
+      {"id": "nested", "left": 4},
+      {"id": "after", "gap": 1, "left": 0},
+      {"id": "hanging", "indent": -1, "left": 1, "gap": 0}
+    ]
+  },
+  {
+    "name": "notes",
+    "why": "Notes are not measured, though they hold the most text; a plain aside is.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 1.2},
+      {"id": "b", "size": 1, "gap": 0},
+      {"id": "c", "gap": 0},
+      {"id": "aside1", "size": 1, "indent": 1.2, "gap": 0},
+      {"id": "aside2", "size": 1, "indent": 1.2, "gap": 0},
+      {"id": "aside3", "size": 1, "indent": 1.2, "gap": 0}
+    ]
+  },
+  {
+    "name": "measured-part",
+    "why": "Only blocks closed within the first 65,536 bytes count: the long paragraph that crosses it and those after do not.",
+    "kind": "book",
+    "blocks": [
+      {"id": "a", "size": 1, "indent": 1.2},
+      {"id": "b", "gap": 0},
+      {"id": "crossing", "size": 1.5, "indent": 1.2, "gap": 0},
+      {"id": "s1", "size": 1, "indent": 0, "gap": 1},
+      {"id": "s2", "size": 1, "indent": 0, "gap": 1}
+    ]
+  },
+  {
+    "name": "article",
+    "why": "The file's style is ignored, except what carries meaning.",
+    "kind": "article",
+    "blocks": [
+      {"id": "h1", "size": 1.5, "indent": 0, "align": "left", "bold": true},
+      {"id": "site", "size": 0.85, "indent": 0, "left": 0},
+      {"id": "date", "size": 0.85, "gap": 0, "left": 0},
+      {"id": "a", "size": 1, "indent": 0, "gap": 0.6, "left": 0, "right": 0, "align": "reader"},
+      {"id": "b", "gap": 0.6},
+      {"id": "h2", "size": 1.3, "gap": 1.2, "align": "left", "bold": true},
+      {"id": "c", "gap": 0.6},
+      {"id": "h3", "size": 1.15, "gap": 1.2, "bold": true},
+      {"id": "h4", "size": 1, "gap": 1.2, "bold": true},
+      {"id": "item1", "size": 1, "gap": 0.6, "left": 1.5},
+      {"id": "item2", "gap": 0.3, "left": 1.5},
+      {"id": "f", "gap": 0.6, "left": 0},
+      {"id": "quote", "size": 1, "gap": 0.6, "left": 1, "right": 0},
+      {"id": "code", "size": 0.85, "gap": 0.6, "left": 0, "align": "left"},
+      {"id": "g", "gap": 0.6, "bold": true},
+      {"id": "speech", "gap": 0.6, "bold": false},
+      {"id": "reply", "gap": 0}
+    ]
+  }
+]
