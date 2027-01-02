@@ -166,6 +166,9 @@ une police à empattement pour les livres, une plus discrète pour les articles)
   celui des livres.
 - Si la police choisie n'est plus sur la liseuse, l'article s'affiche en Noto Sans.
 - La taille, l'interligne et les marges restent communs aux livres et aux articles.
+- Si la police n'existe pas dans la taille choisie (X4 Pro : Noto Sans en 12, 14, 16 et 18 pt seulement), le
+  document s'affiche dans la taille disponible la plus proche, la plus petite à égalité. Le réglage ne
+  change que si le lecteur choisit lui-même une taille : ouvrir un article ne modifie pas celle des livres.
 - Sur la X4 Pro, seule Noto Sans est dans le firmware : une police à empattement pour les livres, comme Noto
   Serif, est un fichier sur la carte SD. Le temps de rechargement entre un livre et un article est à
   mesurer sur la liseuse.
